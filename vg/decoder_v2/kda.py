@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from typing import Optional
 
-from vg.core.native_query import GameTime, finite_seconds
+from vg.core.native_query import AuditedFrames, GameTime, finite_seconds
 from vg.core.native_stats import read_native_stats
-from vg.core.stat_evidence import final_field_reason, inspect_replay_evidence
+from vg.core.stat_evidence import final_field_reason, inspect_replay_metadata
 from vg.core.vgr_parser import VGRParser
-from vg.core.unified_decoder import _le_to_be
 
 from .completeness import extract_replay_signals, load_frames
 from .duration import estimate_duration_from_signals
+from .export_roster import ExportPlayer, export_roster
 from .models import KDAExtractionResult, KDAPlayerSummary
 
 
@@ -37,20 +37,10 @@ def decode_kda_from_replay(replay_file: str, *, at_game_time: Optional[float] = 
 
     parser = VGRParser(replay_file, auto_truth=False)
     parsed = parser.parse()
-    ordered_players = []
-    for team_label in ('left', 'right'):
-        for player in parsed['teams'][team_label]:
-            entity_id = player.get('entity_id')
-            if not isinstance(entity_id, int) or isinstance(entity_id, bool) or not 0 < entity_id <= 0xFFFF:
-                return reject('Missing player entity ID; native statistics are withheld.')
-            ordered_players.append((_le_to_be(entity_id), team_label, player))
-    if not ordered_players:
-        return reject('No player identities; native statistics are withheld.')
-    ids = [eid for eid, _, _ in ordered_players]
-    if len(ids) != len(set(ids)):
-        return reject('Duplicate player entity IDs; native statistics are withheld.')
-    frames = load_frames(replay_file)
-    evidence = inspect_replay_evidence(frames)
+    cutoff = GameTime(at_game_time)
+    frames = AuditedFrames(tuple(load_frames(replay_file)), cutoff)
+    details = inspect_replay_metadata(frames)
+    evidence = details.evidence
     if not evidence.recording_valid:
         return reject(evidence.recording_reason)
     if not evidence.native_clock.valid:
@@ -58,17 +48,27 @@ def decode_kda_from_replay(replay_file: str, *, at_game_time: Optional[float] = 
     replay_scope = evidence.replay_scope
     if signals.replay_scope is not None and signals.replay_scope != replay_scope:
         return reject('Recording changed between evidence and capture extraction.')
-    result = read_native_stats(frames, set(ids), cutoff=GameTime(at_game_time))
+    ordered_players, reason = export_roster(parsed['teams'], frames, details.has_framed_roster)
+    if reason:
+        return reject(reason)
+    ids = [player.entity_id_be for player in ordered_players]
+    result = read_native_stats(frames, set(ids), cutoff=cutoff)
     if not result.valid:
         return reject(f'Native statistics withheld ({result.status}): {result.reason}')
     by_id = {player.entity_id: player for player in result.players}
-    if any(eid not in by_id for eid, _, _ in ordered_players):
+    if (len(result.players) != len(ids) or set(by_id) != set(ids)
+            or result.record_boundary != frames.query.record_boundary):
         return reject('Native statistics do not cover every player.')
-    players = tuple(KDAPlayerSummary(
-        player['name'], player.get('team', team), player.get('hero_name', 'Unknown'),
-        by_id[eid].kills, by_id[eid].deaths, by_id[eid].assists, by_id[eid].minion_kills,
-        entity_id_be=eid, replay_scope=replay_scope,
-    ) for eid, team, player in ordered_players)
+
+    def summary(player: ExportPlayer) -> KDAPlayerSummary:
+        stats = by_id[player.entity_id_be]
+        return KDAPlayerSummary(
+            player.name, player.team, player.hero_name,
+            stats.kills, stats.deaths, stats.assists, stats.minion_kills,
+            entity_id_be=stats.entity_id, replay_scope=replay_scope,
+        )
+
+    players = tuple(summary(player) for player in ordered_players)
     return KDAExtractionResult(
         True, 'Native statistics exported for the requested capture.',
         assessment, duration_estimate, players, scope, at_game_time, result.as_of_game_time,

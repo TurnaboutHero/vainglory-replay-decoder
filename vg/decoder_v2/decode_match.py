@@ -13,14 +13,15 @@ from vg.core.recorded_mode import nominal_layout
 from vg.core.display_values import DisplayEvidenceError, parse_display_evidence
 from vg.core.replay_input import ReplayInputError, replay_sections, select_replay
 from vg.core.vgr_records import VGRRecordError
-from vg.core.stat_evidence import final_field_reason, inspect_replay_with_mode
-from vg.core.unified_decoder import _le_to_be
+from vg.core.stat_evidence import final_field_reason, inspect_replay_metadata
+from vg.core.native_query import AuditedFrames, GameTime
 from .completeness import load_frames
 from vg.core.replay_output import (
     ReplayOutputError, ReportInputs, validate_replay_output,
     validate_report_outputs, write_report_output,
 )
 
+from .export_roster import export_roster
 from .gold import decode_gold_from_replay
 from .kda import decode_kda_from_replay
 from .minions import collect_minion_candidates
@@ -34,8 +35,14 @@ def decode_match(replay_file: str, *, at_game_time: Optional[float] = None) -> D
     """Export scoped native captures; final fields require independent validation."""
     replay_file = str(select_replay(replay_file))
     parsed = VGRParser(replay_file, auto_truth=False).parse()
-    evidence, mode = inspect_replay_with_mode(load_frames(replay_file))
+    cutoff = GameTime(at_game_time) if at_game_time is not None else None
+    frames = AuditedFrames(tuple(load_frames(replay_file)), cutoff)
+    details = inspect_replay_metadata(frames)
+    evidence, mode = details.evidence, details.mode
     team_size, map_name = nominal_layout(mode)
+    roster, identity_reason = export_roster(parsed['teams'], frames, details.has_framed_roster)
+    # The scope-bound export rows can outlive this decoded record snapshot.
+    del frames
     capture = at_game_time is not None
     kda_result = decode_kda_from_replay(replay_file, at_game_time=at_game_time)
     assessment = kda_result.assessment
@@ -45,12 +52,8 @@ def decode_match(replay_file: str, *, at_game_time: Optional[float] = None) -> D
         assessment = winner_result.assessment
         duration_estimate = winner_result.duration_estimate
 
-    roster = [player for side in ("left", "right") for player in parsed["teams"][side]]
-    ids = [player.get("entity_id") for player in roster]
-    valid_ids = all(isinstance(eid, int) and not isinstance(eid, bool) and 0 < eid <= 0xFFFF
-                    for eid in ids)
-    identity_ok = bool(ids) and valid_ids and len(set(ids)) == len(ids)
-    identity_reason = None if identity_ok else "Player IDs are missing, invalid or duplicated in this recording."
+    ids = [player.entity_id_be for player in roster]
+    identity_ok = identity_reason is None
     capture_ids = [row.entity_id_be for row in kda_result.players]
     capture_ok = (
         capture and identity_ok and evidence.recording_valid and evidence.native_clock.valid
@@ -58,7 +61,7 @@ def decode_match(replay_file: str, *, at_game_time: Optional[float] = None) -> D
         and kda_result.at_game_time == at_game_time
         and kda_result.replay_scope == evidence.replay_scope
         and len(capture_ids) == len(ids) and len(set(capture_ids)) == len(capture_ids)
-        and set(capture_ids) == {_le_to_be(eid) for eid in ids}
+        and set(capture_ids) == set(ids)
         and all(row.replay_scope == evidence.replay_scope for row in kda_result.players)
     )
     capture_reason = None
@@ -76,17 +79,15 @@ def decode_match(replay_file: str, *, at_game_time: Optional[float] = None) -> D
     kda_by_id = {row.entity_id_be: row for row in kda_result.players} if capture_ok else {}
     players: List[AcceptedPlayerFields] = []
     for player in roster:
-        eid = player.get("entity_id")
-        eid_be = _le_to_be(eid) if isinstance(eid, int) and not isinstance(eid, bool) and 0 < eid <= 0xFFFF else None
-        native = kda_by_id.get(eid_be)
+        native = kda_by_id.get(player.entity_id_be)
         players.append(AcceptedPlayerFields(
-            name=player["name"], team=player.get("team", "unknown"),
-            entity_id=eid, hero_name=player.get("hero_name", "Unknown"),
+            name=player.name, team=player.team,
+            entity_id=player.entity_id, hero_name=player.hero_name,
             kills=native.kills if native else None,
             deaths=native.deaths if native else None,
             assists=native.assists if native else None,
             gold=None, gold_status=None if capture else "withheld_final_validation_missing",
-            entity_id_be=eid_be, replay_scope=evidence.replay_scope,
+            entity_id_be=player.entity_id_be, replay_scope=evidence.replay_scope,
             identity_status="recording_scoped" if identity_ok else "invalid",
             identity_reason=identity_reason,
         ))
@@ -96,14 +97,16 @@ def decode_match(replay_file: str, *, at_game_time: Optional[float] = None) -> D
     metadata = {
         "hero": identity_ok and all(p.hero_name != "Unknown" for p in players),
         "team_grouping": identity_ok and all(p.team in ("left", "right") for p in players),
-        "entity_id": identity_ok,
+        "entity_id": identity_ok and all(p.entity_id is not None for p in players),
     }
     for field, valid in metadata.items():
         target = accepted_fields if valid else withheld_fields
+        reason = identity_reason or ("Legacy uint16 cannot represent every actor. Use the full entity_id_be."
+                                     if field == "entity_id" else "Player metadata is unknown.")
         target[field] = FieldDecision(
             value="accepted" if valid else None, claim_status="confirmed" if valid else "unknown",
             accepted_for_index=valid, claim_id=f"player_block.{field}",
-            reason=None if valid else (identity_reason or "Player metadata is unknown."),
+            reason=None if valid else reason,
             evidence_status="recorded_player_block" if valid else "unverified", scope="identity",
         )
     for field in ("winner", "gold"):

@@ -77,25 +77,35 @@ def end_match_requests(frames: Sequence[tuple[int, bytes]]) -> tuple[EndMatchObs
 
 def inspect_replay_evidence(frames: Sequence[tuple[int, bytes]]) -> ReplayEvidence:
     """Keep structural, clock and terminal-request evidence independent."""
-    return inspect_replay_with_mode(frames)[0]
+    return inspect_replay_metadata(frames).evidence
 
 
-def inspect_replay_with_mode(frames: Sequence[tuple[int, bytes]]) -> tuple[ReplayEvidence, str | None]:
+@dataclass(frozen=True, slots=True)
+class ReplayMetadata:
+    evidence: ReplayEvidence
+    mode: str | None
+    has_framed_roster: bool
+
+
+def inspect_replay_metadata(frames: Sequence[tuple[int, bytes]]) -> ReplayMetadata:
     """Require agreement across every section before reporting a recording-wide mode."""
     modes = set()
+    has_roster = False
+    # A valid selection retains every record, including those after its boundary.
+    shared = frames.query if isinstance(frames, AuditedFrames) and frames.query.valid else None
     valid = bool(frames) and frames[0][0] == 0
     reason = "Numbered recording begins at zero; framing and section sequence are valid."
     if not valid:
         reason = "Recording has no sections or does not begin at section zero."
     previous = None
     terminal = []
-    for number, data in frames:
+    for index, (number, data) in enumerate(frames):
         if previous is not None and number != previous + 1:
             valid = False
             reason = f"Recording section gap: {previous} -> {number}."
         previous = number
         try:
-            records = tuple(iter_records(data))
+            records = shared.frames[index].records if shared else tuple(iter_records(data))
         except VGRRecordError as exc:
             valid = False
             reason = f"Section {number}: {exc}"
@@ -104,7 +114,9 @@ def inspect_replay_with_mode(frames: Sequence[tuple[int, bytes]]) -> tuple[Repla
             valid = False
             reason = f"Section {number} contains no records."
         modes.add(recorded_game_mode(records))
+        has_roster = has_roster or any(record.opcode == 0x03ee for record in records)
         terminal.extend(_end_requests(number, records))
-    evidence = ReplayEvidence(frame_scope(frames), valid, reason,
-                              inspect_native_clock(frames), tuple(terminal))
-    return evidence, next(iter(modes)) if valid and len(modes) == 1 else None
+    clock = shared.audit if shared and shared.audit.game_time_mapping_valid else inspect_native_clock(frames)
+    evidence = ReplayEvidence(frame_scope(frames), valid, reason, clock, tuple(terminal))
+    mode = next(iter(modes)) if valid and len(modes) == 1 else None
+    return ReplayMetadata(evidence, mode, has_roster)
