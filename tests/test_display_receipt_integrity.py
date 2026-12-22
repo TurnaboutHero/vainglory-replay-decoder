@@ -132,3 +132,34 @@ class DisplayReceiptIntegrityTests(unittest.TestCase):
         observed = state.display_values['gold'][0]['observed']
         self.assertEqual(observed['formatter_input'], original)
         self.assertNotIn('unrelated metadata', json.dumps(state.to_dict(), allow_nan=False))
+
+    def test_receipt_shows_raw_label_and_whole_second_disagreements_without_certification(self):
+        case = self.receipt['cases'][0]
+        case['clock'].update(terminal_clock=float_value(110.75), time_format_input=float_value(110.75))
+        state = decode_player_state(self.replay, runtime_evidence=self.receipt)
+        display = state.display_values
+        self.assertFalse(display['gold'][0]['observed']['matches_direct_raw_label'])
+        self.assertEqual(display['time']['observed']['display_minus_projected_whole_seconds'], 8)
+        self.assertFalse(display['server_final_result_certified'])
+        self.assertFalse(state.definitive_analysis['eligible'])
+        case['gold'][0].update(format_input=float_value(10899.3955078125), label='10.9k')
+        case['clock'].update(terminal_clock=float_value(101.75), time_format_input=float_value(101.75),
+                             screenshot_duration_display='1:41')
+        self.path.write_text(json.dumps(self.receipt))
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(main([str(self.replay), '--display-evidence', str(self.path),
+                                   '-o', str(self.output)]), 0)
+        output = json.loads(self.output.read_text())['display_values']
+        self.assertTrue(output['gold'][0]['observed']['matches_direct_raw_label'])
+        self.assertEqual(output['time']['observed']['display_minus_projected_whole_seconds'], -1)
+        self.assertFalse(output['server_final_result_certified'])
+
+    def test_missing_projection_stays_unknown_when_display_is_observed(self):
+        (self.root / 'case.1.vgr').write_bytes(anchor(3, 200))
+        evidence = receipt(decode_player_state(self.replay))
+        evidence['cases'][0]['clock'].update(last_anchor=float_value(200))
+        state = decode_player_state(self.replay, runtime_evidence=evidence)
+        time = state.display_values['time']
+        self.assertIsNone(time['raw']['seconds'])
+        self.assertIsNone(time['observed']['display_minus_projected_whole_seconds'])
+        self.assertIsNone(decode_player_state(self.replay).display_values['time']['observed'])

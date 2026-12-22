@@ -35,6 +35,27 @@ The CLI default changed from `safe-json` to `state-json`. Consumers of `decoder_
 
 A single input may also be a directory containing exactly one replay family. Multiple families require an explicit `.0.vgr` selection or a batch command. Missing paths, unreadable sections, ambiguous selection and malformed input receive actionable errors.
 
+To check a collection offline, use a separate existing reports directory.
+
+```sh
+python -B -m vg.decoder_v2.batch_decode "replays" --format state-json --at-game-time 600 -o "reports/captures.json"
+python -B -m vg.decoder_v2.batch_decode "replays" --format safe-json -o "reports/decisions.json"
+```
+
+Both batch formats and the index list a missing start once per family under
+`results` with code `replay_missing_start`. They retain each input path and
+group exact copies in `duplicate_recording_groups`. A successful input can still
+have unavailable state. Inspect `support_status` and per-player `field_status`
+before using any number. See the [section and field checks](vg/docs/PLAYER_STATE_TIME_QUERY.md#section-and-field-checks).
+
+Safe exports use the full `entity_id_be` to join framed actors within the same
+`replay_scope`. The legacy `entity_id` is null when an actor exceeds 16 bits.
+Repeated names are allowed. Raw group bytes 1 and 2 retain the legacy left/right
+labels. Other group bytes remain unknown. These labels cannot determine a winner.
+A single consistent native mode across structurally valid sections determines
+the reported mode. An unknown layout has `team_size: null`. The nominal layout
+does not prove how many players participated or whether a match ended.
+
 State JSON also exposes compact `recording_identity` [diagnostics](vg/docs/RECORDING_IDENTITY_DIAGNOSTICS.md): raw external-ID candidate summaries and recording-selected actor/team evidence. Full per-record histories are available through the existing native-roster report. Empty snapshots do not erase historical candidates; conflicts and unsupported layouts remain explicit. These fields do not authenticate accounts or uploaders, identify the recording client, or change result/eligibility decisions.
 
 State JSON also exposes `display_values` ([contract](vg/docs/DISPLAY_VALUES.md)). Its `raw` values retain recording provenance. `observed` and `reconstructed` remain null without a compatible supplied runtime receipt. `direct_raw_candidate` is an estimate of one gold formatter call, not a reconstruction of the UI cache. `--playback-speed 5` optionally estimates the playback clock after the last anchor; unknown clock mapping leaves it null. Neither display option changes definitive eligibility.

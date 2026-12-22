@@ -175,11 +175,13 @@ def build_display_values(query, players, replay_scope, scope, *, runtime_evidenc
         raw = player.net_worth
         supported = player.field_status['net_worth'].status == 'supported' and _number(raw)
         row = observed.get(player.native_actor_id)
+        candidate_label = gold_label(raw) if supported else None
         gold.append({'native_actor_id': player.native_actor_id,
             'raw': {'value': raw, 'source': asdict(player.field_status['net_worth'])},
             'observed': None if row is None else {
                 'status': 'supplied_runtime_observation', 'label': row['label'],
                 'formatter_input': {key: row['format_input'][key] for key in ('value', 'bits')},
+                'matches_direct_raw_label': row['label'] == candidate_label,
                 'format_seq': row['format_seq'],
                 'label_seq': row['label_seq'], 'source': supplied_source},
             'reconstructed': None if row is None else {
@@ -188,7 +190,7 @@ def build_display_values(query, players, replay_scope, scope, *, runtime_evidenc
                 'cache_bucket': int(f32(row['format_input']['value'] * f32(.01))),
                 'format_seq': row['format_seq'], 'source': supplied_source},
             'direct_raw_candidate': None if not supported else {
-                'status': 'estimated', 'label': gold_label(raw),
+                'status': 'estimated', 'label': candidate_label,
                 'reason': 'Formats current resource 7; does not reconstruct cached game text.'},
             'reason': 'Gold refresh occurs only on an increasing 100-gold cache bucket; '
                       'EOF resources do not identify the last UI refresh.', **provenance})
@@ -227,6 +229,9 @@ def build_display_values(query, players, replay_scope, scope, *, runtime_evidenc
         'observed': None if clock is None else {
             'status': 'supplied_runtime_observation', 'label': clock['screenshot_duration_display'],
             'seconds': clock['time_format_input']['value'], 'format_seq': clock['time_format_seq'],
+            'display_minus_projected_whole_seconds': (
+                int(clock['time_format_input']['value']) - int(raw_time) if raw_time is not None else None
+            ),
             'terminal_seq': clock['terminal_seq'], 'source': supplied_source},
         'reconstructed': None if clock is None else {
             'status': 'reproduced_from_observed_formatter_input',

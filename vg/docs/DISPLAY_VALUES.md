@@ -59,6 +59,21 @@ authenticated by matching hashes in its own contents; the source explicitly says
 `supplied_receipt_not_independently_authenticated`. Supplied certification flags
 are ignored, and no value becomes definitive.
 
+The CLI requires a UTF-8 JSON object with unique field names and finite
+numbers. Python callers can use `parse_display_evidence(data)` on the original
+bytes before passing the dictionary. Section and callback counts must be
+integers. Every selected gold and clock event must have its own positive
+sequence number. An explicit screen or retained-label disagreement rejects
+the observation. A missing clock projection must be represented by an explicit
+null in `decoder_eof_seconds`.
+
+With a validated observation, `gold[].observed.matches_direct_raw_label`
+compares the supplied label with the current resource-7 formatter candidate.
+`time.observed.display_minus_projected_whole_seconds` subtracts truncated
+projected seconds from truncated observed formatter seconds. A missing
+projection yields null. These comparisons describe a supplied observation
+and do not certify the recording, the screen, or a server result.
+
 Malformed, mismatched, incomplete or unsupported receipts are rejected; CLI
 errors preserve existing output. Evidence files participate in output alias
 protection and rehashing alongside replay inputs. They are never overwritten by
