@@ -7,7 +7,8 @@ from typing import Final, Sequence
 
 from vg.core.native_query import AuditedFrames
 from vg.core.native_stats import ClockAudit, inspect_native_clock
-from vg.core.vgr_records import VGRRecordError, iter_records, recorded_game_mode
+from vg.core.recorded_mode import recorded_game_mode
+from vg.core.vgr_records import VGRRecordError, iter_records
 
 FINAL_VALIDATION_STATUS: Final = "unverified"
 

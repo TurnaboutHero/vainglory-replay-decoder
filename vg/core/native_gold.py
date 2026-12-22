@@ -152,9 +152,11 @@ def read_native_gold(
         issues = actor_issues(ids, states, problems)
         players = tuple(NativeGoldPlayer(actor, *states[actor]) for actor in ids
                         if actor in states and actor not in problems)
-        return PartialNativeGoldResult(False, 'partial', 'one or more actors lack supported resources',
-                                players, audit.first_game_time, audit.last_game_time, query.as_of_game_time,
-                                query.requested_game_time, query.applied_game_time, query.record_boundary, issues)
+        return PartialNativeGoldResult(
+            False, 'partial', 'one or more actors lack supported resources',
+            players, audit.first_game_time, audit.last_game_time, query.as_of_game_time,
+            query.requested_game_time, query.applied_game_time, query.record_boundary, issues,
+        )
     if problems:
         return invalid('unsupported_state', '; '.join(problems[entity] for entity in sorted(problems)))
     missing = [entity for entity in ids if entity not in states]

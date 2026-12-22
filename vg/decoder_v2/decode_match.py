@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from vg.core.vgr_parser import VGRParser
+from vg.core.recorded_mode import nominal_layout
 from vg.core.display_values import DisplayEvidenceError, parse_display_evidence
 from vg.core.replay_input import ReplayInputError, replay_sections, select_replay
 from vg.core.vgr_records import VGRRecordError
@@ -33,15 +34,8 @@ def decode_match(replay_file: str, *, at_game_time: Optional[float] = None) -> D
     """Export scoped native captures; final fields require independent validation."""
     replay_file = str(select_replay(replay_file))
     parsed = VGRParser(replay_file, auto_truth=False).parse()
-    match_info = parsed["match_info"]
     evidence, mode = inspect_replay_with_mode(load_frames(replay_file))
-    # The legacy parser uses a three-player fallback to lay out unknown teams.
-    # Do not export that fallback as a recorded mode or nominal team size.
-    team_size = None
-    if mode and mode.startswith('GameMode_5v5_'):
-        team_size = 5
-    elif mode and mode.startswith(('GameMode_HF_', 'GameMode_Blitz_', 'GameMode_Aral_')):
-        team_size = 3
+    team_size, map_name = nominal_layout(mode)
     capture = at_game_time is not None
     kda_result = decode_kda_from_replay(replay_file, at_game_time=at_game_time)
     assessment = kda_result.assessment
@@ -140,7 +134,7 @@ def decode_match(replay_file: str, *, at_game_time: Optional[float] = None) -> D
     return DecoderV2MatchOutput(
         schema_version="decoder_v2.capture.v2" if capture else "decoder_v2.match.v2",
         replay_name=parsed["replay_name"], replay_file=parsed["replay_file"],
-        game_mode=mode or "Unknown", map_name=match_info["map_name"] if mode else "Unknown",
+        game_mode=mode or "Unknown", map_name=map_name,
         team_size=team_size, completeness_status=assessment.status.value,
         completeness_reason=assessment.reason, accepted_fields=accepted_fields,
         withheld_fields=withheld_fields, players=tuple(players),

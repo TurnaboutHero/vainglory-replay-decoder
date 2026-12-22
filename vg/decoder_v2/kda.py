@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import math
 from typing import Optional
 
-from vg.core.native_stats import GameTime, read_native_stats
+from vg.core.native_query import GameTime, finite_seconds
+from vg.core.native_stats import read_native_stats
 from vg.core.stat_evidence import final_field_reason, inspect_replay_evidence
 from vg.core.vgr_parser import VGRParser
 from vg.core.unified_decoder import _le_to_be
@@ -26,7 +26,7 @@ def decode_kda_from_replay(replay_file: str, *, at_game_time: Optional[float] = 
         return KDAExtractionResult(False, reason, assessment, duration_estimate,
                                    scope=scope, at_game_time=at_game_time)
 
-    if at_game_time is not None and (not math.isfinite(at_game_time) or at_game_time < 0):
+    if at_game_time is not None and (not finite_seconds(at_game_time) or at_game_time < 0):
         return reject('Invalid game time: use a finite non-negative number of seconds.')
     if signals.native_clock_valid is False:
         return reject(assessment.reason)

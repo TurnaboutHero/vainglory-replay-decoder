@@ -7,6 +7,7 @@ EOF traverses every record, including events projected past a paused endpoint.
 from dataclasses import InitVar, dataclass, field
 import math
 import struct
+import sys
 from typing import Collection, Iterator, Mapping, Sequence
 
 from vg.core.vgr_records import VGRRecord, VGRRecordError, iter_records
@@ -172,6 +173,12 @@ class AuditedFrames(Sequence[tuple[int, bytes]]):
         return self.sections[index]
 
 
+def finite_seconds(value: object) -> bool:
+    """Reject booleans and huge integers without overflowing float conversion."""
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and -sys.float_info.max <= value <= sys.float_info.max)
+
+
 def select_native_query(
     frames: Sequence[tuple[int, bytes]],
     cutoff: GameTime | RecordTime | None = None,
@@ -180,7 +187,7 @@ def select_native_query(
     if isinstance(frames, AuditedFrames) and frames.query.cutoff is cutoff:
         return frames.query
     audit, parsed = _scan_clock(frames, allow_forward_jumps=not isinstance(cutoff, GameTime))
-    requested = cutoff.seconds if isinstance(cutoff, GameTime) else None
+    requested = cutoff.seconds if isinstance(cutoff, GameTime) and finite_seconds(cutoff.seconds) else None
 
     def invalid(status: str, reason: str) -> NativeQuery:
         return NativeQuery(False, status, reason, audit, (), cutoff,
@@ -189,7 +196,7 @@ def select_native_query(
     if not audit.valid:
         return invalid(audit.status, audit.reason)
     if cutoff is not None and (not isinstance(cutoff, (GameTime, RecordTime))
-                               or not math.isfinite(cutoff.seconds)):
+                               or not finite_seconds(cutoff.seconds)):
         return invalid('invalid_query', 'cutoff must be a finite GameTime or RecordTime')
     if isinstance(cutoff, RecordTime):
         if not parsed[0].records[0].timestamp <= cutoff.seconds <= parsed[-1].records[-1].timestamp:

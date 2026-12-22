@@ -21,7 +21,8 @@ from vg.core.legacy_inputs import prepare_legacy_batch, prepare_legacy_inputs, t
 from vg.core.replay_input import discover_replay_files, replay_input_id, replay_sections, select_replay
 from vg.core.replay_output import ReportInputs, validate_report_outputs, write_report_output
 from vg.core.truth_input import TruthInputError
-from vg.core.vgr_records import VGRRecordError, iter_records, recorded_game_mode
+from vg.core.recorded_mode import nominal_layout, recorded_game_mode
+from vg.core.vgr_records import VGRRecordError, iter_records
 
 # Import mapping module
 try:
@@ -221,24 +222,13 @@ class VGRParser:
     
     def _get_team_size(self, game_mode: Optional[str]) -> int:
         """Get team size based on game mode"""
-        if not game_mode:
-            return 3  # Default to 3v3
-        if '5v5' in game_mode:
-            return 5
-        return 3
-    
+        # Legacy grouping requires a concrete size even for unknown modes.
+        return nominal_layout(game_mode)[0] or 3
+
     def _get_map_name(self, game_mode: Optional[str]) -> str:
         """Get map name based on game mode"""
-        if not game_mode:
-            return "Unknown"
-        if '5v5' in game_mode:
-            return "Sovereign Rise"
-        if 'HF' in game_mode:
-            return "Halcyon Fold"
-        if 'Blitz' in game_mode or 'ARAL' in game_mode:
-            return "Halcyon Fold"
-        return "Unknown"
-    
+        return nominal_layout(game_mode)[1]
+
     def _detect_heroes_legacy(self, data: bytes, team_size: int = 3) -> List[Dict]:
         """
         Legacy hero detection using simple event frequency.

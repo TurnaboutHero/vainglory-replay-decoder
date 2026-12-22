@@ -71,3 +71,15 @@ class AuditedFrameTests(unittest.TestCase):
                 self.assertEqual(damaged.support_status, 'malformed_records')
                 self.assertNotEqual(early.replay_scope, damaged.replay_scope)
                 self.assertEqual(damaged.players, ())
+
+    def test_non_numeric_boolean_and_unrepresentable_cutoffs_are_rejected(self):
+        for value in ('1', True, 10**400, float('nan'), float('inf')):
+            for clock in (GameTime, RecordTime):
+                with self.subTest(value=type(value), clock=clock):
+                    result = select_native_query(self.frames, clock(value))
+                    self.assertEqual(result.status, 'invalid_query')
+                    self.assertIsNone(result.record_boundary)
+                    self.assertIsNone(result.requested_game_time)
+            for option in ('at_game_time', 'at_record_time'):
+                with self.subTest(option=option), self.assertRaisesRegex(ValueError, 'finite'):
+                    decode_player_state('unused.0.vgr', **{option: value})

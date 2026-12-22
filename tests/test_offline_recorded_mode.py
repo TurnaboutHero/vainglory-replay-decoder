@@ -78,3 +78,16 @@ class RecordedModeTests(unittest.TestCase):
             self.assertEqual((match['game_mode'], match['team_size']), ('GameMode_5v5_Ranked', 5))
             for field in ('winner', 'gold', 'duration_seconds'):
                 self.assertFalse(match['withheld_fields'][field]['accepted_for_index'])
+
+    def test_nominal_map_and_team_size_require_a_recognized_mode_family(self):
+        for mode, size, map_name in (
+            ('GameMode_Blitz', 3, 'Halcyon Fold'), ('GameMode_ARAL', 3, 'Halcyon Fold'),
+            ('GameMode_Aral_Casual', 3, 'Halcyon Fold'),
+            ('GameMode_DevOnly_DesignTestingGrounds_5v5', None, 'Unknown'),
+            ('GameMode_Experiment_HalcyonFold5v5', None, 'Unknown'),
+        ):
+            with self.subTest(mode=mode):
+                self.path.write_bytes(anchor(mode=f'*{mode}*'.encode()))
+                output = decode_match(str(self.path))
+                self.assertEqual((output.game_mode, output.team_size, output.map_name),
+                                 (mode, size, map_name))

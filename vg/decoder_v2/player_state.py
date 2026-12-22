@@ -2,7 +2,6 @@
 
 from dataclasses import asdict, dataclass, field
 import hashlib
-import math
 from pathlib import Path
 
 from vg.core.definition_catalog import SUPPORTED_BUILD_SHA256
@@ -10,7 +9,7 @@ from vg.core.analysis_eligibility import evaluate_definitive_analysis
 from vg.core.display_values import build_display_values
 from vg.core.native_gold import read_native_gold
 from vg.core.native_inventory import NativeInventoryItem, read_native_inventory
-from vg.core.native_query import AuditedFrames, GameTime, RecordTime
+from vg.core.native_query import AuditedFrames, GameTime, RecordTime, finite_seconds
 from vg.core.native_roster import read_native_roster
 from vg.core.recording_identity import RecordingIdentitySummary, summarize_recording_identity
 from vg.core.native_stats import read_native_stats
@@ -245,8 +244,7 @@ def decode_player_state(
     if at_game_time is not None and at_record_time is not None:
         raise ValueError('choose one game-time or record-time cutoff')
     for name, value in (('at_game_time', at_game_time), ('at_record_time', at_record_time)):
-        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))
-                                  or not math.isfinite(value) or value < 0):
+        if value is not None and (not finite_seconds(value) or value < 0):
             raise ValueError(f'{name} must be finite and non-negative')
     if player_ids is not None:
         if (not isinstance(player_ids, (tuple, list)) or not player_ids

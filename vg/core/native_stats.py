@@ -168,9 +168,11 @@ def read_native_stats(
         issues = actor_issues(ids, states, problems)
         players = tuple(NativePlayerStats(actor, *states[actor]) for actor in ids
                         if actor in states and actor not in problems)
-        return PartialNativeStatsResult(False, 'partial', 'one or more actors lack supported counters',
-                                 players, requested, audit.first_game_time, audit.last_game_time,
-                                 query.as_of_game_time, query.applied_game_time, query.record_boundary, issues)
+        return PartialNativeStatsResult(
+            False, 'partial', 'one or more actors lack supported counters',
+            players, requested, audit.first_game_time, audit.last_game_time,
+            query.as_of_game_time, query.applied_game_time, query.record_boundary, issues,
+        )
     missing = [entity for entity in ids if entity not in states]
     if missing:
         if any(entity in problems for entity in missing):
