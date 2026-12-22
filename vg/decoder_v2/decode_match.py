@@ -12,7 +12,7 @@ from vg.core.vgr_parser import VGRParser
 from vg.core.display_values import DisplayEvidenceError, parse_display_evidence
 from vg.core.replay_input import ReplayInputError, replay_sections, select_replay
 from vg.core.vgr_records import VGRRecordError
-from vg.core.stat_evidence import final_field_reason, inspect_replay_evidence
+from vg.core.stat_evidence import final_field_reason, inspect_replay_with_mode
 from vg.core.unified_decoder import _le_to_be
 from .completeness import load_frames
 from vg.core.replay_output import (
@@ -34,7 +34,14 @@ def decode_match(replay_file: str, *, at_game_time: Optional[float] = None) -> D
     replay_file = str(select_replay(replay_file))
     parsed = VGRParser(replay_file, auto_truth=False).parse()
     match_info = parsed["match_info"]
-    evidence = inspect_replay_evidence(load_frames(replay_file))
+    evidence, mode = inspect_replay_with_mode(load_frames(replay_file))
+    # The legacy parser uses a three-player fallback to lay out unknown teams.
+    # Do not export that fallback as a recorded mode or nominal team size.
+    team_size = None
+    if mode and mode.startswith('GameMode_5v5_'):
+        team_size = 5
+    elif mode and mode.startswith(('GameMode_HF_', 'GameMode_Blitz_', 'GameMode_Aral_')):
+        team_size = 3
     capture = at_game_time is not None
     kda_result = decode_kda_from_replay(replay_file, at_game_time=at_game_time)
     assessment = kda_result.assessment
@@ -133,8 +140,8 @@ def decode_match(replay_file: str, *, at_game_time: Optional[float] = None) -> D
     return DecoderV2MatchOutput(
         schema_version="decoder_v2.capture.v2" if capture else "decoder_v2.match.v2",
         replay_name=parsed["replay_name"], replay_file=parsed["replay_file"],
-        game_mode=match_info["mode"], map_name=match_info["map_name"],
-        team_size=match_info["team_size"], completeness_status=assessment.status.value,
+        game_mode=mode or "Unknown", map_name=match_info["map_name"] if mode else "Unknown",
+        team_size=team_size, completeness_status=assessment.status.value,
         completeness_reason=assessment.reason, accepted_fields=accepted_fields,
         withheld_fields=withheld_fields, players=tuple(players),
         scope="capture" if capture else "final", at_game_time=at_game_time,

@@ -21,6 +21,7 @@ from vg.core.legacy_inputs import prepare_legacy_batch, prepare_legacy_inputs, t
 from vg.core.replay_input import discover_replay_files, replay_input_id, replay_sections, select_replay
 from vg.core.replay_output import ReportInputs, validate_report_outputs, write_report_output
 from vg.core.truth_input import TruthInputError
+from vg.core.vgr_records import VGRRecordError, iter_records, recorded_game_mode
 
 # Import mapping module
 try:
@@ -171,7 +172,7 @@ class VGRParser:
         """Find game mode from extracted strings"""
         for s in strings:
             for mode in self.GAME_MODE_PATTERNS:
-                if mode in s or s in mode:
+                if s.startswith(mode):
                     return mode
         # Check for partial matches
         for s in strings:
@@ -608,7 +609,11 @@ class VGRParser:
         # Extract data
         strings = self._extract_strings(data)
         uuids = self._extract_uuids(data)
-        game_mode = self._find_game_mode(strings)
+        try:
+            game_mode = recorded_game_mode(iter_records(data))
+        except VGRRecordError:
+            # Unframed legacy metadata has no usable native record boundaries.
+            game_mode = self._find_game_mode(strings)
         
         # Get team configuration
         team_size = self._get_team_size(game_mode)

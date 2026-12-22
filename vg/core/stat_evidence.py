@@ -7,7 +7,7 @@ from typing import Final, Sequence
 
 from vg.core.native_query import AuditedFrames
 from vg.core.native_stats import ClockAudit, inspect_native_clock
-from vg.core.vgr_records import VGRRecordError, iter_records
+from vg.core.vgr_records import VGRRecordError, iter_records, recorded_game_mode
 
 FINAL_VALIDATION_STATUS: Final = "unverified"
 
@@ -76,6 +76,12 @@ def end_match_requests(frames: Sequence[tuple[int, bytes]]) -> tuple[EndMatchObs
 
 def inspect_replay_evidence(frames: Sequence[tuple[int, bytes]]) -> ReplayEvidence:
     """Keep structural, clock and terminal-request evidence independent."""
+    return inspect_replay_with_mode(frames)[0]
+
+
+def inspect_replay_with_mode(frames: Sequence[tuple[int, bytes]]) -> tuple[ReplayEvidence, str | None]:
+    """Require agreement across every section before reporting a recording-wide mode."""
+    modes = set()
     valid = bool(frames) and frames[0][0] == 0
     reason = "Numbered recording begins at zero; framing and section sequence are valid."
     if not valid:
@@ -96,6 +102,8 @@ def inspect_replay_evidence(frames: Sequence[tuple[int, bytes]]) -> ReplayEviden
         if not records:
             valid = False
             reason = f"Section {number} contains no records."
+        modes.add(recorded_game_mode(records))
         terminal.extend(_end_requests(number, records))
-    return ReplayEvidence(frame_scope(frames), valid, reason,
-                          inspect_native_clock(frames), tuple(terminal))
+    evidence = ReplayEvidence(frame_scope(frames), valid, reason,
+                              inspect_native_clock(frames), tuple(terminal))
+    return evidence, next(iter(modes)) if valid and len(modes) == 1 else None

@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 import math
+import re
 import struct
-from typing import Iterator
+from typing import Iterable, Iterator
 
 
 class VGRRecordError(ValueError):
@@ -17,6 +18,22 @@ class VGRRecord:
     content_length: int
     opcode: int
     payload: memoryview
+
+
+def recorded_game_mode(records: Iterable[VGRRecord]) -> str | None:
+    """Read the dedicated name field of exactly one well-formed 046f anchor."""
+    mode = None
+    for record in records:
+        if record.opcode != 0x046f:
+            continue
+        if mode is not None or len(record.payload) != 69:
+            return None
+        name = bytes(record.payload[:64]).split(b'\0', 1)[0]
+        match = re.fullmatch(rb'\*(GameMode_[A-Za-z0-9_]+)\*', name)
+        if not match:
+            return None
+        mode = match.group(1).decode('ascii')
+    return mode
 
 
 def iter_records(data: bytes) -> Iterator[VGRRecord]:

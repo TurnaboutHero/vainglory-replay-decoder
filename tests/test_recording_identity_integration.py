@@ -422,6 +422,11 @@ class RecordingIdentityIntegrationTests(unittest.TestCase):
                         actor['reason'] = 'framed 03ee actor corroborated by native spawn definition/skin'
                 else:
                     self.assertNotIn('recording_identity', value)
+                    # The old name scanner truncated the 21-byte anchor name.
+                    # Verify its correction before comparing all original fields.
+                    match = value['safe_output'] if format_name == 'debug-json' else value
+                    self.assertEqual(match['game_mode'], 'GameMode_5v5_Practice')
+                    match['game_mode'] = match['game_mode'][:20]
                 # Replace the path before JSON escaping: Windows backslashes
                 # otherwise leave disposable paths inside the canonical hash.
                 def normalize_path(item):
