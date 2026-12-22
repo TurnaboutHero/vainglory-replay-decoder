@@ -47,6 +47,7 @@ def _scan_clock(frames: Sequence[tuple[int, bytes]], *, allow_forward_jumps: boo
     parsed = []
     previous_time = None
     mapping_failure = None
+    action_sections: dict[bytes, int] = {}
     for number, data in frames:
         if parsed and number != parsed[-1].number + 1:
             return ClockAudit(False, 'mixed_segments',
@@ -67,6 +68,14 @@ def _scan_clock(frames: Sequence[tuple[int, bytes]], *, allow_forward_jumps: boo
         if len(anchors) != 1 or len(anchors[0].payload) != 69:
             return ClockAudit(False, 'unsupported_clock',
                               f'frame {number}: expected one 046f anchor with 69-byte payload'), ()
+        # Equal record times are legal. Replaying a whole identical section
+        # containing actions can silently apply ADDs twice at a frozen clock.
+        # Preserve anchor-only repeats and never guess which action copy to drop.
+        if len(records) > 1:
+            first_number = action_sections.setdefault(bytes(data), number)
+            if first_number != number:
+                return ClockAudit(False, 'mixed_segments',
+                                  f'frames {first_number} and {number}: byte-identical action sections'), ()
         anchor = anchors[0]
         clock = struct.unpack_from('>f', anchor.payload, 64)[0]
         if not math.isfinite(clock) or clock < 0:

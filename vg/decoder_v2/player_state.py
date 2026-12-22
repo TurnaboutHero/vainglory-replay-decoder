@@ -181,6 +181,13 @@ def _query_timing(query, sources) -> dict:
                 'anchor_record_time': frame.anchor_record_time if mapped else None,
                 'anchor_game_time': frame.anchor_game_time if mapped else None}
 
+    # Store inclusive endpoints, even for a sparse, very large section index.
+    gaps = [[previous.section + 1, current.section - 1]
+            for previous, current in zip(sources, sources[1:])
+            if current.section > previous.section + 1]
+    by_digest: dict[str, list[int]] = {}
+    for source in sources:
+        by_digest.setdefault(source.sha256, []).append(source.section)
     selected, next_record = observation(applied), observation(following)
     requested = query.cutoff.seconds if query.cutoff is not None else None
     applied_time = (selected['record_time'] if isinstance(query.cutoff, RecordTime) else
@@ -201,7 +208,9 @@ def _query_timing(query, sources) -> dict:
         'coverage': {'first_game_time': query.audit.first_game_time,
                      'last_game_time': query.audit.last_game_time,
                      'first_section': sources[0].section, 'last_section': sources[-1].section,
-                     'section_count': len(sources), 'starts_at_section_zero': sources[0].section == 0},
+                     'section_count': len(sources), 'starts_at_section_zero': sources[0].section == 0,
+                     'missing_section_ranges': gaps,
+                     'duplicate_section_groups': [group for group in by_digest.values() if len(group) > 1]},
         'state_interpolated': False, 'native_game_clock_observed': False,
         'note': 'State ends at the inclusive recorded boundary. Game times are anchor projections; '
                 'record intervals alone do not prove missing data or continuous gameplay.',

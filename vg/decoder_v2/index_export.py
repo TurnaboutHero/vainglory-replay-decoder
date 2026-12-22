@@ -177,6 +177,7 @@ def build_index_ready_export(
     return {
         **{key: batch[key] for key in ('status', 'discovered', 'succeeded', 'failed', 'results') if key in batch},
         "schema_version": "decoder_v2.index_export.v3",
+        "duplicate_recording_groups": batch.get("duplicate_recording_groups", []),
         "base_path": str(Path(base_path).resolve()),
         "minion_policy": minion_policy,
         "minion_policy_summary": {
