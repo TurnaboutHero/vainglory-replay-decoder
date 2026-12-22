@@ -1,7 +1,9 @@
 from dataclasses import asdict
+import json
 import math
 import re
 import struct
+import sys
 
 
 MODEL = 'vg.client-display.windows_2026_10_11.v1'
@@ -10,6 +12,34 @@ CLIENT_SHA256 = 'd6717c157f1608c896255a4bc9290a819d428f1f6d9fb1605c65ebb8e6f620c
 
 class DisplayEvidenceError(ValueError):
     pass
+
+
+def parse_display_evidence(data: bytes) -> dict:
+    """Load a supplied receipt without silently replacing duplicate fields."""
+    def unique_fields(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise DisplayEvidenceError('duplicate field in display observation')
+            result[key] = value
+        return result
+
+    def finite_number(token):
+        value = float(token)
+        if not math.isfinite(value):
+            raise DisplayEvidenceError('non-finite number in display observation')
+        return value
+
+    try:
+        receipt = json.loads(data.decode('utf-8'), object_pairs_hook=unique_fields,
+                             parse_constant=finite_number, parse_float=finite_number)
+    except DisplayEvidenceError:
+        raise
+    except (ValueError, RecursionError) as error:
+        raise DisplayEvidenceError('invalid UTF-8 JSON display observation') from error
+    if not isinstance(receipt, dict):
+        raise DisplayEvidenceError('display observation must be a JSON object')
+    return receipt
 
 
 def f32(value):
@@ -23,7 +53,7 @@ def gold_label(value):
 
 def _number(value):
     return (not isinstance(value, bool) and isinstance(value, (int, float))
-            and math.isfinite(value) and value >= 0)
+            and 0 <= value <= sys.float_info.max)
 
 
 def _float_bits(value):
@@ -48,7 +78,7 @@ def _hash(value):
 def _observation(receipt, replay_scope, query, players, scope):
     if not isinstance(receipt, dict) or receipt.get('schema_version') != 'vg.terminal-display-observation.v1':
         raise DisplayEvidenceError('unsupported display observation schema')
-    if scope != 'recorded_end' or not query.valid:
+    if scope != 'recorded_end' or not query.valid or not players:
         raise DisplayEvidenceError('terminal display observations require supported recorded-end state')
     if receipt.get('client_sha256') != CLIENT_SHA256:
         raise DisplayEvidenceError('display observation client is outside the documented model')
@@ -62,11 +92,13 @@ def _observation(receipt, replay_scope, query, players, scope):
         raise DisplayEvidenceError('display observation must match exactly one replay scope')
     case = cases[0]
     if (case.get('trace_complete') is not True
-            or case.get('source_sections_rehashed') != len(query.frames)
+            or type(case.get('source_sections_rehashed')) is not int
+            or case['source_sections_rehashed'] != len(query.frames)
             or not all(_hash(case.get(k)) for k in ('trace_sha256', 'screenshot_sha256'))):
         raise DisplayEvidenceError('display observation is incomplete')
     counts = case.get('event_counts', {})
-    if not isinstance(counts, dict) or any(counts.get(k) != 1 for k in ('terminal', 'final')):
+    if not isinstance(counts, dict) or any(
+            type(counts.get(k)) is not int or counts[k] != 1 for k in ('terminal', 'final')):
         raise DisplayEvidenceError('display observation requires one terminal and final callback')
     rows = case.get('gold')
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
@@ -75,6 +107,18 @@ def _observation(receipt, replay_scope, query, players, scope):
     if (any(type(i) is not int for i in ids) or len(ids) != len(set(ids))
             or set(ids) != {p.native_actor_id for p in players}):
         raise DisplayEvidenceError('display observation actor set differs from recorded state')
+    # Sequence numbers belong to one trace, including the clock callbacks.
+    used_events = set()
+
+    def event_sequence(row, *keys):
+        events = [row.get(key) for key in keys]
+        if any(type(n) is not int or n <= 0 for n in events):
+            raise DisplayEvidenceError('invalid display observation event sequence')
+        if used_events.intersection(events):
+            raise DisplayEvidenceError('display observation reuses a trace event')
+        used_events.update(events)
+        return events
+
     by_actor = {r['actor_id']: r for r in rows}
     for p in players:
         row = by_actor[p.native_actor_id]
@@ -84,24 +128,27 @@ def _observation(receipt, replay_scope, query, players, scope):
         value = _float_bits(row.get('format_input'))
         if row.get('label') != gold_label(value):
             raise DisplayEvidenceError('display observation label differs from formatter model')
-        seqs = [row.get(k) for k in ('last_format_row_seq', 'format_seq', 'label_seq')]
-        if any(type(n) is not int or n <= 0 for n in seqs) or not seqs[0] < seqs[1] < seqs[2]:
+        if any(row.get(k, True) is not True for k in ('screen_label_matches', 'retained_label_matches')):
+            raise DisplayEvidenceError('display observation does not match the screen label')
+        seqs = event_sequence(row, 'last_format_row_seq', 'format_seq', 'label_seq')
+        if not seqs[0] < seqs[1] < seqs[2]:
             raise DisplayEvidenceError('display observation gold call order is invalid')
         previous = row.get('last_format_previous_cache')
         if type(previous) is not int or int(f32(value * f32(.01))) <= previous:
             raise DisplayEvidenceError('display observation did not advance the cache bucket')
     clock = case.get('clock')
-    if not isinstance(clock, dict) or clock.get('decoder_eof_seconds') != query.audit.last_game_time:
+    if (not isinstance(clock, dict) or 'decoder_eof_seconds' not in clock
+            or isinstance(clock['decoder_eof_seconds'], bool)
+            or clock['decoder_eof_seconds'] != query.audit.last_game_time):
         raise DisplayEvidenceError('display observation recorded clock differs')
     if _float_bits(clock.get('last_anchor')) != query.frames[-1].anchor_game_time:
         raise DisplayEvidenceError('display observation last anchor differs')
     terminal = _float_bits(clock.get('terminal_clock'))
     formatted = _float_bits(clock.get('time_format_input'))
-    if terminal != formatted:
+    if terminal != formatted or clock['terminal_clock']['bits'] != clock['time_format_input']['bits']:
         raise DisplayEvidenceError('terminal clock differs from time formatter input')
-    seqs = [clock.get(k) for k in ('terminal_seq', 'final_seq', 'time_format_seq')]
-    if (any(type(n) is not int or n <= 0 for n in seqs)
-            or not (seqs[0] < seqs[1] < seqs[2] or seqs[2] < seqs[0] < seqs[1])):
+    seqs = event_sequence(clock, 'terminal_seq', 'final_seq', 'time_format_seq')
+    if not (seqs[0] < seqs[1] < seqs[2] or seqs[2] < seqs[0] < seqs[1]):
         raise DisplayEvidenceError('display observation time call order is invalid')
     seconds = int(formatted)
     if clock.get('screenshot_duration_display') != f'{seconds // 60}:{seconds % 60:02d}':
@@ -132,7 +179,8 @@ def build_display_values(query, players, replay_scope, scope, *, runtime_evidenc
             'raw': {'value': raw, 'source': asdict(player.field_status['net_worth'])},
             'observed': None if row is None else {
                 'status': 'supplied_runtime_observation', 'label': row['label'],
-                'formatter_input': row['format_input'], 'format_seq': row['format_seq'],
+                'formatter_input': {key: row['format_input'][key] for key in ('value', 'bits')},
+                'format_seq': row['format_seq'],
                 'label_seq': row['label_seq'], 'source': supplied_source},
             'reconstructed': None if row is None else {
                 'status': 'reproduced_from_observed_formatter_input',
@@ -147,14 +195,26 @@ def build_display_values(query, players, replay_scope, scope, *, runtime_evidenc
     raw_time = query.applied_game_time if query.valid and query.audit.game_time_mapping_valid else None
     estimate = None
     if playback_speed is not None and raw_time is not None:
-        selected = [(frame, record) for frame in query.frames for record in frame.records
-                    if query.includes(frame, record)]
-        anchors = [(frame, record) for frame, record in selected if record.opcode == 0x046f]
-        if anchors:
-            frame, anchor = anchors[-1]
-            interval = selected[-1][1].timestamp - anchor.timestamp
-            estimate = {'status': 'estimated', 'seconds': frame.anchor_game_time + interval * playback_speed,
-                'last_anchor_seconds': frame.anchor_game_time, 'record_interval_seconds': interval,
+        # Only the final included record and most recent included anchor matter.
+        last_record = last_anchor = None
+        for frame in reversed(query.frames):
+            for record in reversed(frame.records):
+                if not query.includes(frame, record):
+                    continue
+                if last_record is None:
+                    last_record = record
+                if record.opcode == 0x046f:
+                    last_anchor = frame
+                    break
+            if last_anchor is not None:
+                break
+        if last_anchor is not None:
+            interval = last_record.timestamp - last_anchor.anchor_record_time
+            seconds = last_anchor.anchor_game_time + interval * playback_speed
+            if not math.isfinite(seconds):
+                raise DisplayEvidenceError('playback clock estimate is outside the finite range')
+            estimate = {'status': 'estimated', 'seconds': seconds,
+                'last_anchor_seconds': last_anchor.anchor_game_time, 'record_interval_seconds': interval,
                 'playback_speed': playback_speed,
                 'reason': 'Assumes constant speed and an open clock gate; actual frame deltas, '
                           'pauses, seeks and per-tick float32 rounding are unavailable.'}

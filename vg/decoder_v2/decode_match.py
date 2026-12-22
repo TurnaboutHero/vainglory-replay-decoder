@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from vg.core.vgr_parser import VGRParser
-from vg.core.display_values import DisplayEvidenceError
+from vg.core.display_values import DisplayEvidenceError, parse_display_evidence
 from vg.core.replay_input import ReplayInputError, replay_sections, select_replay
 from vg.core.vgr_records import VGRRecordError
 from vg.core.stat_evidence import final_field_reason, inspect_replay_evidence
@@ -220,7 +220,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         evidence_path = Path(args.display_evidence) if args.display_evidence else None
         inputs = ReportInputs(files=tuple(path for _, path in sections) +
                               ((evidence_path,) if evidence_path else ()), replays=(replay,))
-        runtime_evidence = json.loads(evidence_path.read_text(encoding='utf-8')) if evidence_path else None
+        runtime_evidence = parse_display_evidence(evidence_path.read_bytes()) if evidence_path else None
         if output is not None:
             for candidate in (output, output.resolve()):
                 if (candidate.parent.resolve() == replay.parent.resolve()
@@ -239,7 +239,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             payload_obj = decode_match(str(replay), at_game_time=args.at_game_time).to_dict()
         if replay_sections(replay) != sections:
             raise ReplayOutputError(replay, 'Replay section set changed after preflight', 'input_changed')
-        payload = json.dumps(payload_obj, indent=2, ensure_ascii=False)
+        try:
+            payload = json.dumps(payload_obj, indent=2, ensure_ascii=False, allow_nan=False)
+        except ValueError as error:
+            parser.error(f"Cannot serialize decoder result: {error}")
         if output is not None:
             write_report_output(inputs, output, payload)
             print(f"decoder_v2 output saved to {output}")
@@ -247,7 +250,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             inputs.recheck()
             print(payload)
     except (ReplayInputError, ReplayOutputError, VGRRecordError, OSError,
-            DisplayEvidenceError, json.JSONDecodeError) as error:
+            DisplayEvidenceError) as error:
         parser.error(str(error))
     return 0
 
