@@ -77,6 +77,28 @@ can preserve counters with an unavailable time projection.
 | `result_checks.team_gold` | Preserves each supplied label. `recorded_sum` compares it with the formatted sum of unrounded EOF net worth on that side. Any missing contribution leaves the sum unavailable. The exact team gold stays null. |
 | `result_checks.duration_projection` | Subtracts the truncated projected EOF clock from the observed whole seconds. Positive means the screen shows more time. Unknown projections produce null. No offset is fitted. |
 
+## Interpreting the end request
+
+Use the roster and a separately identified side to check a winner. A victory,
+defeat or surrender banner in a replay can refer to a different viewpoint from
+the recorded actor selection. Keep the side null unless there is evidence linking
+the result to a side. Kill totals, gold and banner color cannot establish that link.
+
+`end_request_timeline` counts every framed `03f1` record, including unsupported
+layouts. Only a single decoded queued request has a `boundary`. Missing, multiple,
+unsupported, no-op and failed requests leave the boundary null. The winner check
+also requires both teams in the framed roster. Its queued ID describes the
+request even when there is no side to compare.
+
+The boundary counts subsequent records at equal and later recording timestamps.
+`record_seconds_to_eof` measures distance along the recording. The separate
+`projected_game_seconds` uses a preceding anchor in the request's section and a
+valid game-time mapping. It stays null if either is missing. The screen comparison
+uses the integer part of that projection. A later anchor can change the projection
+without advancing the recording timestamp. Counter and gold readers still include
+the entire recording. Neither boundary identifies when a queued action took effect
+or when a client refreshed its clock.
+
 The [recorded refresh estimate](DISPLAY_VALUES.md#estimating-the-last-displayed-gold-label)
 and team sum require a framed roster and a single queued end request. Neither
 uses the screen label or a receipt as an input to the estimate. A missing

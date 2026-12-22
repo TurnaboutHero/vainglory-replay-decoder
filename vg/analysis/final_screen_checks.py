@@ -3,6 +3,7 @@
 import math
 
 from vg.core.display_values import gold_label
+from vg.core.native_query import NativeQuery
 from vg.core.stat_evidence import EndMatchObservation
 
 
@@ -25,13 +26,61 @@ def duration_projection(display: str, eof_seconds: float | None) -> dict:
             'status': comparison(observed, whole)}
 
 
-def winner_request(observed_side: str | None, mapping: dict, requests: tuple[EndMatchObservation, ...],
+def end_request_timeline(query: NativeQuery, requests: tuple[EndMatchObservation, ...],
+                         observed_seconds: int) -> tuple[EndMatchObservation | None, dict]:
+    """Locate a single queued action in an audited, uncut recording."""
+    # The typed observations omit unsupported layouts. Count every framed
+    # opcode so an unreadable second request cannot make the first look unique.
+    count = sum(1 for frame in query.frames for record in frame.records if record.opcode == 0x03f1)
+    unsupported = count - len(requests)
+    if unsupported:
+        status = 'unsupported_layout'
+    elif not count:
+        status = 'missing'
+    elif count > 1:
+        status = 'multiple'
+    else:
+        status = requests[0].request_status
+    timeline = {'status': status, 'record_count': count,
+                'unsupported_layout_count': unsupported, 'boundary': None}
+    if status != 'queued_request':
+        return None, timeline
+
+    request = requests[0]
+    projected = None
+    same = later = 0
+    for frame in query.frames:
+        if frame.number < request.frame_index:
+            continue
+        for record in frame.records:
+            if frame.number == request.frame_index and record.offset <= request.record_offset:
+                # A later anchor, even at the same timestamp, cannot supply
+                # the clock in effect at the request.
+                if record.opcode == 0x046f and query.audit.game_time_mapping_valid:
+                    projected = frame.game_time(request.record_time)
+                continue
+            if record.timestamp == request.record_time:
+                same += 1
+            else:
+                later += 1  # The recording audit excludes backward timestamps.
+    whole = None if projected is None else int(projected)
+    timeline['boundary'] = {
+        'following_same_time': same, 'following_later_time': later,
+        'record_seconds_to_eof': query.frames[-1].records[-1].timestamp - request.record_time,
+        'projected_game_seconds': projected,
+        'observed_minus_projected_whole_seconds': None if whole is None else observed_seconds - whole,
+        'projection_status': comparison(observed_seconds, whole),
+    }
+    return request, timeline
+
+
+def winner_request(observed_side: str | None, mapping: dict, request: EndMatchObservation | None,
                    *, framed_teams: bool) -> dict:
     """Compare only an identified side with a single, unambiguous queued request."""
     observed_id = {'left': 1, 'right': 2}.get(mapping.get(observed_side)) if framed_teams else None
     queued_id = None
-    if len(requests) == 1 and requests[0].request_status == 'queued_request':
-        team = requests[0].winning_team_raw & 0xff
+    if request is not None:
+        team = request.winning_team_raw & 0xff
         if team in (1, 2):
             queued_id = team
     return {'observed_team_id': observed_id, 'queued_team_id': queued_id,

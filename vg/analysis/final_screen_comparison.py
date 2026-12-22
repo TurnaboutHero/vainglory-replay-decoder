@@ -6,7 +6,8 @@ from pathlib import Path
 import re
 
 from vg.analysis.final_screen_checks import (
-    comparison, duration_projection, gold_comparison, team_checks, terminal_checks, winner_request,
+    comparison, duration_projection, end_request_timeline, gold_comparison, team_checks,
+    terminal_checks, winner_request,
 )
 from vg.core.display_values import GoldRefreshTracker, parse_display_evidence, validate_terminal_display
 from vg.core.native_gold import read_native_gold
@@ -179,12 +180,16 @@ def _compare(inputs: ReportInputs) -> dict:
     winner_side = observation['winner_screen_side']
     team_kills, team_gold = team_checks(observation, players, worth if refresh is not None else None)
     duration = observation['duration_display']
+    projection = duration_projection(duration, frames.query.applied_game_time)
+    request, timeline = end_request_timeline(frames.query, evidence.terminal_requests,
+                                             projection['observed_seconds'])
+    both_teams = metadata.has_framed_roster and {p.team for p in identities} == {'left', 'right'}
     checks = {
         'server_final_result_certified': False,
         'team_kills': team_kills, 'team_gold': team_gold,
-        'winner_request': winner_request(winner_side, mapping, evidence.terminal_requests,
-                                         framed_teams=metadata.has_framed_roster),
-        'duration_projection': duration_projection(duration, frames.query.applied_game_time),
+        'winner_request': winner_request(winner_side, mapping, request, framed_teams=both_teams),
+        'end_request_timeline': timeline,
+        'duration_projection': projection,
         'terminal_display': None if case is None else terminal_checks(case, receipt_hash, duration, players),
     }
     return {'schema_version': 'vg.final-screen-comparison.v1',
@@ -201,7 +206,8 @@ def _compare(inputs: ReportInputs) -> dict:
             'native_status': native.status, 'native_reason': native.reason,
             'as_of_game_time': native.as_of_game_time, 'recording_evidence': asdict(evidence),
             'players': players, 'result_checks': checks,
-            'observed_winner': {'screen_side': winner_side, 'recorded_team': mapping.get(winner_side),
+            'observed_winner': {'screen_side': winner_side,
+                                'recorded_team': mapping.get(winner_side) if both_teams else None,
                                 'status': 'observation_only' if winner_side is not None else 'not_observed'},
             'observed_result': {'display': observation.get('result_display'),
                                 'status': 'observation_only' if 'result_display' in observation else 'not_observed'},

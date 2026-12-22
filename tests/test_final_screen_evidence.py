@@ -12,6 +12,7 @@ import unittest
 from tests.test_display_values import float_value, receipt
 from tests.test_native_inventory import anchor, packet
 from tests.test_native_roster import roster
+from tests.test_native_stats import attribute
 from tests.test_player_state_service import state_snapshot
 from vg.analysis.final_screen_comparison import compare_final_screen
 from vg.core.stat_evidence import frame_scope
@@ -143,6 +144,91 @@ class FinalScreenEvidenceTests(unittest.TestCase):
         self.save()
         with self.assertRaisesRegex(ValueError, 'side'):
             self.compare()
+
+    def test_winner_needs_both_teams_in_the_framed_roster(self):
+        self.payload['players'] = self.payload['players'][:1]
+        for winner, team in (('blue', 1), ('orange', 2)):
+            with self.subTest(winner=winner):
+                self.payload['winner_screen_side'] = winner
+                self.bind(anchor() + self.first + request(team))
+                result = self.compare()
+                check = result['result_checks']['winner_request']
+                self.assertEqual(check['status'], 'unavailable')
+                self.assertIsNone(check['observed_team_id'])
+                self.assertEqual(check['queued_team_id'], team)
+                self.assertEqual(result['observed_winner']['screen_side'], winner)
+                self.assertIsNone(result['observed_winner']['recorded_team'])
+                self.assertEqual(result['matched_fields'], 4)
+                self.assertFalse(result['accepted_for_index'])
+
+    def test_unsupported_end_layout_does_not_leave_one_apparently_unique_request(self):
+        for payload in (b'', bytes(5), bytes(7)):
+            unknown = packet(2, 0x03f1, payload)
+            for events in (unknown + request(), request() + unknown):
+                with self.subTest(payload=payload, first=events.startswith(unknown)):
+                    self.bind(self.data + events)
+                    result = self.compare()
+                    checks = result['result_checks']
+                    self.assertEqual(checks['winner_request']['status'], 'unavailable')
+                    self.assertIsNone(checks['winner_request']['queued_team_id'])
+                    timeline = checks['end_request_timeline']
+                    self.assertEqual(timeline['status'], 'unsupported_layout')
+                    self.assertEqual(timeline['record_count'], 2)
+                    self.assertEqual(timeline['unsupported_layout_count'], 1)
+                    self.assertIsNone(timeline['boundary'])
+                    self.assertEqual(result['matched_fields'], 8)
+
+    def test_no_boundary_for_missing_multiple_or_unqueued_end_records(self):
+        for events, expected in ((b'', 'missing'), (request() + request(), 'multiple'),
+                                 (request(1, 5), 'validation_error'), (request(1, 8), 'no_op')):
+            with self.subTest(expected=expected):
+                self.bind(self.data + events)
+                checks = self.compare()['result_checks']
+                self.assertEqual(checks['end_request_timeline']['status'], expected)
+                self.assertIsNone(checks['end_request_timeline']['boundary'])
+                self.assertEqual(checks['winner_request']['status'], 'unavailable')
+
+    def test_request_and_eof_can_differ_even_with_equal_record_times(self):
+        self.payload['players'][0]['kills'] = 6
+        self.bind(self.data + request() + attribute(2), anchor(2, 103))
+        report = self.compare()
+        self.assertEqual(report['matched_fields'], 8)
+        checks = report['result_checks']
+        event = checks['end_request_timeline']['boundary']
+        self.assertEqual(event['following_same_time'], 2)
+        self.assertEqual(event['following_later_time'], 0)
+        self.assertEqual(event['record_seconds_to_eof'], 0)
+        self.assertEqual(event['projected_game_seconds'], 102)
+        self.assertEqual(event['observed_minus_projected_whole_seconds'], 8)
+        self.assertEqual(event['projection_status'], 'mismatch')
+        self.assertEqual(checks['duration_projection']['eof_seconds'], 103)
+        self.assertIsNone(report['observed_duration']['native_seconds'])
+
+    def test_later_records_keep_their_own_clock_and_counter_updates(self):
+        self.payload['duration_display'] = '1:42'
+        self.payload['players'][0]['kills'] = 7
+        self.bind(self.data + request() + attribute(2) + attribute(3))
+        result = self.compare()
+        checks = result['result_checks']
+        event = checks['end_request_timeline']['boundary']
+        self.assertEqual((event['following_same_time'], event['following_later_time']), (1, 1))
+        self.assertEqual(event['record_seconds_to_eof'], 1)
+        self.assertEqual(event['projection_status'], 'matched')
+        self.assertEqual(checks['duration_projection']['status'], 'mismatch')
+        self.assertEqual(result['matched_fields'], 8)
+        self.assertFalse(checks['server_final_result_certified'])
+
+    def test_no_request_clock_from_a_later_anchor_or_unmapped_recording(self):
+        for section in (request() + anchor(2, 102), anchor(1, 200) + request()):
+            with self.subTest(anchor_first=section.startswith(anchor(1, 200))):
+                self.bind(self.data, section)
+                checks = self.compare()['result_checks']
+                event = checks['end_request_timeline']['boundary']
+                self.assertIsNone(event['projected_game_seconds'])
+                self.assertIsNone(event['observed_minus_projected_whole_seconds'])
+                self.assertEqual(event['projection_status'], 'unavailable')
+                self.assertEqual(event['record_seconds_to_eof'], 0)
+                self.assertEqual(checks['winner_request']['status'], 'matched')
 
     def make_receipt(self):
         receipt_data = receipt(decode_player_state(self.replay))
