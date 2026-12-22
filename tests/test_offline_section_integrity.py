@@ -73,6 +73,53 @@ class SectionIntegrityTests(unittest.TestCase):
         self.assertEqual(coverage['missing_section_ranges'], [[1, 1], [4, last - 1]])
         self.assertEqual(coverage['duplicate_section_groups'], [[2, 3, last]])
 
+    def test_conflicting_mode_anchors_prevent_cross_section_stat_updates(self):
+        tail = self.source / 'sample.1.vgr'
+        tail.write_bytes(self.event)
+        self.assertEqual(decode_player_state(self.start).players[0].kills, 2)
+        tail.write_bytes(anchor(1, 101, b'*GameMode_HF_Ranked*') + attribute(1) + resource(1, 50, 6))
+        for opts in ((), ('--at-game-time', 100), ('--at-record-time', 0)):
+            with self.subTest(opts=opts):
+                code, text, _ = self.cli(decode_match, self.start, *opts)
+                self.assertEqual(code, 0)
+                state = json.loads(text)
+                self.assertEqual(state['support_status'], 'mixed_segments')
+                self.assertEqual(state['players'], [])
+                self.assertFalse(state['definitive_analysis']['eligible'])
+        capture = decode_match.decode_match(str(self.start), at_game_time=101).to_dict()
+        self.assertFalse(capture['evidence']['native_clock']['valid'])
+        self.assertNotIn('kills', capture['accepted_fields'])
+
+    def test_missing_mode_cannot_hide_a_conflict_or_invent_one(self):
+        frames = [(0, self.data), (1, anchor(1, 101, b''))]
+        self.assertTrue(select_native_query(frames).valid)
+        frames.append((2, anchor(2, 102, b'*GameMode_HF_Ranked*')))
+        self.assertEqual(select_native_query(frames).status, 'mixed_segments')
+
+    def test_empty_tail_cannot_borrow_a_same_named_sibling_from_another_directory(self):
+        other = self.source / 'other'
+        other.mkdir()
+        (other / 'sample.0.vgr').write_bytes(recording(counters=(7, 0, 0, 0)))
+        (other / 'sample.1.vgr').write_bytes(self.event)
+        (self.source / 'sample.1.vgr').write_bytes(b'')
+        before = self.hashes()
+        code, text, error = self.cli(decode_match, self.start)
+        self.assertEqual((code, text), (2, ''))
+        self.assertIn('replay_empty', error)
+        for module, opts in ((batch_decode, ()), (batch_decode, ('--format', 'state-json')),
+                             (index_export, ())):
+            with self.subTest(module=module.__name__, opts=opts):
+                code, text, _ = self.cli(module, self.source, *opts)
+                self.assertEqual(code, 1)
+                report = json.loads(text)
+                self.assertEqual((report['succeeded'], report['failed']), (1, 1))
+                self.assertEqual([(row['input_id'], row['error_code']) for row in report['results']],
+                                 [('other/sample.0.vgr', None), ('sample.0.vgr', 'replay_empty')])
+                self.assertEqual(report['duplicate_recording_groups'], [])
+                if opts:
+                    self.assertEqual(report['states'][0]['players'][0]['kills'], 8)
+        self.assertEqual(before, self.hashes())
+
     def test_duplicate_action_section_never_replays_gold_or_counters_twice(self):
         (self.source / 'sample.1.vgr').write_bytes(self.event)
         once = decode_player_state(self.start)

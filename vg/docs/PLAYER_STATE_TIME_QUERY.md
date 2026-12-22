@@ -72,6 +72,9 @@ missing indices. `duplicate_section_groups` lists section numbers with the same
 bytes. Equal timestamps alone are valid. An identical repeated anchor alone
 remains readable. An identical section that also contains other records yields
 `mixed_segments` because applying an increment twice would change state.
+Two different explicit game modes in the dedicated anchors also yield
+`mixed_segments`, even if the clocks line up. An unspecified mode alone cannot
+establish a conflict or erase a mode observed in a previous section.
 A numeric alias such as `.01.vgr` alongside `.1.vgr` is ambiguous. Filenames
 must use section numbers that fit an unsigned 64-bit integer.
 

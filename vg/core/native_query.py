@@ -10,6 +10,7 @@ import struct
 import sys
 from typing import Collection, Iterator, Mapping, Sequence
 
+from vg.core.recorded_mode import recorded_game_mode
 from vg.core.vgr_records import VGRRecord, VGRRecordError, iter_records
 
 
@@ -61,6 +62,7 @@ class _Frame:
 def _scan_clock(frames: Sequence[tuple[int, bytes]], *, allow_forward_jumps: bool = False) -> tuple[ClockAudit, tuple[_Frame, ...]]:
     parsed = []
     previous_time = None
+    recorded_mode = None
     mapping_failure = None
     action_sections: dict[bytes, int] = {}
     for number, data in frames:
@@ -92,6 +94,14 @@ def _scan_clock(frames: Sequence[tuple[int, bytes]], *, allow_forward_jumps: boo
                 return ClockAudit(False, 'mixed_segments',
                                   f'frames {first_number} and {number}: byte-identical action sections'), ()
         anchor = anchors[0]
+        # A shared actor ID and a continuous clock cannot join different modes.
+        # Missing mode metadata neither establishes nor resets the known mode.
+        mode = recorded_game_mode((anchor,))
+        if mode is not None:
+            if recorded_mode is not None and mode != recorded_mode:
+                return ClockAudit(False, 'mixed_segments',
+                                  f'frame {number}: conflicting game-mode anchors'), ()
+            recorded_mode = mode
         clock = struct.unpack_from('>f', anchor.payload, 64)[0]
         if not math.isfinite(clock) or clock < 0:
             return ClockAudit(False, 'unsupported_clock', f'frame {number}: invalid game clock {clock}'), ()
