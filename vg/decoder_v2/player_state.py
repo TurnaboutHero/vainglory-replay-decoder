@@ -318,24 +318,29 @@ def decode_player_state(
            if player.actor_identity_status == 'corroborated' and 0 < player.entity_id < 0xffffffff]
     identity_unique = len(ids) == len(set(ids))
     ids = ids if identity_unique and roster_boundary_ok else []
-    counters = read_native_stats(frames, ids, cutoff)
-    gold = read_native_gold(frames, ids, cutoff)
+    counters = read_native_stats(frames, ids, cutoff, allow_partial=True)
+    gold = read_native_gold(frames, ids, cutoff, allow_partial=True)
     inventory = read_native_inventory(frames, ids, cutoff)
 
-    def reader_status(reader):
-        if not reader.valid:
-            return reader.status, reader.reason
-        if reader.record_boundary != query.record_boundary:
-            return 'boundary_mismatch', 'native reader did not apply the common query boundary'
-        returned_ids = [player.entity_id for player in reader.players]
-        if len(returned_ids) != len(ids) or set(returned_ids) != set(ids):
-            return 'identity_mismatch', 'native reader returned a different actor set'
-        return 'supported', 'native recorded state at the common query boundary'
+    def reader_results(reader):
+        # Readable actors and declared failures must exactly partition this
+        # roster at the common boundary. A global failure cannot be projected.
+        def withhold(status, reason):
+            return {}, {actor: (status, reason) for actor in ids}
 
-    counter_status, counter_reason = reader_status(counters)
-    gold_status, gold_reason = reader_status(gold)
-    counter_players = {player.entity_id: player for player in counters.players} if counter_status == 'supported' else {}
-    gold_players = {player.entity_id: player for player in gold.players} if gold_status == 'supported' else {}
+        if not reader.valid and (reader.status != 'partial' or not reader.actor_issues):
+            return withhold(reader.status, reader.reason)
+        if reader.record_boundary != query.record_boundary:
+            return withhold('boundary_mismatch', 'native reader did not apply the common query boundary')
+        returned_ids = [row.entity_id for row in (*reader.players, *reader.actor_issues)]
+        if len(returned_ids) != len(ids) or set(returned_ids) != set(ids):
+            return withhold('identity_mismatch', 'native reader returned a different actor set')
+        return ({row.entity_id: row for row in reader.players},
+                {issue.entity_id: (issue.status, issue.reason) for issue in reader.actor_issues})
+
+    supported_reader = ('supported', 'native recorded state at the common query boundary')
+    counter_players, counter_issues = reader_results(counters)
+    gold_players, gold_issues = reader_results(gold)
     inventory_boundary_ok = inventory.record_boundary == query.record_boundary
     inventory_ids = [player.entity_id for player in inventory.players]
     inventory_identity_ok = len(inventory_ids) == len(ids) and set(inventory_ids) == set(ids)
@@ -344,6 +349,8 @@ def decode_player_state(
     for identity in roster.players:
         actor = identity.entity_id
         linked = actor in ids
+        counter_status, counter_reason = counter_issues.get(actor, supported_reader)
+        gold_status, gold_reason = gold_issues.get(actor, supported_reader)
         stat = counter_players.get(actor) if linked else None
         resource = gold_players.get(actor) if linked else None
         held = inventory_players.get(actor) if linked else None

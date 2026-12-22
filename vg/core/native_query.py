@@ -7,7 +7,7 @@ EOF traverses every record, including events projected past a paused endpoint.
 from dataclasses import dataclass
 import math
 import struct
-from typing import Iterator, Sequence
+from typing import Collection, Iterator, Mapping, Sequence
 
 from vg.core.vgr_records import VGRRecord, VGRRecordError, iter_records
 
@@ -20,6 +20,20 @@ class GameTime:
 @dataclass(frozen=True, slots=True)
 class RecordTime:
     seconds: float
+
+
+@dataclass(frozen=True, slots=True)
+class ActorIssue:
+    entity_id: int
+    status: str
+    reason: str
+
+
+def actor_issues(ids: Sequence[int], states: Collection[int], problems: Mapping[int, str]) -> tuple[ActorIssue, ...]:
+    """Classify every missing or invalid baseline without manufacturing zeros."""
+    return tuple(ActorIssue(actor, 'unsupported_state', problems[actor]) if actor in problems else
+                 ActorIssue(actor, 'missing_baseline', f'no applicable native baseline for actor {actor}')
+                 for actor in ids if actor in problems or actor not in states)
 
 
 @dataclass(frozen=True, slots=True)

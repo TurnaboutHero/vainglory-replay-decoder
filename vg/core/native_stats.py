@@ -12,7 +12,7 @@ import struct
 from typing import Collection, Sequence
 
 from vg.core.native_query import (
-    ClockAudit, GameTime, RecordTime, _scan_clock, select_native_query,
+    ActorIssue, ClockAudit, GameTime, RecordTime, _scan_clock, actor_issues, select_native_query,
 )
 
 
@@ -37,6 +37,7 @@ class NativeStatsResult:
     as_of_game_time: float | None = None
     applied_game_time: float | None = None
     record_boundary: tuple[int, int] | None = None
+    actor_issues: tuple[ActorIssue, ...] = ()
 
 
 def inspect_native_clock(frames: Sequence[tuple[int, bytes]]) -> ClockAudit:
@@ -54,6 +55,8 @@ def read_native_stats(
     frames: Sequence[tuple[int, bytes]],
     player_ids: Collection[int],
     cutoff: GameTime | RecordTime | None = None,
+    *,
+    allow_partial: bool = False,
 ) -> NativeStatsResult:
     """Read native assignments and updates; withhold incomplete/unknown state.
 
@@ -64,6 +67,8 @@ def read_native_stats(
     Missing baselines are never manufactured from zero.
     EOF includes every record; RecordTime filters only on record timestamps.
     First/last game times describe endpoints, not global interpolation extrema.
+    With allow_partial, an audited boundary can retain independent actors
+    alongside explicit issues. A partial result still has valid=False.
     """
     query = select_native_query(frames, cutoff)
     audit = query.audit
@@ -153,6 +158,14 @@ def read_native_stats(
             states[entity][slot] = updated if attribute else max(updated, 0)
         except ValueError as exc:
             problems[entity] = f'{location}: {exc}'
+    if allow_partial and (problems or persistent_layers or len(states) != len(ids)):
+        problems.update(persistent_layers)
+        issues = actor_issues(ids, states, problems)
+        players = tuple(NativePlayerStats(actor, *states[actor]) for actor in ids
+                        if actor in states and actor not in problems)
+        return NativeStatsResult(False, 'partial', 'one or more actors lack supported counters',
+                                 players, requested, audit.first_game_time, audit.last_game_time,
+                                 query.as_of_game_time, query.applied_game_time, query.record_boundary, issues)
     missing = [entity for entity in ids if entity not in states]
     if missing:
         if any(entity in problems for entity in missing):
