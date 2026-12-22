@@ -4,7 +4,7 @@ The legacy as-of query time and actual applied-record time are distinct.
 EOF traverses every record, including events projected past a paused endpoint.
 """
 
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass, field
 import math
 import struct
 from typing import Collection, Iterator, Mapping, Sequence
@@ -149,11 +149,36 @@ class NativeQuery:
                         yield frame.number, record
 
 
+@dataclass(frozen=True, slots=True)
+class AuditedFrames(Sequence[tuple[int, bytes]]):
+    """One immutable recording and cutoff for the duration of a state decode.
+
+    The query is constructed from this snapshot only. No cache survives a
+    decode or binds data from another path, another cutoff, or a later write.
+    """
+    sections: tuple[tuple[int, bytes], ...] = field(repr=False)
+    cutoff: InitVar[GameTime | RecordTime | None] = None
+    query: NativeQuery = field(init=False, repr=False)
+
+    def __post_init__(self, cutoff):
+        snapshot = tuple((number, bytes(data)) for number, data in self.sections)
+        object.__setattr__(self, 'sections', snapshot)
+        object.__setattr__(self, 'query', select_native_query(snapshot, cutoff))
+
+    def __len__(self):
+        return len(self.sections)
+
+    def __getitem__(self, index):
+        return self.sections[index]
+
+
 def select_native_query(
     frames: Sequence[tuple[int, bytes]],
     cutoff: GameTime | RecordTime | None = None,
 ) -> NativeQuery:
     """Audit full input, then select an inclusive native time boundary."""
+    if isinstance(frames, AuditedFrames) and frames.query.cutoff is cutoff:
+        return frames.query
     audit, parsed = _scan_clock(frames, allow_forward_jumps=not isinstance(cutoff, GameTime))
     requested = cutoff.seconds if isinstance(cutoff, GameTime) else None
 

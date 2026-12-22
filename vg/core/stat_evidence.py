@@ -5,6 +5,7 @@ import hashlib
 import struct
 from typing import Final, Sequence
 
+from vg.core.native_query import AuditedFrames
 from vg.core.native_stats import ClockAudit, inspect_native_clock
 from vg.core.vgr_records import VGRRecordError, iter_records
 
@@ -60,6 +61,10 @@ def _end_requests(number: int, records) -> list[EndMatchObservation]:
 
 def end_match_requests(frames: Sequence[tuple[int, bytes]]) -> tuple[EndMatchObservation, ...]:
     """Queued 03f1 requests in readable sections, without the clock audit."""
+    if isinstance(frames, AuditedFrames) and frames.query.valid:
+        # Return the entire recording as before. The caller applies the cutoff.
+        return tuple(request for frame in frames.query.frames
+                     for request in _end_requests(frame.number, frame.records))
     found = []
     for number, data in frames:
         try:

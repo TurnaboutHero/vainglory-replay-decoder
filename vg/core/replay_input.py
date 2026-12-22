@@ -90,7 +90,10 @@ def _recognizable(data: bytes) -> bool:
                 return True
             offset = data.find(marker, offset + 1)
     try:
-        return bool(tuple(iter_records(data)))
+        # Consume all records to catch a truncated tail without retaining them.
+        for _ in iter_records(data):
+            pass
+        return bool(data)
     except VGRRecordError:
         return False
 

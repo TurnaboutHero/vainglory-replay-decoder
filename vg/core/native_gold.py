@@ -27,6 +27,11 @@ class NativeGoldResult:
     requested_game_time: float | None = None
     applied_game_time: float | None = None
     record_boundary: tuple[int, int] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PartialNativeGoldResult(NativeGoldResult):
+    """Extra diagnostics only for opt-in partial state queries."""
     actor_issues: tuple[ActorIssue, ...] = ()
 
 
@@ -147,7 +152,7 @@ def read_native_gold(
         issues = actor_issues(ids, states, problems)
         players = tuple(NativeGoldPlayer(actor, *states[actor]) for actor in ids
                         if actor in states and actor not in problems)
-        return NativeGoldResult(False, 'partial', 'one or more actors lack supported resources',
+        return PartialNativeGoldResult(False, 'partial', 'one or more actors lack supported resources',
                                 players, audit.first_game_time, audit.last_game_time, query.as_of_game_time,
                                 query.requested_game_time, query.applied_game_time, query.record_boundary, issues)
     if problems:

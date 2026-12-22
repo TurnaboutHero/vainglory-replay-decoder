@@ -186,7 +186,7 @@ def read_native_inventory(
     boundaries = {}
     transitions = []
     for section, record in query.records():
-        if record.opcode not in (*PAYLOAD_LENGTHS, 0x040b):
+        if record.opcode != 0x040b and record.opcode not in PAYLOAD_LENGTHS:
             continue
         payload = record.payload
         actor_offset = 8 if record.opcode in (0x03f2, 0x03f3) else 0

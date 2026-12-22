@@ -131,14 +131,12 @@ def read_native_roster(
     boundary = None
     for frame in parsed:
         for record in frame.records:
-            game_time = frame.game_time(record.timestamp)
-            if cutoff is not None and (
-                (isinstance(cutoff, GameTime) and game_time > cutoff.seconds)
-                or (isinstance(cutoff, RecordTime) and record.timestamp > cutoff.seconds)
-            ):
+            if not query.includes(frame, record):
                 continue
-            as_of = game_time if audit.game_time_mapping_valid else None
+            as_of = frame.game_time(record.timestamp) if audit.game_time_mapping_valid else None
             boundary = (frame.number, record.offset)
+            if record.opcode not in (0x03ee, 0x03f2, 0x03f3):
+                continue
             payload = bytes(record.payload)
             location = f'section {frame.number} offset {record.offset}'
             if record.opcode == 0x03ee:
