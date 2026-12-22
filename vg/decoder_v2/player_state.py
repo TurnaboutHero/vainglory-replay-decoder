@@ -221,6 +221,25 @@ def _query_timing(query, sources) -> dict:
     }
 
 
+def checked_reader_results(reader, ids, record_boundary):
+    """Partition the selected roster into supported rows and explicit actor issues."""
+    # Readable actors and declared failures must exactly partition this
+    # roster at the common boundary. A global failure cannot be projected.
+    def withhold(status, reason):
+        return {}, {actor: (status, reason) for actor in ids}
+
+    issues = getattr(reader, 'actor_issues', ())
+    if not reader.valid and (reader.status != 'partial' or not issues):
+        return withhold(reader.status, reader.reason)
+    if reader.record_boundary != record_boundary:
+        return withhold('boundary_mismatch', 'native reader did not apply the common query boundary')
+    returned_ids = [row.entity_id for row in (*reader.players, *issues)]
+    if len(returned_ids) != len(ids) or set(returned_ids) != set(ids):
+        return withhold('identity_mismatch', 'native reader returned a different actor set')
+    return ({row.entity_id: row for row in reader.players},
+            {issue.entity_id: (issue.status, issue.reason) for issue in issues})
+
+
 def decode_player_state(
     replay_file: str | Path,
     *,
@@ -326,26 +345,9 @@ def decode_player_state(
     gold = read_native_gold(frames, ids, cutoff, allow_partial=True)
     inventory = read_native_inventory(frames, ids, cutoff)
 
-    def reader_results(reader):
-        # Readable actors and declared failures must exactly partition this
-        # roster at the common boundary. A global failure cannot be projected.
-        def withhold(status, reason):
-            return {}, {actor: (status, reason) for actor in ids}
-
-        issues = getattr(reader, 'actor_issues', ())
-        if not reader.valid and (reader.status != 'partial' or not issues):
-            return withhold(reader.status, reader.reason)
-        if reader.record_boundary != query.record_boundary:
-            return withhold('boundary_mismatch', 'native reader did not apply the common query boundary')
-        returned_ids = [row.entity_id for row in (*reader.players, *issues)]
-        if len(returned_ids) != len(ids) or set(returned_ids) != set(ids):
-            return withhold('identity_mismatch', 'native reader returned a different actor set')
-        return ({row.entity_id: row for row in reader.players},
-                {issue.entity_id: (issue.status, issue.reason) for issue in issues})
-
     supported_reader = ('supported', 'native recorded state at the common query boundary')
-    counter_players, counter_issues = reader_results(counters)
-    gold_players, gold_issues = reader_results(gold)
+    counter_players, counter_issues = checked_reader_results(counters, ids, query.record_boundary)
+    gold_players, gold_issues = checked_reader_results(gold, ids, query.record_boundary)
     inventory_boundary_ok = inventory.record_boundary == query.record_boundary
     inventory_ids = [player.entity_id for player in inventory.players]
     inventory_identity_ok = len(inventory_ids) == len(ids) and set(inventory_ids) == set(ids)
