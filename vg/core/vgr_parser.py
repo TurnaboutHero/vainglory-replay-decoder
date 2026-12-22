@@ -368,11 +368,14 @@ class VGRParser:
                     name = ""
 
                 if len(name) >= 3 and not name.startswith('GameMode'):
-                    if name not in seen:
-                        team_id = data[pos + 0xD5] if pos + 0xD5 < len(data) else None
-                        entity_id = None
-                        if pos + 0xA5 + 2 <= len(data):
-                            entity_id = int.from_bytes(data[pos + 0xA5:pos + 0xA5 + 2], 'little')
+                    team_id = data[pos + 0xD5] if pos + 0xD5 < len(data) else None
+                    entity_id = None
+                    if pos + 0xA5 + 2 <= len(data):
+                        entity_id = int.from_bytes(data[pos + 0xA5:pos + 0xA5 + 2], 'little')
+                    # Collapse repeats of the same marker observation only.
+                    # A shared name cannot prove that two actor slots are one.
+                    identity = (name, entity_id, team_id)
+                    if identity not in seen:
                         # Extract hero ID from binary (uint16 LE at offset 0x0A9)
                         hero_name = "Unknown"
                         hero_id = None
@@ -396,7 +399,7 @@ class VGRParser:
                             hero_confidence=hero_confidence,
                         )
                         players.append(player)
-                        seen.add(name)
+                        seen.add(identity)
 
             search_start = pos + 1
 

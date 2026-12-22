@@ -138,6 +138,30 @@ class ProductFinalScopeTests(unittest.TestCase):
                 self.assertEqual(self.output.read_bytes(), b'prior report')
                 self.assertEqual(self.input_hashes(), before)
 
+    def test_marker_only_roster_retains_same_name_actors_and_rejects_an_omission(self):
+        data = self.data.replace(b'PlayerTwo', b'PlayerOne')
+        self.replay.write_bytes(data)
+        self.payload['replay_scope'] = frame_scope([(0, data)])
+        self.payload['players'][1]['name'] = 'PlayerOne'
+        self.observation.write_text(json.dumps(self.payload))
+        result = compare_final_screen(str(self.replay), str(self.observation), str(self.screenshot))
+        self.assertEqual([p['entity_id_be'] for p in result['players']], [7, 8])
+        self.assertEqual(result['matched_fields'], 8)
+        self.assertEqual(result['result_checks']['winner_request']['status'], 'unavailable')
+        self.payload['players'].pop()
+        self.observation.write_text(json.dumps(self.payload))
+        with self.assertRaisesRegex(ValueError, 'roster'):
+            compare_final_screen(str(self.replay), str(self.observation), str(self.screenshot))
+
+    def test_position_does_not_confirm_unknown_marker_team(self):
+        data = bytearray(self.data)
+        data[data.index(b'PlayerOne') - 3 + 0xD5] = 0
+        self.replay.write_bytes(data)
+        self.payload['replay_scope'] = frame_scope([(0, bytes(data))])
+        self.observation.write_text(json.dumps(self.payload))
+        with self.assertRaisesRegex(ValueError, 'side'):
+            compare_final_screen(str(self.replay), str(self.observation), str(self.screenshot))
+
     def test_final_scope_failure_empty_observed_or_recorded_roster(self):
         # Given an empty observed roster, then an empty actual recorded roster.
         for empty_observed in (True, False):

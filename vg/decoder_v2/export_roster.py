@@ -21,6 +21,15 @@ def _swap16(value) -> int | None:
     return None
 
 
+def _legacy_group(row: dict, side: str) -> str:
+    # The compatibility parser may assign unknown teams by position to retain
+    # the layout. When a raw byte is present, only it can support a grouping.
+    if 'team_id' in row:
+        value = row['team_id']
+        return {1: 'left', 2: 'right'}.get(value, 'unknown') if type(value) is int else 'unknown'
+    return row.get('team', side)
+
+
 def export_roster(
     teams: dict, frames: AuditedFrames, has_framed_roster: bool,
 ) -> tuple[list[ExportPlayer], str | None]:
@@ -53,7 +62,7 @@ def export_roster(
             return players, 'Framed native roster is incomplete or unconfirmed at the requested boundary.'
     else:
         players = [
-            ExportPlayer(row['name'], row.get('team', side), row.get('hero_name', 'Unknown'),
+            ExportPlayer(row['name'], _legacy_group(row, side), row.get('hero_name', 'Unknown'),
                          row.get('entity_id'), _swap16(row.get('entity_id')))
             for side in ('left', 'right') for row in teams[side]
         ]
