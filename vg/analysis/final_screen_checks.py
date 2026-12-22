@@ -4,7 +4,7 @@ import math
 
 from vg.core.display_values import gold_label, playback_clock_estimate
 from vg.core.native_query import NativeQuery
-from vg.core.stat_evidence import EndMatchObservation
+from vg.core.stat_evidence import EndMatchObservation, end_record_count
 
 
 def comparison(observed, candidate) -> str:
@@ -40,9 +40,7 @@ def playback_projection(query: NativeQuery, observed_seconds: int, playback_spee
 def end_request_timeline(query: NativeQuery, requests: tuple[EndMatchObservation, ...],
                          observed_seconds: int) -> tuple[EndMatchObservation | None, dict]:
     """Locate a single queued action in an audited, uncut recording."""
-    # The typed observations omit unsupported layouts. Count every framed
-    # opcode so an unreadable second request cannot make the first look unique.
-    count = sum(1 for frame in query.frames for record in frame.records if record.opcode == 0x03f1)
+    count = end_record_count(query)
     unsupported = count - len(requests)
     if unsupported:
         status = 'unsupported_layout'

@@ -146,7 +146,12 @@ def _compare(inputs: ReportInputs, playback_speed: float | None = None) -> dict:
             raise ValueError('Observed name does not match its recorded entity')
     native = read_native_stats(frames, roster, allow_partial=True)
     by_id, issues = checked_reader_results(native, roster, frames.query.record_boundary)
-    refresh = GoldRefreshTracker.for_end(evidence.terminal_requests) if metadata.has_framed_roster else None
+    duration = observation['duration_display']
+    projection = duration_projection(duration, frames.query.applied_game_time)
+    request, timeline = end_request_timeline(frames.query, evidence.terminal_requests,
+                                             projection['observed_seconds'])
+    refresh = (GoldRefreshTracker.for_end(evidence.terminal_requests)
+               if metadata.has_framed_roster and request is not None else None)
     gold = read_native_gold(frames, roster, allow_partial=True,
                             on_net_worth=refresh.record if refresh is not None else None)
     resources, _ = checked_reader_results(gold, roster, frames.query.record_boundary)
@@ -181,10 +186,6 @@ def _compare(inputs: ReportInputs, playback_speed: float | None = None) -> dict:
     status = 'unavailable' if unavailable else ('matched' if matched == total else 'mismatch')
     winner_side = observation['winner_screen_side']
     team_kills, team_gold = team_checks(observation, players, worth if refresh is not None else None)
-    duration = observation['duration_display']
-    projection = duration_projection(duration, frames.query.applied_game_time)
-    request, timeline = end_request_timeline(frames.query, evidence.terminal_requests,
-                                             projection['observed_seconds'])
     both_teams = metadata.has_framed_roster and {p.team for p in identities} == {'left', 'right'}
     checks = {
         'server_final_result_certified': False,

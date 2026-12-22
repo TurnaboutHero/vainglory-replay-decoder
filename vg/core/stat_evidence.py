@@ -5,7 +5,7 @@ import hashlib
 import struct
 from typing import Final, Sequence
 
-from vg.core.native_query import AuditedFrames
+from vg.core.native_query import AuditedFrames, NativeQuery
 from vg.core.native_stats import ClockAudit, inspect_native_clock
 from vg.core.recorded_mode import recorded_game_mode
 from vg.core.vgr_records import VGRRecordError, iter_records
@@ -46,6 +46,11 @@ def final_field_reason(field: str) -> str:
     """Explain why recording observations do not authorize a final field."""
     return (f"Final {field} withheld: source-bound final-screen validation is missing; "
             "recording coverage, native clock and queued end-match requests are separate observations.")
+
+
+def end_record_count(query: NativeQuery) -> int:
+    """Count every framed end opcode, including layouts omitted from typed requests."""
+    return sum(1 for frame in query.frames for record in frame.records if record.opcode == 0x03f1)
 
 
 def _end_requests(number: int, records) -> list[EndMatchObservation]:

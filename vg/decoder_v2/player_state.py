@@ -15,7 +15,7 @@ from vg.core.recording_identity import RecordingIdentitySummary, summarize_recor
 from vg.core.native_stats import read_native_stats
 from vg.core.replay_input import replay_sections, select_replay
 from vg.core.replay_output import ReportInputs, ReplayOutputError
-from vg.core.stat_evidence import end_match_requests, frame_scope
+from vg.core.stat_evidence import end_match_requests, end_record_count, frame_scope
 
 
 EVIDENCE_VERSION = 'native_player_state.windows_2026_10_04.v1'
@@ -157,7 +157,7 @@ def _items(values: tuple[NativeInventoryItem, ...]) -> tuple[StateItem, ...]:
                            item.definition_name, item.hud_hidden) for item in values)
 
 
-def _query_timing(query, sources) -> dict:
+def _query_timing(query, sources, unsupported_end_records: int) -> dict:
     applied = following = None
     for frame in query.frames:
         for record in frame.records:
@@ -188,6 +188,8 @@ def _query_timing(query, sources) -> dict:
     for source in sources:
         by_digest.setdefault(source.sha256, []).append(source.section)
     anomalies = {}
+    if unsupported_end_records:
+        anomalies['unsupported_end_record_count'] = unsupported_end_records
     if gaps:
         anomalies['missing_section_ranges'] = gaps
     duplicates = [group for group in by_digest.values() if len(group) > 1]
@@ -295,7 +297,10 @@ def decode_player_state(
         for request in (end_match_requests(frames) if query.record_boundary is not None else ())
         if (request.frame_index, request.record_offset) <= query.record_boundary)
 
-    refresh = GoldRefreshTracker.for_end(end_requests) if cutoff is None else None
+    # A supported request may have an undecodable sibling in the recording.
+    unsupported_end_records = end_record_count(query) - len(end_requests) if cutoff is None else 0
+    refresh = (GoldRefreshTracker.for_end(end_requests)
+               if cutoff is None and not unsupported_end_records else None)
 
     def finish(status, reason, players=(), fields=None):
         if query.valid and not query.audit.game_time_mapping_valid:
@@ -330,7 +335,7 @@ def decode_player_state(
                 'status': selection_status, 'requested_ids': list(player_ids) if player_ids is not None else None,
                 'missing_ids': missing, 'returned_count': len(players),
                 'support_scope': 'all_recorded_players_before_selection'},
-            query_timing=_query_timing(query, sources),
+            query_timing=_query_timing(query, sources, unsupported_end_records),
             recording_identity=summarize_recording_identity(roster.recording_identity),
         )
 

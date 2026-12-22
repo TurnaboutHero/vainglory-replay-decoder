@@ -39,8 +39,13 @@ For an untimed replay with one queued end request, inspect
 `display_values.gold[].recorded_refresh_candidate`. A supported row contains
 `status` set to `estimated`, a `label` and a `reason`. A timed query, an
 ambiguous or missing end request, or an unsupported resource leaves the
-candidate null. A usable record order is sufficient even when the game clock
-cannot be projected. The estimate uses only the replay.
+candidate null. Every framed `03f1` counts toward uniqueness, including
+layouts that cannot populate `end_requests`. At recorded end, the optional
+`query_timing.coverage.unsupported_end_record_count` reports how many were
+omitted. Any such record also withholds the recorded team sum in a screen
+comparison. Direct resource readings remain available. A usable record order
+is sufficient even when the game clock cannot be projected. The estimate uses
+only the replay.
 
 The reader preserves the existing float32 stores for each actor. After all
 changes at an identical record timestamp, it considers the last net worth

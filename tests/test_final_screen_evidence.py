@@ -178,6 +178,41 @@ class FinalScreenEvidenceTests(unittest.TestCase):
                     self.assertIsNone(timeline['boundary'])
                     self.assertEqual(result['matched_fields'], 8)
 
+    def test_unsupported_end_layout_withholds_refresh_but_keeps_direct_resources(self):
+        extra = packet(2, 0x03f1, bytes(5))
+        for events in (extra + request(), request() + extra):
+            with self.subTest(unsupported_first=events.startswith(extra)):
+                self.bind(self.data + events)
+                state = decode_player_state(self.replay)
+                self.assertEqual(len(state.end_requests), 1)
+                rows = state.display_values['gold']
+                self.assertEqual(len(rows), 2)
+                self.assertTrue(all(row['direct_raw_candidate'] is not None for row in rows))
+                self.assertTrue(all(row['recorded_refresh_candidate'] is None for row in rows))
+                self.assertEqual(state.query_timing['coverage']['unsupported_end_record_count'], 1)
+
+    def test_unknown_end_layout_is_diagnostic_only_at_recorded_end(self):
+        self.bind(self.data + packet(1, 0x03f1), anchor(2, 102) + packet(2, 0x03f1, bytes(7)))
+        state = decode_player_state(self.replay)
+        self.assertEqual(state.end_requests, ())
+        self.assertEqual(state.query_timing['coverage']['unsupported_end_record_count'], 2)
+        self.assertFalse(state.definitive_analysis['eligible'])
+        early = decode_player_state(self.replay, at_record_time=0)
+        self.assertNotIn('unsupported_end_record_count', early.query_timing['coverage'])
+
+    def test_unsupported_end_layout_withholds_screen_gold_comparisons(self):
+        self.payload['team_gold_display'] = {'blue': '10.9k', 'orange': '1.2k'}
+        self.bind(self.data + request(), anchor(2, 102) + packet(2, 0x03f1))
+        result = self.compare()
+        checks = result['result_checks']
+        self.assertEqual(checks['end_request_timeline']['status'], 'unsupported_layout')
+        self.assertEqual(result['matched_fields'], 8)
+        for player in result['players']:
+            self.assertIsNotNone(player['gold']['direct_eof']['label'])
+            self.assertEqual(player['gold']['recorded_refresh']['status'], 'unavailable')
+        for side in ('blue', 'orange'):
+            self.assertEqual(checks['team_gold'][side]['recorded_sum']['status'], 'unavailable')
+
     def test_no_boundary_for_missing_multiple_or_unqueued_end_records(self):
         for events, expected in ((b'', 'missing'), (request() + request(), 'multiple'),
                                  (request(1, 5), 'validation_error'), (request(1, 8), 'no_op')):
