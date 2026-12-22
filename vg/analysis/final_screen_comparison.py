@@ -7,7 +7,7 @@ import re
 
 from vg.analysis.final_screen_checks import (
     comparison, duration_projection, end_request_timeline, gold_comparison, team_checks,
-    terminal_checks, winner_request,
+    playback_projection, terminal_checks, winner_request,
 )
 from vg.core.display_values import GoldRefreshTracker, parse_display_evidence, validate_terminal_display
 from vg.core.native_gold import read_native_gold
@@ -103,11 +103,13 @@ def _inputs(replay_file, observation_file, screenshot_file, display_evidence_fil
 
 
 def compare_final_screen(replay_file: str, observation_file: str, screenshot_file: str,
-                         *, display_evidence_file: str | Path | None = None) -> dict:
-    return _compare(_inputs(replay_file, observation_file, screenshot_file, display_evidence_file))
+                         *, display_evidence_file: str | Path | None = None,
+                         playback_speed: float | None = None) -> dict:
+    inputs = _inputs(replay_file, observation_file, screenshot_file, display_evidence_file)
+    return _compare(inputs, playback_speed)
 
 
-def _compare(inputs: ReportInputs) -> dict:
+def _compare(inputs: ReportInputs, playback_speed: float | None = None) -> dict:
     replay_file = str(inputs.replays[0])
     observation_file, screenshot_file, *receipt_files = inputs.files
     raw_observation = observation_file.read_bytes()
@@ -190,6 +192,7 @@ def _compare(inputs: ReportInputs) -> dict:
         'winner_request': winner_request(winner_side, mapping, request, framed_teams=both_teams),
         'end_request_timeline': timeline,
         'duration_projection': projection,
+        'playback_projection': playback_projection(frames.query, projection['observed_seconds'], playback_speed),
         'terminal_display': None if case is None else terminal_checks(case, receipt_hash, duration, players),
     }
     return {'schema_version': 'vg.final-screen-comparison.v1',
@@ -224,13 +227,15 @@ def main(argv=None) -> int:
     parser.add_argument('--screenshot', required=True)
     parser.add_argument('--display-evidence',
                         help='Optional terminal display receipt for this exact replay and screenshot')
+    parser.add_argument('--playback-speed', type=float,
+                        help='Compare a conditional EOF clock estimate at a known constant playback speed')
     parser.add_argument('-o', '--output')
     args = parser.parse_args(argv)
     try:
         inputs = _inputs(args.replay, args.observation, args.screenshot, args.display_evidence)
         if args.output:
             validate_report_outputs(inputs, (Path(args.output),))
-        result = _compare(inputs)
+        result = _compare(inputs, args.playback_speed)
         payload = json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False) + '\n'
         if args.output:
             write_report_output(inputs, Path(args.output), payload)

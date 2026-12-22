@@ -99,6 +99,48 @@ without advancing the recording timestamp. Counter and gold readers still includ
 the entire recording. Neither boundary identifies when a queued action took effect
 or when a client refreshed its clock.
 
+## Comparing a known playback speed
+
+Supply `--playback-speed` (Python `playback_speed=`) only when the playback
+conditions are known independently. Use the speed active after the last anchor.
+The option reuses the [state reader's clock estimate](DISPLAY_VALUES.md#clock-projection).
+
+```sh
+python -B -m vg.analysis.final_screen_comparison replay.0.vgr \
+  --observation observation.json --screenshot final.png \
+  --playback-speed 5 -o comparison.json
+```
+
+`result_checks.playback_projection` is null by default. With a positive finite
+speed it compares the displayed whole seconds with the integer part of the
+estimated clock at the final recorded event. It leaves `duration_projection`
+and the request boundary intact. The estimate assumes a constant speed and an
+open clock gate after the last anchor. It cannot reproduce pauses, seeks,
+per-tick rounding or scheduling. An invalid clock mapping yields `unavailable`.
+The comparator never chooses a speed from the screenshot or a receipt.
+
+### Retrospective checks
+
+Eight historical screen pairs covered three 3v3 games and five 5v5 games.
+The end request and the final record shared a timestamp in all eight, with
+108 further records across six games. The earlier postgame marker preceded
+additional resource updates for all 68 players. Cutting off at that marker's
+timestamp reduced gold label agreement from 68 to 51. The full-recording
+counter and gold comparisons remain unchanged.
+
+Truncated request and EOF projections each agreed with four of seven
+comparable clocks. One clock mapping was unavailable. Three captures had a
+separately documented constant speed of 5×. Two had usable clock mappings.
+In those two, the conditional estimates agreed with both whole-second labels,
+where the unscaled projections agreed with neither. The fractional estimates
+still differed from the archived formatter inputs. A separate mixed-speed
+capture differed by less than 0.04 seconds at EOF but crossed a whole-second
+boundary. Only two games had independently documented winning sides. Both
+agreed with their requests. These are repeated checks on historical examples.
+They do not establish a general duration rule or certify a server winner.
+
+## Gold and display evidence
+
 The [recorded refresh estimate](DISPLAY_VALUES.md#estimating-the-last-displayed-gold-label)
 and team sum require a framed roster and a single queued end request. Neither
 uses the screen label or a receipt as an input to the estimate. A missing
@@ -122,7 +164,7 @@ python -B -m vg.analysis.final_screen_comparison replay.0.vgr \
 The CLI returns 0 for complete counter agreement when all supplied team kill totals
 and optional receipt labels also agree. It returns 1 after writing a report with a
 failed or unavailable required comparison. It returns 2 for invalid inputs or failed
-publication. Replay-only gold estimates, the EOF projection and the queued
+publication. Replay-only gold estimates, clock projections and the queued
 request are diagnostic and do not control the exit code. Output paths cannot alias the replay
 family or any evidence input. Publication uses the atomic report writer.
 

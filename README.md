@@ -76,8 +76,11 @@ python -B -m vg.decoder_v2.decode_match "replays/match.0.vgr" --display-evidence
 For an independently transcribed result screen, run the
 [final-screen comparison](vg/docs/FINAL_SCREEN_COMPARISON.md).
 It reports counter agreement and separate checks for team kills, queued team,
-gold labels and elapsed time. Attach a terminal display receipt only if it belongs
-to that exact screenshot. Keep input files and detailed reports private.
+gold labels and elapsed time. It distinguishes the end request from the last
+record. If a constant playback speed after the last clock anchor is known,
+`--playback-speed` compares a separate clock estimate with the display. Attach a
+terminal display receipt only if it belongs to that exact screenshot. Keep
+input files and detailed reports private.
 
 ```sh
 python -B -m vg.analysis.final_screen_comparison "replays/match.0.vgr" --observation "observations/screen.json" --screenshot "observations/screen.png" -o "reports/comparison.json"

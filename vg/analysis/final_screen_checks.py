@@ -2,7 +2,7 @@
 
 import math
 
-from vg.core.display_values import gold_label
+from vg.core.display_values import gold_label, playback_clock_estimate
 from vg.core.native_query import NativeQuery
 from vg.core.stat_evidence import EndMatchObservation
 
@@ -24,6 +24,17 @@ def duration_projection(display: str, eof_seconds: float | None) -> dict:
     return {'observed_seconds': observed, 'eof_seconds': eof_seconds,
             'observed_minus_eof_whole_seconds': None if whole is None else observed - whole,
             'status': comparison(observed, whole)}
+
+
+def playback_projection(query: NativeQuery, observed_seconds: int, playback_speed: float | None) -> dict | None:
+    """Compare a caller-specified EOF estimate independently of either display input."""
+    if playback_speed is None:
+        return None
+    estimate = playback_clock_estimate(query, playback_speed)
+    whole = None if estimate is None else int(estimate['seconds'])
+    return {'scope': 'recorded_end', 'estimate': estimate,
+            'observed_minus_estimated_whole_seconds': None if whole is None else observed_seconds - whole,
+            'status': comparison(observed_seconds, whole)}
 
 
 def end_request_timeline(query: NativeQuery, requests: tuple[EndMatchObservation, ...],

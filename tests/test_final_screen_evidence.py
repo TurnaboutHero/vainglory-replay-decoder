@@ -230,6 +230,73 @@ class FinalScreenEvidenceTests(unittest.TestCase):
                 self.assertEqual(event['record_seconds_to_eof'], 0)
                 self.assertEqual(checks['winner_request']['status'], 'matched')
 
+    def test_playback_estimate_is_explicit_and_independent_of_the_screen(self):
+        plain = self.compare()
+        self.assertIsNone(plain['result_checks']['playback_projection'])
+        report = self.compare(playback_speed=5.375)
+        playback = report['result_checks'].pop('playback_projection')
+        self.assertEqual(playback['scope'], 'recorded_end')
+        self.assertEqual(playback['status'], 'matched')
+        self.assertEqual(playback['observed_minus_estimated_whole_seconds'], 0)
+        self.assertEqual(playback['estimate']['seconds'], 110.75)
+        self.assertEqual(playback['estimate']['status'], 'estimated')
+        plain['result_checks'].pop('playback_projection')
+        self.assertEqual(report, plain)
+        self.payload['duration_display'] = '1:51'
+        self.save()
+        updated = self.compare(playback_speed=5.375)['result_checks']['playback_projection']
+        self.assertEqual(updated['status'], 'mismatch')
+        self.assertEqual(updated['observed_minus_estimated_whole_seconds'], 1)
+        self.assertEqual(updated['estimate'], playback['estimate'])
+
+    def test_cli_projects_at_eof_with_the_state_reader_and_keeps_the_request_separate(self):
+        self.bind(self.data + request(), anchor(3, 103) + packet(5, 1))
+        run = self.cli('--playback-speed', '5')
+        self.assertEqual(run.returncode, 0, run.stderr)
+        report = json.loads(self.report.read_bytes())
+        checks = report['result_checks']
+        self.assertEqual(checks['end_request_timeline']['boundary']['projected_game_seconds'], 102)
+        self.assertEqual(checks['duration_projection']['eof_seconds'], 105)
+        state = decode_player_state(self.replay, playback_speed=5)
+        playback = checks['playback_projection']
+        self.assertEqual(playback['estimate'], state.display_values['time']['playback_clock_estimate'])
+        self.assertEqual(playback['estimate']['seconds'], 113)
+        self.assertEqual(playback['status'], 'mismatch')
+        self.assertEqual(playback['observed_minus_estimated_whole_seconds'], -3)
+        self.assertIsNone(report['observed_duration']['native_seconds'])
+        self.assertFalse(report['accepted_for_index'])
+
+    def test_speed_cannot_restore_an_unknown_clock(self):
+        self.bind(self.data, anchor(1, 200) + request())
+        checks = self.compare(playback_speed=5)['result_checks']
+        estimate = checks['playback_projection']
+        self.assertEqual(estimate['status'], 'unavailable')
+        self.assertIsNone(estimate['estimate'])
+        self.assertIsNone(estimate['observed_minus_estimated_whole_seconds'])
+        self.assertEqual(checks['duration_projection']['status'], 'unavailable')
+
+    def test_receipt_speed_is_never_selected_automatically(self):
+        evidence = self.make_receipt()
+        evidence['cases'][0]['clock']['multiplier'] = 5
+        path = self.root / 'display.json'
+        path.write_text(json.dumps(evidence))
+        checks = self.compare(display_evidence_file=path)['result_checks']
+        self.assertIsNone(checks['playback_projection'])
+        checks = self.compare(display_evidence_file=path, playback_speed=1)['result_checks']
+        self.assertEqual(checks['playback_projection']['status'], 'mismatch')
+        self.assertEqual(checks['terminal_display']['duration']['status'], 'matched')
+        self.assertEqual(checks['playback_projection']['estimate']['seconds'], 102)
+
+    def test_invalid_playback_speed_never_replaces_a_report(self):
+        for speed in (True, 0, -1, '5', float('nan'), float('inf'), sys.float_info.max):
+            with self.subTest(speed=speed), self.assertRaises(ValueError):
+                self.compare(playback_speed=speed)
+        self.report.write_bytes(b'original')
+        result = self.cli('--playback-speed', 'nan')
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertEqual(self.report.read_bytes(), b'original')
+
     def make_receipt(self):
         receipt_data = receipt(decode_player_state(self.replay))
         case = receipt_data['cases'][0]

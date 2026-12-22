@@ -197,10 +197,43 @@ def validate_terminal_display(receipt, replay_scope, query, net_worth_by_actor, 
     return case, by_actor
 
 
+def playback_clock_estimate(query, playback_speed):
+    """Estimate the display clock at the selected record using a supplied speed."""
+    if playback_speed is None:
+        return None
+    if not _number(playback_speed) or playback_speed <= 0:
+        raise DisplayEvidenceError('playback_speed must be finite and positive')
+    if not query.valid or not query.audit.game_time_mapping_valid or query.applied_game_time is None:
+        return None
+    # Only the final included record and most recent included anchor matter.
+    last_record = last_anchor = None
+    for frame in reversed(query.frames):
+        for record in reversed(frame.records):
+            if not query.includes(frame, record):
+                continue
+            if last_record is None:
+                last_record = record
+            if record.opcode == 0x046f:
+                last_anchor = frame
+                break
+        if last_anchor is not None:
+            break
+    if last_anchor is None:
+        return None
+    interval = last_record.timestamp - last_anchor.anchor_record_time
+    seconds = last_anchor.anchor_game_time + interval * playback_speed
+    if not math.isfinite(seconds):
+        raise DisplayEvidenceError('playback clock estimate is outside the finite range')
+    return {'status': 'estimated', 'seconds': seconds,
+            'last_anchor_seconds': last_anchor.anchor_game_time, 'record_interval_seconds': interval,
+            'playback_speed': playback_speed,
+            'reason': 'Assumes constant speed and an open clock gate; actual frame deltas, '
+                      'pauses, seeks and per-tick float32 rounding are unavailable.'}
+
+
 def build_display_values(query, players, replay_scope, scope, *, runtime_evidence=None,
                          playback_speed=None, refresh: GoldRefreshTracker | None = None):
-    if playback_speed is not None and (not _number(playback_speed) or playback_speed <= 0):
-        raise DisplayEvidenceError('playback_speed must be finite and positive')
+    estimate = playback_clock_estimate(query, playback_speed)
     case, observed = None, {}
     if runtime_evidence is not None:
         resources = {p.native_actor_id: p.net_worth if p.field_status['net_worth'].status == 'supported' else None
@@ -247,31 +280,6 @@ def build_display_values(query, players, replay_scope, scope, *, runtime_evidenc
             'reason': 'Gold refresh occurs only on an increasing 100-gold cache bucket; '
                       'EOF resources do not identify the last UI refresh.', **provenance})
     raw_time = query.applied_game_time if query.valid and query.audit.game_time_mapping_valid else None
-    estimate = None
-    if playback_speed is not None and raw_time is not None:
-        # Only the final included record and most recent included anchor matter.
-        last_record = last_anchor = None
-        for frame in reversed(query.frames):
-            for record in reversed(frame.records):
-                if not query.includes(frame, record):
-                    continue
-                if last_record is None:
-                    last_record = record
-                if record.opcode == 0x046f:
-                    last_anchor = frame
-                    break
-            if last_anchor is not None:
-                break
-        if last_anchor is not None:
-            interval = last_record.timestamp - last_anchor.anchor_record_time
-            seconds = last_anchor.anchor_game_time + interval * playback_speed
-            if not math.isfinite(seconds):
-                raise DisplayEvidenceError('playback clock estimate is outside the finite range')
-            estimate = {'status': 'estimated', 'seconds': seconds,
-                'last_anchor_seconds': last_anchor.anchor_game_time, 'record_interval_seconds': interval,
-                'playback_speed': playback_speed,
-                'reason': 'Assumes constant speed and an open clock gate; actual frame deltas, '
-                          'pauses, seeks and per-tick float32 rounding are unavailable.'}
     clock = None if case is None else case['clock']
     time = {'raw': {'seconds': raw_time, 'source': 'native_anchor_plus_record_interval',
         'status': 'recorded' if raw_time is not None else 'unknown', 'reason': query.reason,
