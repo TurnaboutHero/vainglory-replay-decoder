@@ -21172,11 +21172,11 @@
       "0x046f"
     ],
     "source_sha256": {
-      "native_roster.py": "4f12a678003cfddcdc0bf893ae499c44c967bc47dfb3d9c05eedd26512ec2374",
-      "native_stats.py": "cc7f02f0a851b155ef2ac0aa6b90820d1f6592f5f30c8107fe67f3ef3ce5048f",
-      "native_gold.py": "2208e4cc48e9eb71a42be41469181a0fa978c78c3ac40c26682751be2e16099e",
-      "native_inventory.py": "0fd92140c2cdd16d7b2c35d188485b19dadbd367e831fb94a08ed85b9335e88c",
-      "native_query.py": "75f0d853e12000501a05b0b614d150f1db0d443e627c9ff0b3b1f9ba17ed1c47"
+      "native_roster.py": "d21adac0814583b0b3278841b22b001cbcb96ec0756425f48adeea652509e2f4",
+      "native_stats.py": "b05e946bbe6734ab13ae9d8cb52a5d6ca1250fb5d867464c293de5a4829b1475",
+      "native_gold.py": "cf98be541e70053649c76b5d52db5e8a534209141010bbf0a186a1befe993128",
+      "native_inventory.py": "ebabcccb2fd11adf5f7ee8c44de0e68e3e4ffbb339f2d489310e10cc6841c8bc",
+      "native_query.py": "46c4efee9b8afd5c697705267da495725eeac4aa8ef107b3e89325c6aa05dee7"
     },
     "scope": "Six-field production readers only; optional unused candidate semantics do not block this gate. 040b rejects output pending cleanup proof. Actor definition corroboration is separate from skin agreement; H5672 skin conflicts remain partial. See H5672_SPAWN_SKIN_2026-10-14.md."
   },

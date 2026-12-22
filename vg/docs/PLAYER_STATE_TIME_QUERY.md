@@ -64,6 +64,34 @@ For a known record timestamp, use `--at-record-time SECONDS` or
 mutually exclusive. Valid record order may remain queryable after a forward game
 clock jump, but game-time projections and coverage are null in that case.
 
+## Section and field checks
+
+The whole numbered series is checked before applying a cutoff. When present,
+`query_timing.coverage.missing_section_ranges` contains inclusive pairs of
+missing indices. `duplicate_section_groups` lists section numbers with the same
+bytes. Equal timestamps alone are valid. An identical repeated anchor alone
+remains readable. An identical section that also contains other records yields
+`mixed_segments` because applying an increment twice would change state.
+Two different explicit game modes in the dedicated anchors also yield
+`mixed_segments`, even if the clocks line up. An unspecified mode alone cannot
+establish a conflict or erase a mode observed in a previous section.
+A numeric alias such as `.01.vgr` alongside `.1.vgr` is ambiguous. Filenames
+must use section numbers that fit an unsigned 64-bit integer.
+
+Every field reader shares one immutable record selection within a single
+`decode_player_state` call. A new call rereads and audits the inputs. If an error
+can be attributed to one actor, other actors can retain supported counters
+and resources at the same boundary. The overall state stays `partial`.
+A missing baseline stays null. Malformed framing invalidates the selection.
+An update too short to identify its actor can invalidate an entire field group.
+The low-level counter and gold APIs retain their strict defaults.
+
+In a batch, `succeeded` counts reports produced. Unavailable states and
+partially supported fields are summarized separately in `support_summary`
+and `player_field_summary`. Copy groups compare the complete numbered bytes
+and preserve each path. They cannot detect two different recordings of one
+match or prove that a contiguous recording includes the end.
+
 ## Handle selection and unavailable data
 
 `player_selection` reports all/selected mode, requested IDs, missing IDs, returned

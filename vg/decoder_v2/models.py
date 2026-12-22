@@ -383,7 +383,7 @@ class DecoderV2MatchOutput:
     replay_file: str
     game_mode: str
     map_name: str
-    team_size: int
+    team_size: Optional[int]
     completeness_status: str
     completeness_reason: str
     accepted_fields: Dict[str, FieldDecision]

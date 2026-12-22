@@ -390,8 +390,8 @@ class RecordingIdentityIntegrationTests(unittest.TestCase):
 
     def test_additive_state_projects_to_baseline_except_declared_identity_and_skin(self):
         # Canonical snapshots captured from 65bab83 before identity diagnostics.
-        # Preserve the old hashes: validate the intentional skin additions before
-        # projecting them out. Every other preexisting field remains checked.
+        # Check each additive field before projecting it out. Preserve the
+        # historical hashes and verify every preexisting field.
         expected = {
             'state-json': 'fcbd296c5744400a6967a1331a692082a1e3fdb13a28d6f3075c6e0ab4f063fe',
             'safe-json': 'cccee51c9e67e30e9ca54447830d31c7fa32f21e1221c083e954da862c78ba15',
@@ -410,6 +410,9 @@ class RecordingIdentityIntegrationTests(unittest.TestCase):
                 if format_name == 'state-json':
                     self.assertIn('recording_identity', value)
                     value.pop('recording_identity')
+                    self.assertFalse(value['end_requests'])
+                    for row in value['display_values']['gold']:
+                        self.assertIsNone(row.pop('recorded_refresh_candidate'))
                     for player in value['players']:
                         self.assertEqual(player.pop('spawn_skin_hash'), 42)
                         skin = player['field_status'].pop('skin')
@@ -422,6 +425,11 @@ class RecordingIdentityIntegrationTests(unittest.TestCase):
                         actor['reason'] = 'framed 03ee actor corroborated by native spawn definition/skin'
                 else:
                     self.assertNotIn('recording_identity', value)
+                    # The old name scanner truncated the 21-byte anchor name.
+                    # Verify its correction before comparing all original fields.
+                    match = value['safe_output'] if format_name == 'debug-json' else value
+                    self.assertEqual(match['game_mode'], 'GameMode_5v5_Practice')
+                    match['game_mode'] = match['game_mode'][:20]
                 # Replace the path before JSON escaping: Windows backslashes
                 # otherwise leave disposable paths inside the canonical hash.
                 def normalize_path(item):

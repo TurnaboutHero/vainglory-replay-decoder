@@ -22,14 +22,20 @@ def _visible(path: Path) -> bool:
     return not any(part == '__MACOSX' or part.startswith('._') for part in path.parts)
 
 
-def discover_replay_files(root: Path | str) -> tuple[Path, ...]:
-    """Enumerate frame-zero paths without parsing their bytes or hiding IO errors."""
+def discover_replay_files(root: Path | str, *, include_orphans: bool = False) -> tuple[Path, ...]:
+    """Select canonical starts, optionally listing one real path per orphan family.
+
+    A non-start path is only for batch diagnostics. Single-input selection must
+    never guess a missing start or consume a higher section as section zero.
+    """
     root = Path(root)
     if not root.exists():
         raise ReplayInputError('input_missing', root, 'Replay root does not exist')
     if not root.is_dir():
         raise ReplayInputError('input_not_directory', root, 'Replay root must be a directory')
     result = []
+    # Numeric ordering keeps .2 ahead of .10 and the canonical .0 ahead of .00.
+    candidates: dict[tuple[Path, str], tuple[int, str, Path]] = {}
 
     def onerror(error: OSError) -> None:
         raise ReplayInputError('input_unreadable', Path(error.filename or root), str(error)) from error
@@ -39,10 +45,20 @@ def discover_replay_files(root: Path | str) -> tuple[Path, ...]:
             folders[:] = sorted(name for name in folders if _visible(Path(name)))
             for name in files:
                 path = Path(directory) / name
-                if name.endswith('.0.vgr') and _visible(path):
+                if not name.endswith('.vgr') or not _visible(path):
+                    continue
+                if include_orphans:
+                    family, dot, suffix = name[:-4].rpartition('.')
+                    if dot and suffix.isascii() and suffix.isdigit():
+                        key = (path.parent, family)
+                        candidate = (int(suffix), name, path)
+                        if key not in candidates or candidate < candidates[key]:
+                            candidates[key] = candidate
+                elif name.endswith('.0.vgr'):
                     result.append(path)
     except OSError as error:
         onerror(error)
+    result.extend(path for _, _, path in candidates.values())
     return tuple(sorted(result, key=lambda path: path.relative_to(root).as_posix()))
 
 
@@ -74,7 +90,10 @@ def _recognizable(data: bytes) -> bool:
                 return True
             offset = data.find(marker, offset + 1)
     try:
-        return bool(tuple(iter_records(data)))
+        # Consume all records to catch a truncated tail without retaining them.
+        for _ in iter_records(data):
+            pass
+        return bool(data)
     except VGRRecordError:
         return False
 
@@ -108,12 +127,17 @@ def replay_sections(frame0: Path | str, *, require_contiguous: bool = False) -> 
             if matched is None or not _visible(path):
                 continue
             number = int(matched.group(1))
+            # frame_scope serializes the section index as an unsigned 64-bit integer.
+            if number >= 1 << 64:
+                raise ReplayInputError('replay_malformed', path, 'Section number exceeds unsigned 64-bit range')
             if number in sections:
                 raise ReplayInputError('replay_ambiguous', path, 'Duplicate numeric section suffix')
             _read_section(path)
             sections[number] = path
     except OSError as error:
         raise ReplayInputError('input_unreadable', frame0.parent, str(error)) from error
+    if sections.get(0) != frame0:
+        raise ReplayInputError('input_missing', frame0, 'Section zero disappeared during discovery')
     ordered = tuple(sorted(sections.items()))
     if require_contiguous and tuple(sections_number for sections_number, _ in ordered) != tuple(range(len(ordered))):
         raise ReplayInputError('replay_gap', frame0, 'Loading requires contiguous sections starting at zero')

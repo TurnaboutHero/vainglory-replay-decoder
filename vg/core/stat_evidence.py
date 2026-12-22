@@ -5,7 +5,9 @@ import hashlib
 import struct
 from typing import Final, Sequence
 
+from vg.core.native_query import AuditedFrames, NativeQuery
 from vg.core.native_stats import ClockAudit, inspect_native_clock
+from vg.core.recorded_mode import recorded_game_mode
 from vg.core.vgr_records import VGRRecordError, iter_records
 
 FINAL_VALIDATION_STATUS: Final = "unverified"
@@ -46,6 +48,11 @@ def final_field_reason(field: str) -> str:
             "recording coverage, native clock and queued end-match requests are separate observations.")
 
 
+def end_record_count(query: NativeQuery) -> int:
+    """Count every framed end opcode, including layouts omitted from typed requests."""
+    return sum(1 for frame in query.frames for record in frame.records if record.opcode == 0x03f1)
+
+
 def _end_requests(number: int, records) -> list[EndMatchObservation]:
     found = []
     for record in records:
@@ -60,6 +67,10 @@ def _end_requests(number: int, records) -> list[EndMatchObservation]:
 
 def end_match_requests(frames: Sequence[tuple[int, bytes]]) -> tuple[EndMatchObservation, ...]:
     """Queued 03f1 requests in readable sections, without the clock audit."""
+    if isinstance(frames, AuditedFrames) and frames.query.valid:
+        # Return the entire recording as before. The caller applies the cutoff.
+        return tuple(request for frame in frames.query.frames
+                     for request in _end_requests(frame.number, frame.records))
     found = []
     for number, data in frames:
         try:
@@ -71,19 +82,35 @@ def end_match_requests(frames: Sequence[tuple[int, bytes]]) -> tuple[EndMatchObs
 
 def inspect_replay_evidence(frames: Sequence[tuple[int, bytes]]) -> ReplayEvidence:
     """Keep structural, clock and terminal-request evidence independent."""
+    return inspect_replay_metadata(frames).evidence
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayMetadata:
+    evidence: ReplayEvidence
+    mode: str | None
+    has_framed_roster: bool
+
+
+def inspect_replay_metadata(frames: Sequence[tuple[int, bytes]]) -> ReplayMetadata:
+    """Require agreement across every section before reporting a recording-wide mode."""
+    modes = set()
+    has_roster = False
+    # A valid selection retains every record, including those after its boundary.
+    shared = frames.query if isinstance(frames, AuditedFrames) and frames.query.valid else None
     valid = bool(frames) and frames[0][0] == 0
     reason = "Numbered recording begins at zero; framing and section sequence are valid."
     if not valid:
         reason = "Recording has no sections or does not begin at section zero."
     previous = None
     terminal = []
-    for number, data in frames:
+    for index, (number, data) in enumerate(frames):
         if previous is not None and number != previous + 1:
             valid = False
             reason = f"Recording section gap: {previous} -> {number}."
         previous = number
         try:
-            records = tuple(iter_records(data))
+            records = shared.frames[index].records if shared else tuple(iter_records(data))
         except VGRRecordError as exc:
             valid = False
             reason = f"Section {number}: {exc}"
@@ -91,6 +118,10 @@ def inspect_replay_evidence(frames: Sequence[tuple[int, bytes]]) -> ReplayEviden
         if not records:
             valid = False
             reason = f"Section {number} contains no records."
+        modes.add(recorded_game_mode(records))
+        has_roster = has_roster or any(record.opcode == 0x03ee for record in records)
         terminal.extend(_end_requests(number, records))
-    return ReplayEvidence(frame_scope(frames), valid, reason,
-                          inspect_native_clock(frames), tuple(terminal))
+    clock = shared.audit if shared and shared.audit.game_time_mapping_valid else inspect_native_clock(frames)
+    evidence = ReplayEvidence(frame_scope(frames), valid, reason, clock, tuple(terminal))
+    mode = next(iter(modes)) if valid and len(modes) == 1 else None
+    return ReplayMetadata(evidence, mode, has_roster)

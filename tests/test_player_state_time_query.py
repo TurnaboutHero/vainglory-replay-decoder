@@ -153,6 +153,10 @@ class PlayerStateTimeQueryTests(unittest.TestCase):
         extra = copy.deepcopy(evidence['cases'][0]['gold'][0])
         extra['actor_id'] = 70000
         evidence['cases'][0]['gold'].append(extra)
+        # Copying the first actor's three event numbers would reuse its trace.
+        with self.assertRaisesRegex(DisplayEvidenceError, 'reuses a trace event'):
+            decode_player_state(self.replay, runtime_evidence=evidence, player_ids=[7])
+        extra.update(last_format_row_seq=7, format_seq=8, label_seq=9)
         all_state = decode_player_state(self.replay, runtime_evidence=evidence)
         selected = decode_player_state(self.replay, runtime_evidence=evidence, player_ids=[7])
         self.assertEqual(selected.display_values['gold'], all_state.display_values['gold'][:1])

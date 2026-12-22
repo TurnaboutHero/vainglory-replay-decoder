@@ -5,12 +5,20 @@ import json
 from pathlib import Path
 import re
 
+from vg.analysis.final_screen_checks import (
+    comparison, duration_projection, end_request_timeline, gold_comparison, team_checks,
+    playback_projection, terminal_checks, winner_request,
+)
+from vg.core.display_values import GoldRefreshTracker, parse_display_evidence, validate_terminal_display
+from vg.core.native_gold import read_native_gold
+from vg.core.native_query import AuditedFrames
 from vg.core.native_stats import read_native_stats
 from vg.core.replay_output import ReportInputs, validate_report_outputs, write_report_output
-from vg.core.stat_evidence import frame_scope, inspect_replay_evidence
-from vg.core.unified_decoder import _le_to_be
+from vg.core.stat_evidence import inspect_replay_metadata
 from vg.core.vgr_parser import VGRParser
 from vg.decoder_v2.completeness import load_frames
+from vg.decoder_v2.export_roster import export_roster
+from vg.decoder_v2.player_state import checked_reader_results
 
 
 FIELDS = {'kills': 'kills', 'deaths': 'deaths', 'assists': 'assists', 'cs': 'minion_kills'}
@@ -20,6 +28,11 @@ def _count(value, label: str) -> int:
     if type(value) is not int or value < 0:
         raise ValueError(f'{label} must be a non-negative integer')
     return value
+
+
+def _gold_label(value, key: str) -> None:
+    if not isinstance(value, str) or not re.fullmatch(r'[0-9]+(?:\.[0-9]+)?k?', value):
+        raise ValueError(f'{key} must retain the displayed number')
 
 
 def _validate_observation(observation: dict) -> None:
@@ -54,6 +67,13 @@ def _validate_observation(observation: dict) -> None:
     duration = observation.get('duration_display')
     if not isinstance(duration, str) or not re.fullmatch(r'[0-9]+:[0-5][0-9]', duration):
         raise ValueError('duration_display must retain the displayed minutes:seconds')
+    for key, validate in (('team_kills', _count), ('team_gold_display', _gold_label)):
+        if key in observation:
+            values = observation[key]
+            if not isinstance(values, dict) or set(values) != set(mapping):
+                raise ValueError(f'{key} must include both blue and orange')
+            for value in values.values():
+                validate(value, key)
     rows = observation.get('players')
     if not isinstance(rows, list) or not rows:
         raise ValueError('players must contain the complete observed roster')
@@ -62,58 +82,91 @@ def _validate_observation(observation: dict) -> None:
         if not isinstance(row, dict):
             raise ValueError('Player observation must be an object')
         eid = _count(row.get('entity_id_be'), 'entity_id_be')
-        if not 0 < eid <= 0xFFFF or eid in ids:
-            raise ValueError('Player entity IDs must be unique nonzero uint16 values')
+        if not 0 < eid < 0xffffffff or eid in ids:
+            raise ValueError('Player entity IDs must be unique positive native actor IDs below 0xffffffff')
         ids.add(eid)
         if not isinstance(row.get('screen_side'), str) or row['screen_side'] not in mapping:
             raise ValueError('Player screen_side is missing or unsupported')
         for key in FIELDS:
             _count(row.get(key), key)
-        gold = row.get('gold_display')
-        if not isinstance(gold, str) or not re.fullmatch(r'[0-9]+(?:\.[0-9]+)?k?', gold):
-            raise ValueError('gold_display must retain the displayed number')
+        _gold_label(row.get('gold_display'), 'gold_display')
 
 
-def compare_final_screen(replay_file: str, observation_file: str, screenshot_file: str) -> dict:
+def _inputs(replay_file, observation_file, screenshot_file, display_evidence_file) -> ReportInputs:
     replay = Path(replay_file)
     if not replay.is_file() or not replay.name.endswith('.0.vgr'):
         raise ValueError('Use one explicit .0.vgr replay file')
-    raw_observation = Path(observation_file).read_bytes()
-    observation = json.loads(raw_observation)
+    files = [Path(observation_file), Path(screenshot_file)]
+    if display_evidence_file is not None:
+        files.append(Path(display_evidence_file))
+    return ReportInputs(files=files, replays=(replay,))
+
+
+def compare_final_screen(replay_file: str, observation_file: str, screenshot_file: str,
+                         *, display_evidence_file: str | Path | None = None,
+                         playback_speed: float | None = None) -> dict:
+    inputs = _inputs(replay_file, observation_file, screenshot_file, display_evidence_file)
+    return _compare(inputs, playback_speed)
+
+
+def _compare(inputs: ReportInputs, playback_speed: float | None = None) -> dict:
+    replay_file = str(inputs.replays[0])
+    observation_file, screenshot_file, *receipt_files = inputs.files
+    raw_observation = observation_file.read_bytes()
+    observation = parse_display_evidence(raw_observation)
     _validate_observation(observation)
-    screenshot_hash = hashlib.sha256(Path(screenshot_file).read_bytes()).hexdigest()
+    with screenshot_file.open('rb') as image:
+        if not image.peek(1):
+            raise ValueError('An empty screenshot cannot establish a final screen')
+        screenshot_hash = hashlib.file_digest(image, 'sha256').hexdigest()
     if screenshot_hash != observation['screenshot_sha256']:
         raise ValueError('screenshot hash does not match the observation')
-    frames = load_frames(replay_file)
-    evidence = inspect_replay_evidence(frames)
-    if not evidence.recording_valid or not evidence.native_clock.valid:
-        raise ValueError(f'Recording invalid: {evidence.recording_reason}; {evidence.native_clock.reason}')
+    frames = AuditedFrames(tuple(load_frames(replay_file)))
+    metadata = inspect_replay_metadata(frames)
+    evidence = metadata.evidence
+    if not evidence.recording_valid or not frames.query.valid:
+        raise ValueError(f'Recording invalid: {evidence.recording_reason}. {frames.query.reason}')
     if evidence.replay_scope != observation['replay_scope']:
         raise ValueError('Replay scope does not match the observation')
-    parsed = VGRParser(replay_file, auto_truth=False).parse()
-    roster = {}
-    for side in ('left', 'right'):
-        for player in parsed['teams'][side]:
-            entity = _count(player.get('entity_id'), 'Recorded entity_id')
-            if not 0 < entity <= 0xFFFF:
-                raise ValueError('Recorded player entity ID is invalid')
-            eid = _le_to_be(entity)
-            if eid in roster:
-                raise ValueError('Recorded player entity IDs are duplicated')
-            roster[eid] = (side, player)
-    if frame_scope(load_frames(replay_file)) != evidence.replay_scope:
-        raise ValueError('Replay changed during roster extraction')
+    # Only old marker-only recordings use the legacy 16-bit parser. Never
+    # let a missing framed actor turn an incomplete transcription into a match.
+    teams = {} if metadata.has_framed_roster else VGRParser(replay_file, auto_truth=False).parse()['teams']
+    identities, reason = export_roster(teams, frames, metadata.has_framed_roster)
+    if reason:
+        raise ValueError(reason)
+    roster = {player.entity_id_be: player for player in identities}
     if set(roster) != {row['entity_id_be'] for row in observation['players']}:
         raise ValueError('Observed player IDs do not cover the exact recorded roster')
     mapping = observation['screen_side_to_team']
     for row in observation['players']:
-        side, player = roster[row['entity_id_be']]
-        if mapping[row['screen_side']] != side:
+        player = roster[row['entity_id_be']]
+        if mapping[row['screen_side']] != player.team:
             raise ValueError('Observed screen side contradicts the recorded roster mapping')
-        if 'name' in row and row['name'] != player['name']:
+        if 'name' in row and row['name'] != player.name:
             raise ValueError('Observed name does not match its recorded entity')
-    native = read_native_stats(frames, roster)
-    by_id = {player.entity_id: player for player in native.players} if native.valid else {}
+    native = read_native_stats(frames, roster, allow_partial=True)
+    by_id, issues = checked_reader_results(native, roster, frames.query.record_boundary)
+    duration = observation['duration_display']
+    projection = duration_projection(duration, frames.query.applied_game_time)
+    request, timeline = end_request_timeline(frames.query, evidence.terminal_requests,
+                                             projection['observed_seconds'])
+    refresh = (GoldRefreshTracker.for_end(evidence.terminal_requests)
+               if metadata.has_framed_roster and request is not None else None)
+    gold = read_native_gold(frames, roster, allow_partial=True,
+                            on_net_worth=refresh.record if refresh is not None else None)
+    resources, _ = checked_reader_results(gold, roster, frames.query.record_boundary)
+    worth = {actor: resources[actor].net_worth if actor in resources else None for actor in roster}
+    case, labels, receipt_hash = None, {}, None
+    if receipt_files:
+        if not metadata.has_framed_roster:
+            raise ValueError('A terminal display receipt requires a framed actor roster')
+        raw_receipt = receipt_files[0].read_bytes()
+        receipt_hash = hashlib.sha256(raw_receipt).hexdigest()
+        case, labels = validate_terminal_display(
+            parse_display_evidence(raw_receipt), evidence.replay_scope, frames.query, worth, 'recorded_end')
+        if case['screenshot_sha256'] != screenshot_hash:
+            raise ValueError('Terminal display screenshot differs from this observation')
+    inputs.recheck()
     players = []
     matched = 0
     for row in observation['players']:
@@ -121,29 +174,44 @@ def compare_final_screen(replay_file: str, observation_file: str, screenshot_fil
         fields = {}
         for observed_key, native_key in FIELDS.items():
             actual = getattr(by_id[eid], native_key) if eid in by_id else None
-            status = 'unavailable' if actual is None else ('matched' if actual == row[observed_key] else 'mismatch')
+            status = comparison(row[observed_key], actual)
             matched += status == 'matched'
             fields[observed_key] = {'native': actual, 'observed': row[observed_key], 'status': status}
-        players.append({'entity_id_be': eid, 'name': roster[eid][1]['name'],
-                        'team': roster[eid][0], 'screen_side': row['screen_side'], 'fields': fields,
-                        'gold': {'display': row['gold_display'], 'exact_value': None, 'status': 'observation_only'}})
+        refresh_label = refresh.label(eid) if refresh is not None and eid in resources else None
+        players.append({'entity_id_be': eid, 'name': roster[eid].name,
+                        'team': roster[eid].team, 'screen_side': row['screen_side'], 'fields': fields,
+                        'gold': gold_comparison(row['gold_display'], worth[eid], labels.get(eid), refresh_label)})
     total = len(players) * len(FIELDS)
-    status = 'unavailable' if not native.valid or total == 0 else ('matched' if matched == total else 'mismatch')
+    unavailable = len(issues) * len(FIELDS)
+    status = 'unavailable' if unavailable else ('matched' if matched == total else 'mismatch')
     winner_side = observation['winner_screen_side']
+    team_kills, team_gold = team_checks(observation, players, worth if refresh is not None else None)
+    both_teams = metadata.has_framed_roster and {p.team for p in identities} == {'left', 'right'}
+    checks = {
+        'server_final_result_certified': False,
+        'team_kills': team_kills, 'team_gold': team_gold,
+        'winner_request': winner_request(winner_side, mapping, request, framed_teams=both_teams),
+        'end_request_timeline': timeline,
+        'duration_projection': projection,
+        'playback_projection': playback_projection(frames.query, projection['observed_seconds'], playback_speed),
+        'terminal_display': None if case is None else terminal_checks(case, receipt_hash, duration, players),
+    }
     return {'schema_version': 'vg.final-screen-comparison.v1',
             'scope': 'recording_specific_final_screen', 'accepted_for_index': False,
             'compared_field_names': list(FIELDS.values()),
             'observation_only_fields': ['gold', 'winner', 'duration', 'result'],
             'comparison_scope': 'K/D/A/CS counters for this recording and the supplied hash-bound screenshot and manual transcription.',
-            'comparison_status': status, 'matched_fields': matched, 'compared_fields': total,
+            'comparison_status': status, 'matched_fields': matched, 'compared_fields': total - unavailable,
+            'unavailable_fields': unavailable, 'mismatched_fields': total - unavailable - matched,
             'replay_scope': evidence.replay_scope, 'screenshot_sha256': screenshot_hash,
             'observation_sha256': hashlib.sha256(raw_observation).hexdigest(),
             'provenance': observation['provenance'],
             'transcription_status': 'caller_asserted_manual_visual',
             'native_status': native.status, 'native_reason': native.reason,
             'as_of_game_time': native.as_of_game_time, 'recording_evidence': asdict(evidence),
-            'players': players,
-            'observed_winner': {'screen_side': winner_side, 'recorded_team': mapping.get(winner_side),
+            'players': players, 'result_checks': checks,
+            'observed_winner': {'screen_side': winner_side,
+                                'recorded_team': mapping.get(winner_side) if both_teams else None,
                                 'status': 'observation_only' if winner_side is not None else 'not_observed'},
             'observed_result': {'display': observation.get('result_display'),
                                 'status': 'observation_only' if 'result_display' in observation else 'not_observed'},
@@ -151,18 +219,25 @@ def compare_final_screen(replay_file: str, observation_file: str, screenshot_fil
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description='Compare only native EOF K/D/A/CS counters with one hash-bound, manually transcribed final screen. Gold, winner, duration and result remain observations; a match does not authorize final index statistics.')
+    parser = argparse.ArgumentParser(
+        description='Compare recorded K/D/A/CS with one transcribed screenshot. Separate checks show '
+                    'team kills, the queued request, time projection and optional display labels. '
+                    'These observations cannot authorize final index statistics.')
     parser.add_argument('replay', help='Explicit numbered .0.vgr file')
     parser.add_argument('--observation', required=True)
     parser.add_argument('--screenshot', required=True)
+    parser.add_argument('--display-evidence',
+                        help='Optional terminal display receipt for this exact replay and screenshot')
+    parser.add_argument('--playback-speed', type=float,
+                        help='Compare a conditional EOF clock estimate at a known constant playback speed')
     parser.add_argument('-o', '--output')
     args = parser.parse_args(argv)
     try:
-        inputs = ReportInputs(files=(Path(args.observation), Path(args.screenshot)), replays=(Path(args.replay),))
+        inputs = _inputs(args.replay, args.observation, args.screenshot, args.display_evidence)
         if args.output:
             validate_report_outputs(inputs, (Path(args.output),))
-        result = compare_final_screen(args.replay, args.observation, args.screenshot)
-        payload = json.dumps(result, indent=2, ensure_ascii=False) + '\n'
+        result = _compare(inputs, args.playback_speed)
+        payload = json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False) + '\n'
         if args.output:
             write_report_output(inputs, Path(args.output), payload)
         else:
@@ -170,6 +245,12 @@ def main(argv=None) -> int:
             print(payload, end='')
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
+    checks = result['result_checks']
+    receipt = checks['terminal_display']
+    if receipt and receipt['status'] != 'matched':
+        return 1
+    if any(row['status'] not in ('matched', 'not_observed') for row in checks['team_kills'].values()):
+        return 1
     return 0 if result['comparison_status'] == 'matched' else 1
 
 

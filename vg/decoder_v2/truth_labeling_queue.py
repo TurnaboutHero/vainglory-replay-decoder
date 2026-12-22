@@ -94,7 +94,7 @@ def build_truth_labeling_queue(base_path: str, truth_path: str) -> Dict[str, obj
     rows.sort(
         key=lambda row: (
             int(row["score"]),
-            int(row["team_size"]),
+            int(row["team_size"] or 0),
             row["game_mode"] == "GameMode_5v5_Ranked",
             row["completeness_status"] == "complete_confirmed",
         ),

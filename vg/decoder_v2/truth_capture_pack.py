@@ -17,7 +17,7 @@ from vg.core.replay_output import validate_report_outputs, write_report_output
 def _capture_track(queue_row: Dict[str, object]) -> str:
     completeness = str(queue_row["completeness_status"])
     game_mode = str(queue_row["game_mode"])
-    team_size = int(queue_row["team_size"])
+    team_size = int(queue_row["team_size"] or 0)
 
     if completeness != "complete_confirmed":
         return "resolve_completeness_first"

@@ -21,6 +21,8 @@ from vg.core.legacy_inputs import prepare_legacy_batch, prepare_legacy_inputs, t
 from vg.core.replay_input import discover_replay_files, replay_input_id, replay_sections, select_replay
 from vg.core.replay_output import ReportInputs, validate_report_outputs, write_report_output
 from vg.core.truth_input import TruthInputError
+from vg.core.recorded_mode import nominal_layout, recorded_game_mode
+from vg.core.vgr_records import VGRRecordError, iter_records
 
 # Import mapping module
 try:
@@ -171,7 +173,7 @@ class VGRParser:
         """Find game mode from extracted strings"""
         for s in strings:
             for mode in self.GAME_MODE_PATTERNS:
-                if mode in s or s in mode:
+                if s.startswith(mode):
                     return mode
         # Check for partial matches
         for s in strings:
@@ -220,24 +222,13 @@ class VGRParser:
     
     def _get_team_size(self, game_mode: Optional[str]) -> int:
         """Get team size based on game mode"""
-        if not game_mode:
-            return 3  # Default to 3v3
-        if '5v5' in game_mode:
-            return 5
-        return 3
-    
+        # Legacy grouping requires a concrete size even for unknown modes.
+        return nominal_layout(game_mode)[0] or 3
+
     def _get_map_name(self, game_mode: Optional[str]) -> str:
         """Get map name based on game mode"""
-        if not game_mode:
-            return "Unknown"
-        if '5v5' in game_mode:
-            return "Sovereign Rise"
-        if 'HF' in game_mode:
-            return "Halcyon Fold"
-        if 'Blitz' in game_mode or 'ARAL' in game_mode:
-            return "Halcyon Fold"
-        return "Unknown"
-    
+        return nominal_layout(game_mode)[1]
+
     def _detect_heroes_legacy(self, data: bytes, team_size: int = 3) -> List[Dict]:
         """
         Legacy hero detection using simple event frequency.
@@ -377,11 +368,14 @@ class VGRParser:
                     name = ""
 
                 if len(name) >= 3 and not name.startswith('GameMode'):
-                    if name not in seen:
-                        team_id = data[pos + 0xD5] if pos + 0xD5 < len(data) else None
-                        entity_id = None
-                        if pos + 0xA5 + 2 <= len(data):
-                            entity_id = int.from_bytes(data[pos + 0xA5:pos + 0xA5 + 2], 'little')
+                    team_id = data[pos + 0xD5] if pos + 0xD5 < len(data) else None
+                    entity_id = None
+                    if pos + 0xA5 + 2 <= len(data):
+                        entity_id = int.from_bytes(data[pos + 0xA5:pos + 0xA5 + 2], 'little')
+                    # Collapse repeats of the same marker observation only.
+                    # A shared name cannot prove that two actor slots are one.
+                    identity = (name, entity_id, team_id)
+                    if identity not in seen:
                         # Extract hero ID from binary (uint16 LE at offset 0x0A9)
                         hero_name = "Unknown"
                         hero_id = None
@@ -405,7 +399,7 @@ class VGRParser:
                             hero_confidence=hero_confidence,
                         )
                         players.append(player)
-                        seen.add(name)
+                        seen.add(identity)
 
             search_start = pos + 1
 
@@ -608,7 +602,11 @@ class VGRParser:
         # Extract data
         strings = self._extract_strings(data)
         uuids = self._extract_uuids(data)
-        game_mode = self._find_game_mode(strings)
+        try:
+            game_mode = recorded_game_mode(iter_records(data))
+        except VGRRecordError:
+            # Unframed legacy metadata has no usable native record boundaries.
+            game_mode = self._find_game_mode(strings)
         
         # Get team configuration
         team_size = self._get_team_size(game_mode)

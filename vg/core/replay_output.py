@@ -3,6 +3,7 @@ from collections.abc import Collection, Mapping
 from vg.core.batch_result import BatchReport
 from dataclasses import dataclass, field
 from fnmatch import fnmatch
+from glob import escape
 import hashlib
 import os
 from pathlib import Path
@@ -40,10 +41,15 @@ def file_identity(path: Path) -> FileIdentity:
     return FileIdentity(path, path.resolve(), stat.st_dev, stat.st_ino, digest)
 
 
+def _sibling_pattern(replay: Path) -> str:
+    """Only the section wildcard is a pattern. The family name is literal."""
+    return escape(replay.stem.rsplit('.', 1)[0]) + '.*.vgr'
+
+
 def _input_sources(files: Collection[Path], replays: Collection[Path]) -> tuple[Path, ...]:
     sources = list(files)
     for replay in replays:
-        pattern = f"{replay.stem.rsplit('.', 1)[0]}.*.vgr"
+        pattern = _sibling_pattern(replay)
         sources.append(replay)
         if replay.parent.exists():
             sources.extend(path for path in sorted(replay.parent.iterdir()) if fnmatch(path.name, pattern))
@@ -96,7 +102,7 @@ def validate_output_sources(sources: Collection[Path], output: Path) -> None:
 
 def validate_replay_output(replay: Path, output: Path) -> None:
     """Reject replay aliases and names consumed by lexical sibling discovery."""
-    pattern = f"{replay.stem.rsplit('.', 1)[0]}.*.vgr"
+    pattern = _sibling_pattern(replay)
     resolved = output.resolve()
     for candidate in (output, resolved):
         if candidate.parent.resolve() == replay.parent.resolve() and fnmatch(candidate.name, pattern):

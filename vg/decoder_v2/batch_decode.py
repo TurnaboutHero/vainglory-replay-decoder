@@ -18,23 +18,27 @@ from .decode_match import decode_match
 from .player_state import decode_player_state
 
 
-def find_replays(base_path: str) -> List[Path]:
-    """Find all `.0.vgr` replay files under a directory tree."""
-    return list(discover_replay_files(base_path))
+def find_replays(base_path: str, *, include_orphans: bool = False) -> List[Path]:
+    """Find frame-zero files and, on request, one diagnostic path per orphan family."""
+    return list(discover_replay_files(base_path, include_orphans=include_orphans))
 
 
 @dataclass(frozen=True, slots=True)
 class BatchInputs:
     replays: tuple[Path, ...]
     report_inputs: ReportInputs
-    errors: dict[Path, ReplayOutputError]
+    errors: dict[Path, ReplayOutputError | ReplayInputError]
 
 
 def prepare_batch_inputs(base_path: str, *, files: tuple[Path, ...] = ()) -> BatchInputs:
-    replays = tuple(find_replays(base_path))
+    replays = tuple(find_replays(base_path, include_orphans=True))
     readable = []
     errors = {}
     for replay in replays:
+        if not replay.name.endswith('.0.vgr'):
+            errors[replay] = ReplayInputError(
+                'replay_missing_start', replay, 'Numbered sections found without a canonical .0.vgr start')
+            continue
         try:
             ReportInputs(replays=(replay,))
         except ReplayOutputError as error:
@@ -44,6 +48,16 @@ def prepare_batch_inputs(base_path: str, *, files: tuple[Path, ...] = ()) -> Bat
         else:
             readable.append(replay)
     return BatchInputs(replays, ReportInputs(files=files, replays=readable, reserved_replays=tuple(errors)), errors)
+
+
+def _duplicate_recordings(rows: list[dict]) -> list[list[str]]:
+    """Report exact numbered-series copies without merging path-scoped inputs."""
+    groups: dict[str, list[str]] = {}
+    for row in rows:
+        scope = row.get('replay_scope')
+        if scope:
+            groups.setdefault(scope, []).append(row['input_id'])
+    return [group for group in groups.values() if len(group) > 1]
 
 
 def decode_replay_batch(base_path: str, *, inputs: BatchInputs | None = None) -> Dict[str, object]:
@@ -97,6 +111,7 @@ def decode_replay_batch(base_path: str, *, inputs: BatchInputs | None = None) ->
         "accepted_field_summary": accepted_field_counter,
         "withheld_field_summary": withheld_field_counter,
         "matches": matches,
+        'duplicate_recording_groups': _duplicate_recordings(matches),
         'definitive_analysis': partition_definitive_analysis(matches),
     }
 
@@ -136,6 +151,7 @@ def decode_state_batch(base_path: str, *, inputs: BatchInputs | None = None,
         'support_summary': support,
         'player_field_summary': fields,
         'states': states,
+        'duplicate_recording_groups': _duplicate_recordings(states),
         'definitive_analysis': partition_definitive_analysis(states),
     }
 

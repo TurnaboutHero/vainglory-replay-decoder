@@ -2,21 +2,20 @@
 
 from dataclasses import asdict, dataclass, field
 import hashlib
-import math
 from pathlib import Path
 
 from vg.core.definition_catalog import SUPPORTED_BUILD_SHA256
 from vg.core.analysis_eligibility import evaluate_definitive_analysis
-from vg.core.display_values import build_display_values
+from vg.core.display_values import GoldRefreshTracker, build_display_values
 from vg.core.native_gold import read_native_gold
 from vg.core.native_inventory import NativeInventoryItem, read_native_inventory
-from vg.core.native_query import GameTime, RecordTime, select_native_query
+from vg.core.native_query import AuditedFrames, GameTime, RecordTime, finite_seconds
 from vg.core.native_roster import read_native_roster
 from vg.core.recording_identity import RecordingIdentitySummary, summarize_recording_identity
 from vg.core.native_stats import read_native_stats
 from vg.core.replay_input import replay_sections, select_replay
 from vg.core.replay_output import ReportInputs, ReplayOutputError
-from vg.core.stat_evidence import end_match_requests, frame_scope
+from vg.core.stat_evidence import end_match_requests, end_record_count, frame_scope
 
 
 EVIDENCE_VERSION = 'native_player_state.windows_2026_10_04.v1'
@@ -158,7 +157,7 @@ def _items(values: tuple[NativeInventoryItem, ...]) -> tuple[StateItem, ...]:
                            item.definition_name, item.hud_hidden) for item in values)
 
 
-def _query_timing(query, sources) -> dict:
+def _query_timing(query, sources, unsupported_end_records: int) -> dict:
     applied = following = None
     for frame in query.frames:
         for record in frame.records:
@@ -181,6 +180,21 @@ def _query_timing(query, sources) -> dict:
                 'anchor_record_time': frame.anchor_record_time if mapped else None,
                 'anchor_game_time': frame.anchor_game_time if mapped else None}
 
+    # Store inclusive endpoints, even for a sparse, very large section index.
+    gaps = [[previous.section + 1, current.section - 1]
+            for previous, current in zip(sources, sources[1:])
+            if current.section > previous.section + 1]
+    by_digest: dict[str, list[int]] = {}
+    for source in sources:
+        by_digest.setdefault(source.sha256, []).append(source.section)
+    anomalies = {}
+    if unsupported_end_records:
+        anomalies['unsupported_end_record_count'] = unsupported_end_records
+    if gaps:
+        anomalies['missing_section_ranges'] = gaps
+    duplicates = [group for group in by_digest.values() if len(group) > 1]
+    if duplicates:
+        anomalies['duplicate_section_groups'] = duplicates
     selected, next_record = observation(applied), observation(following)
     requested = query.cutoff.seconds if query.cutoff is not None else None
     applied_time = (selected['record_time'] if isinstance(query.cutoff, RecordTime) else
@@ -201,11 +215,31 @@ def _query_timing(query, sources) -> dict:
         'coverage': {'first_game_time': query.audit.first_game_time,
                      'last_game_time': query.audit.last_game_time,
                      'first_section': sources[0].section, 'last_section': sources[-1].section,
-                     'section_count': len(sources), 'starts_at_section_zero': sources[0].section == 0},
+                     'section_count': len(sources), 'starts_at_section_zero': sources[0].section == 0,
+                     **anomalies},
         'state_interpolated': False, 'native_game_clock_observed': False,
         'note': 'State ends at the inclusive recorded boundary. Game times are anchor projections; '
                 'record intervals alone do not prove missing data or continuous gameplay.',
     }
+
+
+def checked_reader_results(reader, ids, record_boundary):
+    """Partition the selected roster into supported rows and explicit actor issues."""
+    # Readable actors and declared failures must exactly partition this
+    # roster at the common boundary. A global failure cannot be projected.
+    def withhold(status, reason):
+        return {}, {actor: (status, reason) for actor in ids}
+
+    issues = getattr(reader, 'actor_issues', ())
+    if not reader.valid and (reader.status != 'partial' or not issues):
+        return withhold(reader.status, reader.reason)
+    if reader.record_boundary != record_boundary:
+        return withhold('boundary_mismatch', 'native reader did not apply the common query boundary')
+    returned_ids = [row.entity_id for row in (*reader.players, *issues)]
+    if len(returned_ids) != len(ids) or set(returned_ids) != set(ids):
+        return withhold('identity_mismatch', 'native reader returned a different actor set')
+    return ({row.entity_id: row for row in reader.players},
+            {issue.entity_id: (issue.status, issue.reason) for issue in issues})
 
 
 def decode_player_state(
@@ -231,8 +265,7 @@ def decode_player_state(
     if at_game_time is not None and at_record_time is not None:
         raise ValueError('choose one game-time or record-time cutoff')
     for name, value in (('at_game_time', at_game_time), ('at_record_time', at_record_time)):
-        if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))
-                                  or not math.isfinite(value) or value < 0):
+        if value is not None and (not finite_seconds(value) or value < 0):
             raise ValueError(f'{name} must be finite and non-negative')
     if player_ids is not None:
         if (not isinstance(player_ids, (tuple, list)) or not player_ids
@@ -246,7 +279,7 @@ def decode_player_state(
     replay = select_replay(replay_file)
     sections = replay_sections(replay)
     inputs = ReportInputs(files=tuple(path for _, path in sections), replays=(replay,))
-    frames = [(number, path.read_bytes()) for number, path in sections]
+    frames = tuple((number, path.read_bytes()) for number, path in sections)
     identities = {identity.path: identity.digest for identity in inputs.identities if identity is not None}
     sources = tuple(StateSource(number, str(path), hashlib.sha256(data).hexdigest(), len(data))
                     for (number, path), (_, data) in zip(sections, frames))
@@ -254,14 +287,20 @@ def decode_player_state(
         if identities.get(path) != source.sha256:
             raise ReplayOutputError(path, 'Loaded replay differs from preflight bytes', 'input_changed')
     replay_scope = frame_scope(frames)
-    query = select_native_query(frames, cutoff)
+    frames = AuditedFrames(frames, cutoff)
+    query = frames.query
     boundary = _boundary(query.record_boundary)
     roster = read_native_roster(frames, cutoff)
     end_requests = tuple(
         EndRequest(RecordBoundary(request.frame_index, request.record_offset), request.record_time,
                    request.winning_team_raw, request.winning_team_raw & 0xff, request.end_reason, request.request_status)
-        for request in end_match_requests(frames)
-        if query.record_boundary is not None and (request.frame_index, request.record_offset) <= tuple(query.record_boundary))
+        for request in (end_match_requests(frames) if query.record_boundary is not None else ())
+        if (request.frame_index, request.record_offset) <= query.record_boundary)
+
+    # A supported request may have an undecodable sibling in the recording.
+    unsupported_end_records = end_record_count(query) - len(end_requests) if cutoff is None else 0
+    refresh = (GoldRefreshTracker.for_end(end_requests)
+               if cutoff is None and not unsupported_end_records else None)
 
     def finish(status, reason, players=(), fields=None):
         if query.valid and not query.audit.game_time_mapping_valid:
@@ -271,7 +310,7 @@ def decode_player_state(
         inputs.recheck()
         display = build_display_values(query, players, replay_scope,
             'recorded_end' if cutoff is None else 'capture',
-            runtime_evidence=runtime_evidence, playback_speed=playback_speed)
+            runtime_evidence=runtime_evidence, playback_speed=playback_speed, refresh=refresh)
         selection_status = 'all' if player_ids is None else 'unavailable'
         missing = []
         if player_ids is not None:
@@ -296,7 +335,7 @@ def decode_player_state(
                 'status': selection_status, 'requested_ids': list(player_ids) if player_ids is not None else None,
                 'missing_ids': missing, 'returned_count': len(players),
                 'support_scope': 'all_recorded_players_before_selection'},
-            query_timing=_query_timing(query, sources),
+            query_timing=_query_timing(query, sources, unsupported_end_records),
             recording_identity=summarize_recording_identity(roster.recording_identity),
         )
 
@@ -309,24 +348,14 @@ def decode_player_state(
            if player.actor_identity_status == 'corroborated' and 0 < player.entity_id < 0xffffffff]
     identity_unique = len(ids) == len(set(ids))
     ids = ids if identity_unique and roster_boundary_ok else []
-    counters = read_native_stats(frames, ids, cutoff)
-    gold = read_native_gold(frames, ids, cutoff)
+    counters = read_native_stats(frames, ids, cutoff, allow_partial=True)
+    gold = read_native_gold(frames, ids, cutoff, allow_partial=True,
+                            on_net_worth=refresh.record if refresh is not None else None)
     inventory = read_native_inventory(frames, ids, cutoff)
 
-    def reader_status(reader):
-        if not reader.valid:
-            return reader.status, reader.reason
-        if reader.record_boundary != query.record_boundary:
-            return 'boundary_mismatch', 'native reader did not apply the common query boundary'
-        returned_ids = [player.entity_id for player in reader.players]
-        if len(returned_ids) != len(ids) or set(returned_ids) != set(ids):
-            return 'identity_mismatch', 'native reader returned a different actor set'
-        return 'supported', 'native recorded state at the common query boundary'
-
-    counter_status, counter_reason = reader_status(counters)
-    gold_status, gold_reason = reader_status(gold)
-    counter_players = {player.entity_id: player for player in counters.players} if counter_status == 'supported' else {}
-    gold_players = {player.entity_id: player for player in gold.players} if gold_status == 'supported' else {}
+    supported_reader = ('supported', 'native recorded state at the common query boundary')
+    counter_players, counter_issues = checked_reader_results(counters, ids, query.record_boundary)
+    gold_players, gold_issues = checked_reader_results(gold, ids, query.record_boundary)
     inventory_boundary_ok = inventory.record_boundary == query.record_boundary
     inventory_ids = [player.entity_id for player in inventory.players]
     inventory_identity_ok = len(inventory_ids) == len(ids) and set(inventory_ids) == set(ids)
@@ -335,6 +364,8 @@ def decode_player_state(
     for identity in roster.players:
         actor = identity.entity_id
         linked = actor in ids
+        counter_status, counter_reason = counter_issues.get(actor, supported_reader)
+        gold_status, gold_reason = gold_issues.get(actor, supported_reader)
         stat = counter_players.get(actor) if linked else None
         resource = gold_players.get(actor) if linked else None
         held = inventory_players.get(actor) if linked else None

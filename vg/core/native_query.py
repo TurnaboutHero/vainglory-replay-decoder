@@ -4,11 +4,13 @@ The legacy as-of query time and actual applied-record time are distinct.
 EOF traverses every record, including events projected past a paused endpoint.
 """
 
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass, field
 import math
 import struct
-from typing import Iterator, Sequence
+import sys
+from typing import Collection, Iterator, Mapping, Sequence
 
+from vg.core.recorded_mode import recorded_game_mode
 from vg.core.vgr_records import VGRRecord, VGRRecordError, iter_records
 
 
@@ -20,6 +22,20 @@ class GameTime:
 @dataclass(frozen=True, slots=True)
 class RecordTime:
     seconds: float
+
+
+@dataclass(frozen=True, slots=True)
+class ActorIssue:
+    entity_id: int
+    status: str
+    reason: str
+
+
+def actor_issues(ids: Sequence[int], states: Collection[int], problems: Mapping[int, str]) -> tuple[ActorIssue, ...]:
+    """Classify every missing or invalid baseline without manufacturing zeros."""
+    return tuple(ActorIssue(actor, 'unsupported_state', problems[actor]) if actor in problems else
+                 ActorIssue(actor, 'missing_baseline', f'no applicable native baseline for actor {actor}')
+                 for actor in ids if actor in problems or actor not in states)
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,7 +62,9 @@ class _Frame:
 def _scan_clock(frames: Sequence[tuple[int, bytes]], *, allow_forward_jumps: bool = False) -> tuple[ClockAudit, tuple[_Frame, ...]]:
     parsed = []
     previous_time = None
+    recorded_mode = None
     mapping_failure = None
+    action_sections: dict[bytes, int] = {}
     for number, data in frames:
         if parsed and number != parsed[-1].number + 1:
             return ClockAudit(False, 'mixed_segments',
@@ -67,7 +85,23 @@ def _scan_clock(frames: Sequence[tuple[int, bytes]], *, allow_forward_jumps: boo
         if len(anchors) != 1 or len(anchors[0].payload) != 69:
             return ClockAudit(False, 'unsupported_clock',
                               f'frame {number}: expected one 046f anchor with 69-byte payload'), ()
+        # Equal record times are legal. Replaying a whole identical section
+        # containing actions can silently apply ADDs twice at a frozen clock.
+        # Preserve anchor-only repeats and never guess which action copy to drop.
+        if len(records) > 1:
+            first_number = action_sections.setdefault(bytes(data), number)
+            if first_number != number:
+                return ClockAudit(False, 'mixed_segments',
+                                  f'frames {first_number} and {number}: byte-identical action sections'), ()
         anchor = anchors[0]
+        # A shared actor ID and a continuous clock cannot join different modes.
+        # Missing mode metadata neither establishes nor resets the known mode.
+        mode = recorded_game_mode((anchor,))
+        if mode is not None:
+            if recorded_mode is not None and mode != recorded_mode:
+                return ClockAudit(False, 'mixed_segments',
+                                  f'frame {number}: conflicting game-mode anchors'), ()
+            recorded_mode = mode
         clock = struct.unpack_from('>f', anchor.payload, 64)[0]
         if not math.isfinite(clock) or clock < 0:
             return ClockAudit(False, 'unsupported_clock', f'frame {number}: invalid game clock {clock}'), ()
@@ -126,13 +160,44 @@ class NativeQuery:
                         yield frame.number, record
 
 
+@dataclass(frozen=True, slots=True)
+class AuditedFrames(Sequence[tuple[int, bytes]]):
+    """One immutable recording and cutoff for the duration of a state decode.
+
+    The query is constructed from this snapshot only. No cache survives a
+    decode or binds data from another path, another cutoff, or a later write.
+    """
+    sections: tuple[tuple[int, bytes], ...] = field(repr=False)
+    cutoff: InitVar[GameTime | RecordTime | None] = None
+    query: NativeQuery = field(init=False, repr=False)
+
+    def __post_init__(self, cutoff):
+        snapshot = tuple((number, bytes(data)) for number, data in self.sections)
+        object.__setattr__(self, 'sections', snapshot)
+        object.__setattr__(self, 'query', select_native_query(snapshot, cutoff))
+
+    def __len__(self):
+        return len(self.sections)
+
+    def __getitem__(self, index):
+        return self.sections[index]
+
+
+def finite_seconds(value: object) -> bool:
+    """Reject booleans and huge integers without overflowing float conversion."""
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and -sys.float_info.max <= value <= sys.float_info.max)
+
+
 def select_native_query(
     frames: Sequence[tuple[int, bytes]],
     cutoff: GameTime | RecordTime | None = None,
 ) -> NativeQuery:
     """Audit full input, then select an inclusive native time boundary."""
+    if isinstance(frames, AuditedFrames) and frames.query.cutoff is cutoff:
+        return frames.query
     audit, parsed = _scan_clock(frames, allow_forward_jumps=not isinstance(cutoff, GameTime))
-    requested = cutoff.seconds if isinstance(cutoff, GameTime) else None
+    requested = cutoff.seconds if isinstance(cutoff, GameTime) and finite_seconds(cutoff.seconds) else None
 
     def invalid(status: str, reason: str) -> NativeQuery:
         return NativeQuery(False, status, reason, audit, (), cutoff,
@@ -141,7 +206,7 @@ def select_native_query(
     if not audit.valid:
         return invalid(audit.status, audit.reason)
     if cutoff is not None and (not isinstance(cutoff, (GameTime, RecordTime))
-                               or not math.isfinite(cutoff.seconds)):
+                               or not finite_seconds(cutoff.seconds)):
         return invalid('invalid_query', 'cutoff must be a finite GameTime or RecordTime')
     if isinstance(cutoff, RecordTime):
         if not parsed[0].records[0].timestamp <= cutoff.seconds <= parsed[-1].records[-1].timestamp:
