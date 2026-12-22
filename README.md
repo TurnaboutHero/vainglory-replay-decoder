@@ -65,6 +65,16 @@ python -B -m vg.decoder_v2.decode_match "replays/match.0.vgr" --playback-speed 5
 python -B -m vg.decoder_v2.decode_match "replays/match.0.vgr" --display-evidence "receipts/terminal-display.json" -o "reports/observed.json"
 ```
 
+For an independently transcribed result screen, run the
+[final-screen comparison](vg/docs/FINAL_SCREEN_COMPARISON.md).
+It reports counter agreement and separate checks for team kills, queued team,
+gold labels and elapsed time. Attach a terminal display receipt only if it belongs
+to that exact screenshot. Keep input files and detailed reports private.
+
+```sh
+python -B -m vg.analysis.final_screen_comparison "replays/match.0.vgr" --observation "observations/screen.json" --screenshot "observations/screen.png" -o "reports/comparison.json"
+```
+
 ## Inspect a plaintext outgoing request
 
 The separate [offline outgoing request decoder](vg/docs/OFFLINE_OUTGOING_REQUESTS.md)

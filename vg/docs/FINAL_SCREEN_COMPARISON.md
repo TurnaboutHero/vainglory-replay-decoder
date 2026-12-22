@@ -36,14 +36,74 @@ The observation uses this structure, with one row per recorded player:
 }
 ```
 
-Use `vg.core.stat_evidence.frame_scope(load_frames(replay_file))` for the replay scope. It includes section numbering, lengths and content. Missing or mismatched hashes are errors. The caller must visually verify the transcription and the screen-to-roster mapping: hashes establish artifact identity, not transcription accuracy. The screenshot is hashed as bytes; this tool does not perform OCR or authenticate the image.
+## Supply the observations
 
-Results retain both native and observed values for each counter as `matched`, `mismatch` or `unavailable`. A mismatch never changes native counters. `cs` compares the displayed value with native resource14; a match validates that particular observation, without establishing its meaning on all recordings. `as_of_game_time` is the recorded EOF clock, not the displayed final duration.
+Use `vg.core.stat_evidence.frame_scope(load_frames(replay_file))` for the recording scope.
+It covers section numbers, lengths and contents. Retain the full native actor ID for
+each framed roster entry, even when names repeat or the lower 16 bits coincide.
+The older marker-only parser handles legacy inputs separately. Verify the transcription
+and the blue/orange mapping visually. A hash binds the input bytes to the observation.
+The tool does not authenticate the image or read its pixels. It rejects empty images,
+duplicate JSON keys, non-finite numbers and missing or mismatched hashes.
 
-Winner, duration and gold display remain `observation_only`. No kill-lead inference, raw end-match team interpretation, exact gold conversion or timer correction is applied. For C16, the observed blue team wins with28kills against37; K/D/A and CS match all40 native values at EOF, while the approximate legacy duration1690 differs from the displayed27:53. These observations do not authorize a general final-stat algorithm.
+When the screen gives only a result such as surrender or defeat without identifying
+the winner, set `"winner_screen_side": null` and keep the text in `result_display`.
+An explicit side or null is required. Enter the exact player gold text, including any
+decimal places and suffix. If visible, the following **optional** fields go alongside
+`duration_display`. Omit either pair if the corresponding scoreboard totals are absent.
 
-The output is a separate `recording_specific_final_screen` report with `accepted_for_index=false`. Default match decoding and index gates remain unchanged. Private screenshots, player handles, replay bytes and machine paths do not belong in Git.
+```json
+{
+  "team_kills": {"blue": 12, "orange": 18},
+  "team_gold_display": {"blue": "42.1k", "orange": "48.3k"}
+}
+```
 
-When a final screen shows a surrender or another result without identifying a winner, supply `"winner_screen_side": null` explicitly. The counter comparison still runs; `observed_winner` retains null sides with `status="not_observed"`. The optional `result_display` preserves the actual nonempty result text as `observation_only`. No winner is inferred from that text, roster presence, team kills or a queued end request. Omitting `winner_screen_side` remains an input error.
+## Read the report
 
-Exit codes:0 for complete counter agreement;1 for a written mismatch/unavailable report;2 for invalid inputs or failed output. Output paths cannot alias numbered replay sections, the observation or screenshot, including symlinks and hard links. Reports use the existing atomic replay output writer.
+`comparison_status` covers the four counters per player. The report keeps both the
+transcribed and recorded values. `compared_fields` counts only supported counters.
+`matched_fields` and `mismatched_fields` partition that count. `unavailable_fields`
+counts the remaining counters. Missing state for one actor leaves independent
+actors readable. A clock discontinuity that still permits traversal in record order
+can preserve counters with an unavailable time projection.
+
+| Output | Meaning |
+|---|---|
+| `result_checks.team_kills` | Compares a supplied scoreboard total with the sum of recorded player kills on that side. Missing counters leave the recorded sum null. The transcribed player sum is separate. |
+| `result_checks.winner_request` | Compares an explicitly identified winning side with a single queued end request using the supplied, roster-checked mapping. A missing side, unsupported team, missing request or multiple requests cannot establish agreement. The check never fills a missing winner. |
+| `players[].gold.direct_eof` | Compares the screen label with one formatting call on the last recorded net worth. A cached label can differ. `gold.exact_value` remains null. |
+| `result_checks.team_gold` | Preserves the supplied team labels. Rounded player labels are never summed to obtain team gold. |
+| `result_checks.duration_projection` | Subtracts the truncated projected EOF clock from the observed whole seconds. Positive means the screen shows more time. Unknown projections produce null. No offset is fitted. |
+
+The optional `--display-evidence` argument accepts an existing [terminal display
+receipt](DISPLAY_VALUES.md) for the **same recording and screenshot**. The Python API
+uses `display_evidence_file=`. A different screenshot of the same recording is rejected,
+including a different playback route. The validator checks the framed roster, resource
+values, event ordering, float32 representations and formatter outputs. It trusts no
+supplied certification flag. The per-player `gold.terminal_display` and
+`result_checks.terminal_display` compare each supplied cached label and the time label
+with the transcription. They remain null without a receipt.
+
+```sh
+python -B -m vg.analysis.final_screen_comparison replay.0.vgr \
+  --observation observation.json --screenshot final.png \
+  --display-evidence terminal-display.json -o comparison.json
+```
+
+The CLI returns 0 for complete counter agreement when all supplied team kill totals
+and optional receipt labels also agree. It returns 1 after writing a report with a
+failed or unavailable required comparison. It returns 2 for invalid inputs or failed
+publication. The direct gold estimate, EOF projection and queued request are
+diagnostics and do not control the exit code. Output paths cannot alias the replay
+family or any evidence input. Publication uses the atomic report writer.
+
+The report is specific to this recording and screen. An observation or matching
+receipt cannot certify a server result, exact final gold or a universal duration.
+The safe decoder and index keep their existing gates. Keep reports with player
+details, original recordings, screenshots and receipts private.
+
+For example, the historical C16 screen shows a blue win with 28 kills to 37.
+All 40 counters agreed, but the legacy duration estimate of 1690 seconds differed
+from the displayed 27:53. Other [playback runs](RUNTIME_DISPLAY_2026-10-03.md)
+show why times from different screens must be kept separate.

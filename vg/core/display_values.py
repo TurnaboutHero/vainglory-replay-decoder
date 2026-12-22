@@ -75,10 +75,14 @@ def _hash(value):
     return isinstance(value, str) and re.fullmatch('[0-9a-f]{64}', value) is not None
 
 
-def _observation(receipt, replay_scope, query, players, scope):
+def validate_terminal_display(receipt, replay_scope, query, net_worth_by_actor, scope):
+    """Validate a receipt against the complete EOF actor set and resource 7 values.
+
+    Missing resources must be represented by None, never dropped from the roster.
+    """
     if not isinstance(receipt, dict) or receipt.get('schema_version') != 'vg.terminal-display-observation.v1':
         raise DisplayEvidenceError('unsupported display observation schema')
-    if scope != 'recorded_end' or not query.valid or not players:
+    if scope != 'recorded_end' or query.cutoff is not None or not query.valid or not net_worth_by_actor:
         raise DisplayEvidenceError('terminal display observations require supported recorded-end state')
     if receipt.get('client_sha256') != CLIENT_SHA256:
         raise DisplayEvidenceError('display observation client is outside the documented model')
@@ -105,7 +109,7 @@ def _observation(receipt, replay_scope, query, players, scope):
         raise DisplayEvidenceError('invalid display observation gold rows')
     ids = [r.get('actor_id') for r in rows]
     if (any(type(i) is not int for i in ids) or len(ids) != len(set(ids))
-            or set(ids) != {p.native_actor_id for p in players}):
+            or set(ids) != set(net_worth_by_actor)):
         raise DisplayEvidenceError('display observation actor set differs from recorded state')
     # Sequence numbers belong to one trace, including the clock callbacks.
     used_events = set()
@@ -120,10 +124,9 @@ def _observation(receipt, replay_scope, query, players, scope):
         return events
 
     by_actor = {r['actor_id']: r for r in rows}
-    for p in players:
-        row = by_actor[p.native_actor_id]
-        if (p.field_status['net_worth'].status != 'supported'
-                or _float_bits(row.get('native7')) != p.net_worth):
+    for actor, net_worth in net_worth_by_actor.items():
+        row = by_actor[actor]
+        if net_worth is None or _float_bits(row.get('native7')) != net_worth:
             raise DisplayEvidenceError('display observation raw gold differs from recorded state')
         value = _float_bits(row.get('format_input'))
         if row.get('label') != gold_label(value):
@@ -159,8 +162,13 @@ def _observation(receipt, replay_scope, query, players, scope):
 def build_display_values(query, players, replay_scope, scope, *, runtime_evidence=None, playback_speed=None):
     if playback_speed is not None and (not _number(playback_speed) or playback_speed <= 0):
         raise DisplayEvidenceError('playback_speed must be finite and positive')
-    case, observed = (None, {}) if runtime_evidence is None else _observation(
-        runtime_evidence, replay_scope, query, players, scope)
+    case, observed = None, {}
+    if runtime_evidence is not None:
+        resources = {p.native_actor_id: p.net_worth if p.field_status['net_worth'].status == 'supported' else None
+                     for p in players}
+        if len(resources) != len(players):
+            raise DisplayEvidenceError('display observation requires distinct recorded actors')
+        case, observed = validate_terminal_display(runtime_evidence, replay_scope, query, resources, scope)
     provenance = {'model': MODEL, 'replay_scope': replay_scope, 'scope': scope,
                   'record_boundary': list(query.record_boundary) if query.record_boundary else None,
                   'accepted_for_definitive_analysis': False}

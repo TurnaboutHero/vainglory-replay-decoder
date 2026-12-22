@@ -9,11 +9,13 @@ import sys
 import tempfile
 import unittest
 
+from tests.test_display_values import float_value, receipt
 from tests.test_native_inventory import anchor, packet
 from tests.test_native_roster import roster
 from tests.test_player_state_service import state_snapshot
 from vg.analysis.final_screen_comparison import compare_final_screen
 from vg.core.stat_evidence import frame_scope
+from vg.decoder_v2.player_state import decode_player_state
 
 
 def request(team=2, reason=0):
@@ -141,3 +143,156 @@ class FinalScreenEvidenceTests(unittest.TestCase):
         self.save()
         with self.assertRaisesRegex(ValueError, 'side'):
             self.compare()
+
+    def make_receipt(self):
+        receipt_data = receipt(decode_player_state(self.replay))
+        case = receipt_data['cases'][0]
+        case['screenshot_sha256'] = self.payload['screenshot_sha256']
+        case['gold'].insert(0, {
+            'actor_id': 65543, 'native7': float_value(1200),
+            'format_input': float_value(1200), 'label': '1.2k',
+            'last_format_row_seq': 7, 'format_seq': 8, 'label_seq': 9,
+            'last_format_previous_cache': 11,
+        })
+        clock = case['clock']
+        clock.update(terminal_clock=float_value(110.875), time_format_input=float_value(110.875))
+        return receipt_data
+
+    def test_separate_observed_scores_from_projections_and_queued_team(self):
+        self.payload.update(team_kills={'blue': 5, 'orange': 2},
+                            team_gold_display={'blue': '10.9k', 'orange': '1.2k'})
+        self.save()
+        result = self.compare()
+        checks = result['result_checks']
+        self.assertEqual(checks['winner_request']['status'], 'matched')
+        self.assertEqual(checks['winner_request']['queued_team_id'], 2)
+        self.assertEqual(result['observed_winner']['screen_side'], 'orange')
+        self.assertEqual(checks['duration_projection']['observed_seconds'], 110)
+        self.assertEqual(checks['duration_projection']['observed_minus_eof_whole_seconds'], 8)
+        self.assertEqual(checks['duration_projection']['status'], 'mismatch')
+        self.assertIsNone(result['observed_duration']['native_seconds'])
+        self.assertEqual(checks['team_kills']['blue']['recorded_player_sum'], 5)
+        self.assertEqual(checks['team_kills']['orange']['status'], 'matched')
+        self.assertEqual(checks['team_gold']['blue']['display'], '10.9k')
+        self.assertIsNone(checks['team_gold']['blue']['exact_value'])
+        self.assertEqual(result['players'][0]['gold']['display'], '10.8k')
+        self.assertEqual(result['players'][0]['gold']['direct_eof']['label'], '10.9k')
+        self.assertEqual(result['players'][0]['gold']['direct_eof']['status'], 'mismatch')
+        self.assertIsNone(result['players'][0]['gold']['exact_value'])
+        self.assertIsNone(checks['terminal_display'])
+        self.assertFalse(checks['server_final_result_certified'])
+
+    def test_scoreboard_absence_ambiguity_and_mismatch_stay_distinct(self):
+        self.payload.update(winner_screen_side=None, result_display='Defeat')
+        self.save()
+        result = self.compare()
+        self.assertIsNone(result['observed_winner']['recorded_team'])
+        checks = result['result_checks']
+        self.assertEqual(checks['winner_request']['status'], 'not_observed')
+        self.assertEqual(checks['team_kills']['blue']['status'], 'not_observed')
+        self.assertIsNone(checks['team_gold']['orange']['display'])
+        self.payload.update(winner_screen_side='blue', team_kills={'blue': 9, 'orange': 2})
+        self.save()
+        result = self.cli()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = json.loads(self.report.read_bytes())
+        self.assertEqual(report['comparison_status'], 'matched')
+        self.assertEqual(report['result_checks']['team_kills']['blue']['status'], 'mismatch')
+        self.assertEqual(report['result_checks']['winner_request']['status'], 'mismatch')
+        self.assertEqual(report['observed_winner']['screen_side'], 'blue')
+
+    def test_unknown_clocks_never_produce_zero_or_an_offset(self):
+        self.bind(self.data, anchor(1, 200) + request())
+        result = self.compare()['result_checks']['duration_projection']
+        self.assertIsNone(result['eof_seconds'])
+        self.assertIsNone(result['observed_minus_eof_whole_seconds'])
+        self.assertEqual(result['status'], 'unavailable')
+
+    def test_side_mapping_and_ambiguous_end_requests(self):
+        self.payload['screen_side_to_team'] = {'blue': 'right', 'orange': 'left'}
+        for row, side in zip(self.payload['players'], ('orange', 'blue')):
+            row['screen_side'] = side
+        self.payload['winner_screen_side'] = 'blue'
+        for event in (b'', request(3), request(2, 5), request(2, 8), request() + request(1)):
+            self.bind(self.data + event)
+            with self.subTest(length=len(event)):
+                result = self.compare()['result_checks']['winner_request']
+                self.assertEqual(result['status'], 'unavailable')
+        self.bind(self.data + request())
+        self.assertEqual(self.compare()['result_checks']['winner_request']['status'], 'matched')
+
+    def test_invalid_team_labels_and_counts_are_input_errors(self):
+        for key, values in (('team_kills', [None, {'blue': 1}, {'blue': 2, 'orange': True}]),
+                            ('team_gold_display', [[], {'blue': '1.0k', 'orange': 1200}])):
+            for invalid in values:
+                self.payload[key] = invalid
+                self.save()
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                    self.compare()
+            self.payload.pop(key)
+
+    def test_receipt_uses_same_screen_and_keeps_counter_scope_separate(self):
+        data = self.make_receipt()
+        evidence = self.root / 'receipt.json'
+        evidence.write_text(json.dumps(data))
+        completed = self.cli('--display-evidence', evidence)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        result = json.loads(self.report.read_bytes())
+        checks = result['result_checks']
+        terminal = checks['terminal_display']
+        self.assertEqual(terminal['status'], 'matched')
+        self.assertEqual((terminal['matched_fields'], terminal['compared_fields']), (3, 3))
+        self.assertEqual(terminal['duration']['formatter_seconds'], 110.875)
+        self.assertEqual(terminal['duration']['label'], '1:50')
+        self.assertEqual(result['players'][0]['gold']['terminal_display']['label'], '10.8k')
+        self.assertEqual(result['players'][0]['gold']['direct_eof']['status'], 'mismatch')
+        self.assertEqual(terminal['screenshot_sha256'], result['screenshot_sha256'])
+        self.assertEqual(result['compared_fields'], 8)
+        self.assertFalse(result['accepted_for_index'])
+        self.assertFalse(checks['server_final_result_certified'])
+        self.payload['players'][0]['gold_display'] = '10.9k'
+        self.payload['duration_display'] = '1:51'
+        self.save()
+        completed = self.cli('--display-evidence', evidence)
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+        result = json.loads(self.report.read_bytes())
+        terminal = result['result_checks']['terminal_display']
+        self.assertEqual(terminal['status'], 'mismatch')
+        self.assertEqual(terminal['matched_fields'], 1)
+        self.assertEqual(terminal['duration']['status'], 'mismatch')
+        self.assertEqual(result['players'][0]['gold']['terminal_display']['status'], 'mismatch')
+        self.assertEqual(result['observed_duration']['display'], '1:51')
+        self.assertEqual(result['comparison_status'], 'matched')
+
+    def test_another_screen_from_the_same_replay_cannot_be_attached(self):
+        data = self.make_receipt()
+        data['cases'][0]['screenshot_sha256'] = 'c' * 64
+        evidence = self.root / 'receipt.json'
+        evidence.write_text(json.dumps(data))
+        self.report.write_bytes(b'previous')
+        with self.assertRaisesRegex(ValueError, 'screenshot'):
+            self.compare(display_evidence_file=evidence)
+        completed = self.cli('--display-evidence', evidence)
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn('screenshot', completed.stderr)
+        self.assertEqual(self.report.read_bytes(), b'previous')
+
+    def test_receipt_cannot_be_overwritten_or_replace_unavailable_gold(self):
+        evidence = self.root / 'receipt.json'
+        self.bind(anchor() + self.first + roster(65543, b'Same', team=2)
+                  + state_snapshot(actor=65543, counters=(2, 5, 1, 11), gold=(0, -1)) + request())
+        evidence.write_text(json.dumps(self.make_receipt()))
+        before = evidence.read_bytes()
+        report = self.compare()
+        self.assertEqual(report['comparison_status'], 'matched')
+        self.assertEqual(report['players'][1]['gold']['direct_eof']['status'], 'unavailable')
+        with self.assertRaisesRegex(ValueError, 'gold'):
+            self.compare(display_evidence_file=evidence)
+        completed = self.cli('--display-evidence', evidence, '-o', evidence)
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn('aliases', completed.stderr)
+        self.assertEqual(evidence.read_bytes(), before)
+
+
+if __name__ == '__main__':
+    unittest.main()

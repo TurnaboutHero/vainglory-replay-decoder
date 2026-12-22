@@ -1,0 +1,77 @@
+"""Diagnostics for one final screen, kept separate from counter acceptance."""
+
+from vg.core.display_values import gold_label
+from vg.core.stat_evidence import EndMatchObservation
+
+
+def comparison(observed, candidate) -> str:
+    if observed is None:
+        return 'not_observed'
+    if candidate is None:
+        return 'unavailable'
+    return 'matched' if observed == candidate else 'mismatch'
+
+
+def duration_projection(display: str, eof_seconds: float | None) -> dict:
+    minutes, seconds = map(int, display.split(':'))
+    observed = minutes * 60 + seconds
+    # A rendered label contains whole seconds. The underlying clock, if
+    # available, is a projection and can vary from the clock at UI refresh.
+    whole = None if eof_seconds is None else int(eof_seconds)
+    return {'observed_seconds': observed, 'eof_seconds': eof_seconds,
+            'observed_minus_eof_whole_seconds': None if whole is None else observed - whole,
+            'status': comparison(observed, whole)}
+
+
+def winner_request(observed_side: str | None, mapping: dict, requests: tuple[EndMatchObservation, ...],
+                   *, framed_teams: bool) -> dict:
+    """Compare only an identified side with a single, unambiguous queued request."""
+    observed_id = {'left': 1, 'right': 2}.get(mapping.get(observed_side)) if framed_teams else None
+    queued_id = None
+    if len(requests) == 1 and requests[0].request_status == 'queued_request':
+        team = requests[0].winning_team_raw & 0xff
+        if team in (1, 2):
+            queued_id = team
+    return {'observed_team_id': observed_id, 'queued_team_id': queued_id,
+            'status': 'unavailable' if observed_side and not framed_teams else comparison(observed_id, queued_id)}
+
+
+def gold_comparison(display: str, net_worth: float | None, terminal_row: dict | None) -> dict:
+    label = None if net_worth is None else gold_label(net_worth)
+    return {'display': display, 'exact_value': None, 'status': 'observation_only',
+            'direct_eof': {'label': label, 'status': comparison(display, label)},
+            'terminal_display': None if terminal_row is None else {
+                'label': terminal_row['label'], 'status': comparison(display, terminal_row['label'])}}
+
+
+def team_checks(observation: dict, players: list[dict]) -> tuple[dict, dict]:
+    kills, gold = {}, {}
+    for side in ('blue', 'orange'):
+        rows = [p['fields']['kills'] for p in players if p['screen_side'] == side]
+        recorded = (sum(row['native'] for row in rows)
+                    if rows and all(row['native'] is not None for row in rows) else None)
+        scoreboard = observation.get('team_kills', {}).get(side)
+        kills[side] = {'scoreboard': scoreboard, 'recorded_player_sum': recorded,
+                       'transcribed_player_sum': sum(row['observed'] for row in rows) if rows else None,
+                       'status': comparison(scoreboard, recorded)}
+        # A rounded player label is not an exact contribution to team gold.
+        label = observation.get('team_gold_display', {}).get(side)
+        gold[side] = {'display': label, 'exact_value': None,
+                      'status': 'not_observed' if label is None else 'observation_only'}
+    return kills, gold
+
+
+def terminal_checks(case: dict, evidence_hash: str, duration: str, players: list[dict]) -> dict:
+    """Use only an already validated receipt for the same screen and recording."""
+    clock = case['clock']
+    label = clock['screenshot_duration_display']
+    time_status = comparison(duration, label)
+    matched = sum(p['gold']['terminal_display']['status'] == 'matched' for p in players)
+    matched += time_status == 'matched'
+    total = len(players) + 1
+    return {'status': 'matched' if matched == total else 'mismatch',
+            'matched_fields': matched, 'compared_fields': total,
+            'evidence_sha256': evidence_hash, 'screenshot_sha256': case['screenshot_sha256'],
+            'authentication': 'supplied_receipt_not_independently_authenticated',
+            'duration': {'label': label, 'formatter_seconds': clock['time_format_input']['value'],
+                         'status': time_status}}

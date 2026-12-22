@@ -169,10 +169,11 @@ class ProductLegacyInputs(unittest.TestCase):
                 os.link(source, output)
                 return {'comparison_status': 'matched'}
 
-            with patch.object(final_screen_comparison, 'compare_final_screen', side_effect=compare):
+            with patch.object(final_screen_comparison, '_compare', side_effect=compare) as run:
                 with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
                     final_screen_comparison.main([str(self.replay), '--observation', str(self.truth),
                                                   '--screenshot', str(screenshot), '-o', str(output)])
+            run.assert_called_once()
             self.assertEqual(error.exception.code, 2)
             self.assertEqual(source.read_bytes(), original)
             output.unlink()
