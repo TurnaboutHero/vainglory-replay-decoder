@@ -8,7 +8,7 @@ import re
 from vg.analysis.final_screen_checks import (
     comparison, duration_projection, gold_comparison, team_checks, terminal_checks, winner_request,
 )
-from vg.core.display_values import parse_display_evidence, validate_terminal_display
+from vg.core.display_values import GoldRefreshTracker, parse_display_evidence, validate_terminal_display
 from vg.core.native_gold import read_native_gold
 from vg.core.native_query import AuditedFrames
 from vg.core.native_stats import read_native_stats
@@ -143,7 +143,9 @@ def _compare(inputs: ReportInputs) -> dict:
             raise ValueError('Observed name does not match its recorded entity')
     native = read_native_stats(frames, roster, allow_partial=True)
     by_id, issues = checked_reader_results(native, roster, frames.query.record_boundary)
-    gold = read_native_gold(frames, roster, allow_partial=True)
+    refresh = GoldRefreshTracker.for_end(evidence.terminal_requests) if metadata.has_framed_roster else None
+    gold = read_native_gold(frames, roster, allow_partial=True,
+                            on_net_worth=refresh.record if refresh is not None else None)
     resources, _ = checked_reader_results(gold, roster, frames.query.record_boundary)
     worth = {actor: resources[actor].net_worth if actor in resources else None for actor in roster}
     case, labels, receipt_hash = None, {}, None
@@ -167,14 +169,15 @@ def _compare(inputs: ReportInputs) -> dict:
             status = comparison(row[observed_key], actual)
             matched += status == 'matched'
             fields[observed_key] = {'native': actual, 'observed': row[observed_key], 'status': status}
+        refresh_label = refresh.label(eid) if refresh is not None and eid in resources else None
         players.append({'entity_id_be': eid, 'name': roster[eid].name,
                         'team': roster[eid].team, 'screen_side': row['screen_side'], 'fields': fields,
-                        'gold': gold_comparison(row['gold_display'], worth[eid], labels.get(eid))})
+                        'gold': gold_comparison(row['gold_display'], worth[eid], labels.get(eid), refresh_label)})
     total = len(players) * len(FIELDS)
     unavailable = len(issues) * len(FIELDS)
     status = 'unavailable' if unavailable else ('matched' if matched == total else 'mismatch')
     winner_side = observation['winner_screen_side']
-    team_kills, team_gold = team_checks(observation, players)
+    team_kills, team_gold = team_checks(observation, players, worth if refresh is not None else None)
     duration = observation['duration_display']
     checks = {
         'server_final_result_certified': False,

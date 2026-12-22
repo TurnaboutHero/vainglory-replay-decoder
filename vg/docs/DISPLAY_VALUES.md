@@ -22,6 +22,8 @@ See the [native display study](RUNTIME_DISPLAY_2026-10-03.md) and
 [terminal-call validation](TERMINAL_DISPLAY_CALLS_2026-10-11.md) and the
 [fresh 5v5 holdout](DISPLAY_HOLDOUT_2026-10-11.md).
 
+## Clock projection
+
 `time.raw.seconds` is the native anchor plus recorded interval at the selected
 boundary, or null with `status=unknown` when mapping is unavailable. It is not
 certified match duration. The last anchor is reported separately. Supplying
@@ -30,6 +32,48 @@ certified match duration. The last anchor is reported separately. Supplying
 reason states the open-gate and constant-speed assumptions. Actual frame deltas,
 pauses, seeks and float32 stores are unavailable from EOF state, so an estimate
 does not acquire an observed label. Without a supplied speed the estimate is null.
+
+## Estimating the last displayed gold label
+
+For an untimed replay with one queued end request, inspect
+`display_values.gold[].recorded_refresh_candidate`. A supported row contains
+`status` set to `estimated`, a `label` and a `reason`. A timed query, an
+ambiguous or missing end request, or an unsupported resource leaves the
+candidate null. A usable record order is sufficient even when the game clock
+cannot be projected. The estimate uses only the replay.
+
+The reader preserves the existing float32 stores for each actor. After all
+changes at an identical record timestamp, it considers the last net worth
+at that timestamp, including across section boundaries. It retains the value
+when its 100-gold bucket exceeds every earlier completed bucket. The first
+completed group supplies the initial value. The decoder formats the retained
+amount once. For example, separate updates from 980 to 1015 and then 1090
+give an estimate of `1.0k`. If both credits have the same timestamp, the
+estimate is `1.1k`. A direct formatting call on 1090 gives `1.1k` in both cases.
+
+The UI can skip an update, redraw after a seek, or use a different schedule
+from the record stream. The real refresh times are unknown. The estimate
+leaves `observed`, `reconstructed`, spendable balance, net worth and final
+eligibility unchanged.
+
+### Retrospective comparison
+
+The counts below compare exact label text with complete archived scoreboards.
+Rows were paired using the team roster and hero portraits before scoring.
+The calculation was frozen before checking the additional recordings.
+
+| Historical sample | Direct EOF label | Refresh estimate | Formatted team sum |
+|---|---:|---:|---:|
+| Four development games, 5v5 | 15/40 | 40/40 | 8/8 |
+| Three additional games, 3v3 | 11/18 | 18/18 | 6/6 |
+| One additional game, 5v5 | 6/10 | 10/10 | 2/2 |
+
+The team check formats the sum of unrounded recorded net worth once per side.
+Two other candidate images showed a single player and were excluded because
+their rosters differed from the recordings. All scored images were historical.
+Some recordings had prior project use. The additional group tests this fixed
+rule on a small sample. Exact server gold, other builds and future playback
+conditions remain unverified.
 
 ## Optional runtime receipt
 

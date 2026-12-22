@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 import math
 import struct
-from typing import Collection, Sequence
+from typing import Callable, Collection, Sequence
 
 from vg.core.native_query import ActorIssue, GameTime, RecordTime, actor_issues, select_native_query
 
@@ -51,6 +51,7 @@ def read_native_gold(
     cutoff: GameTime | RecordTime | None = None,
     *,
     allow_partial: bool = False,
+    on_net_worth: Callable[[int, float, float], None] | None = None,
 ) -> NativeGoldResult:
     """Restore resource 6 balance and resource 7 net worth at a recorded boundary.
 
@@ -61,6 +62,10 @@ def read_native_gold(
     float32. These values do not reconstruct the cached final-screen display.
     With allow_partial, an audited boundary can retain independent actors
     alongside explicit issues. A partial result still has valid=False.
+
+    on_net_worth receives the actor, record time and float32 value at the
+    baseline and each change. Discard estimates for any actor that later
+    fails validation. The returned resource values are unchanged.
     """
     query = select_native_query(frames, cutoff)
     audit = query.audit
@@ -100,6 +105,7 @@ def read_native_gold(
         entity = struct.unpack_from('>I', payload, ref_offset)[0]
         if entity not in wanted:
             continue
+        previous = states.get(entity)
         try:
             if record.opcode == 0x040b:
                 destroyed.add(entity)
@@ -148,6 +154,13 @@ def read_native_gold(
             states[entity] = (updated[0], updated[1])
         except ValueError as exc:
             problems[entity] = f'{location}: {exc}'
+        finally:
+            # Publish only committed changes. A consumer error must propagate
+            # separately from malformed replay data.
+            if on_net_worth is not None:
+                current = states.get(entity)
+                if current is not None and (previous is None or current[1] != previous[1]):
+                    on_net_worth(entity, record.timestamp, current[1])
     if allow_partial and (problems or len(states) != len(ids)):
         issues = actor_issues(ids, states, problems)
         players = tuple(NativeGoldPlayer(actor, *states[actor]) for actor in ids

@@ -51,6 +51,44 @@ def gold_label(value):
     return format(f32(value * f32(.001)), '.1f') + 'k'
 
 
+def _gold_bucket(worth: float) -> int:
+    return int(f32(worth * f32(.01)))
+
+
+class GoldRefreshTracker:
+    """Estimate one label per actor from complete groups of equal record times.
+
+    The VGR supplies ordered resource changes. Actual UI refresh times remain
+    unknown. Keep just one pending value and one previous high per actor.
+    """
+
+    def __init__(self):
+        self._pending: dict[int, tuple[float, float]] = {}
+        self._high: dict[int, float] = {}
+
+    @classmethod
+    def for_end(cls, requests):
+        if len(requests) == 1 and requests[0].request_status == 'queued_request':
+            return cls()
+        return None
+
+    def _advance(self, actor: int, worth: float) -> float:
+        previous = self._high.get(actor)
+        if previous is None or _gold_bucket(worth) > _gold_bucket(previous):
+            return worth
+        return previous
+
+    def record(self, actor: int, timestamp: float, worth: float) -> None:
+        previous = self._pending.get(actor)
+        if previous is not None and previous[0] != timestamp:
+            self._high[actor] = self._advance(actor, previous[1])
+        self._pending[actor] = timestamp, worth
+
+    def label(self, actor: int) -> str | None:
+        pending = self._pending.get(actor)
+        return None if pending is None else gold_label(self._advance(actor, pending[1]))
+
+
 def _number(value):
     return (not isinstance(value, bool) and isinstance(value, (int, float))
             and 0 <= value <= sys.float_info.max)
@@ -137,7 +175,7 @@ def validate_terminal_display(receipt, replay_scope, query, net_worth_by_actor, 
         if not seqs[0] < seqs[1] < seqs[2]:
             raise DisplayEvidenceError('display observation gold call order is invalid')
         previous = row.get('last_format_previous_cache')
-        if type(previous) is not int or int(f32(value * f32(.01))) <= previous:
+        if type(previous) is not int or _gold_bucket(value) <= previous:
             raise DisplayEvidenceError('display observation did not advance the cache bucket')
     clock = case.get('clock')
     if (not isinstance(clock, dict) or 'decoder_eof_seconds' not in clock
@@ -159,7 +197,8 @@ def validate_terminal_display(receipt, replay_scope, query, net_worth_by_actor, 
     return case, by_actor
 
 
-def build_display_values(query, players, replay_scope, scope, *, runtime_evidence=None, playback_speed=None):
+def build_display_values(query, players, replay_scope, scope, *, runtime_evidence=None,
+                         playback_speed=None, refresh: GoldRefreshTracker | None = None):
     if playback_speed is not None and (not _number(playback_speed) or playback_speed <= 0):
         raise DisplayEvidenceError('playback_speed must be finite and positive')
     case, observed = None, {}
@@ -184,6 +223,7 @@ def build_display_values(query, players, replay_scope, scope, *, runtime_evidenc
         supported = player.field_status['net_worth'].status == 'supported' and _number(raw)
         row = observed.get(player.native_actor_id)
         candidate_label = gold_label(raw) if supported else None
+        refresh_label = refresh.label(player.native_actor_id) if supported and refresh is not None else None
         gold.append({'native_actor_id': player.native_actor_id,
             'raw': {'value': raw, 'source': asdict(player.field_status['net_worth'])},
             'observed': None if row is None else {
@@ -195,8 +235,12 @@ def build_display_values(query, players, replay_scope, scope, *, runtime_evidenc
             'reconstructed': None if row is None else {
                 'status': 'reproduced_from_observed_formatter_input',
                 'label': gold_label(row['format_input']['value']),
-                'cache_bucket': int(f32(row['format_input']['value'] * f32(.01))),
+                'cache_bucket': _gold_bucket(row['format_input']['value']),
                 'format_seq': row['format_seq'], 'source': supplied_source},
+            'recorded_refresh_candidate': None if refresh_label is None else {
+                'status': 'estimated', 'label': refresh_label,
+                'reason': 'Assumes a UI update after each distinct record time and a refresh '
+                          'only when the 100-gold bucket exceeds its previous high.'},
             'direct_raw_candidate': None if not supported else {
                 'status': 'estimated', 'label': candidate_label,
                 'reason': 'Formats current resource 7; does not reconstruct cached game text.'},

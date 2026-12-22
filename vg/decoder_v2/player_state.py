@@ -6,7 +6,7 @@ from pathlib import Path
 
 from vg.core.definition_catalog import SUPPORTED_BUILD_SHA256
 from vg.core.analysis_eligibility import evaluate_definitive_analysis
-from vg.core.display_values import build_display_values
+from vg.core.display_values import GoldRefreshTracker, build_display_values
 from vg.core.native_gold import read_native_gold
 from vg.core.native_inventory import NativeInventoryItem, read_native_inventory
 from vg.core.native_query import AuditedFrames, GameTime, RecordTime, finite_seconds
@@ -295,6 +295,8 @@ def decode_player_state(
         for request in (end_match_requests(frames) if query.record_boundary is not None else ())
         if (request.frame_index, request.record_offset) <= query.record_boundary)
 
+    refresh = GoldRefreshTracker.for_end(end_requests) if cutoff is None else None
+
     def finish(status, reason, players=(), fields=None):
         if query.valid and not query.audit.game_time_mapping_valid:
             reason = reason + '; ' + query.reason
@@ -303,7 +305,7 @@ def decode_player_state(
         inputs.recheck()
         display = build_display_values(query, players, replay_scope,
             'recorded_end' if cutoff is None else 'capture',
-            runtime_evidence=runtime_evidence, playback_speed=playback_speed)
+            runtime_evidence=runtime_evidence, playback_speed=playback_speed, refresh=refresh)
         selection_status = 'all' if player_ids is None else 'unavailable'
         missing = []
         if player_ids is not None:
@@ -342,7 +344,8 @@ def decode_player_state(
     identity_unique = len(ids) == len(set(ids))
     ids = ids if identity_unique and roster_boundary_ok else []
     counters = read_native_stats(frames, ids, cutoff, allow_partial=True)
-    gold = read_native_gold(frames, ids, cutoff, allow_partial=True)
+    gold = read_native_gold(frames, ids, cutoff, allow_partial=True,
+                            on_net_worth=refresh.record if refresh is not None else None)
     inventory = read_native_inventory(frames, ids, cutoff)
 
     supported_reader = ('supported', 'native recorded state at the common query boundary')

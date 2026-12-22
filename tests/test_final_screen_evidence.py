@@ -277,6 +277,36 @@ class FinalScreenEvidenceTests(unittest.TestCase):
         self.assertIn('screenshot', completed.stderr)
         self.assertEqual(self.report.read_bytes(), b'previous')
 
+    def test_replay_estimates_are_independent_of_the_screen_and_receipt(self):
+        from tests.test_native_gold import resource
+        first = roster(7, b'Same') + state_snapshot(
+            actor=7, counters=(5, 2, 3, 4), gold=(0, 980))
+        third = roster(8, b'Extra') + state_snapshot(
+            actor=8, counters=(0, 0, 0, 0), gold=(0, 1040))
+        self.payload['players'][0]['gold_display'] = '1.0k'
+        self.payload['players'].append(dict(entity_id_be=8, screen_side='blue',
+            kills=0, deaths=0, assists=0, cs=0, gold_display='1.0k'))
+        self.payload['team_gold_display'] = {'blue': '2.1k', 'orange': '1.2k'}
+        self.bind(anchor() + first + self.second + third
+                  + resource(1, 35) + resource(1.5, 75) + request())
+        result = self.compare()
+        gold = result['players'][0]['gold']
+        self.assertEqual(gold['direct_eof']['status'], 'mismatch')
+        self.assertEqual(gold['recorded_refresh'], {'label': '1.0k', 'status': 'matched'})
+        self.assertIsNone(gold['terminal_display'])
+        team = result['result_checks']['team_gold']['blue']
+        self.assertEqual(team['recorded_sum'], {'label': '2.1k', 'status': 'matched'})
+        self.assertIsNone(team['exact_value'])
+        self.payload['players'][0]['gold_display'] = '2.3k'
+        self.payload['team_gold_display']['blue'] = '2.0k'
+        self.save()
+        changed = self.compare()
+        self.assertEqual(changed['players'][0]['gold']['recorded_refresh'],
+                         {'label': '1.0k', 'status': 'mismatch'})
+        self.assertEqual(changed['result_checks']['team_gold']['blue']['recorded_sum'],
+                         {'label': '2.1k', 'status': 'mismatch'})
+        self.assertEqual(self.cli().returncode, 0)
+
     def test_receipt_cannot_be_overwritten_or_replace_unavailable_gold(self):
         evidence = self.root / 'receipt.json'
         self.bind(anchor() + self.first + roster(65543, b'Same', team=2)
@@ -286,6 +316,8 @@ class FinalScreenEvidenceTests(unittest.TestCase):
         report = self.compare()
         self.assertEqual(report['comparison_status'], 'matched')
         self.assertEqual(report['players'][1]['gold']['direct_eof']['status'], 'unavailable')
+        self.assertEqual(report['players'][1]['gold']['recorded_refresh']['status'], 'unavailable')
+        self.assertIsNone(report['result_checks']['team_gold']['orange']['recorded_sum']['label'])
         with self.assertRaisesRegex(ValueError, 'gold'):
             self.compare(display_evidence_file=evidence)
         completed = self.cli('--display-evidence', evidence, '-o', evidence)

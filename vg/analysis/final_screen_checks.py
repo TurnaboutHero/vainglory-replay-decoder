@@ -1,5 +1,7 @@
 """Diagnostics for one final screen, kept separate from counter acceptance."""
 
+import math
+
 from vg.core.display_values import gold_label
 from vg.core.stat_evidence import EndMatchObservation
 
@@ -36,18 +38,22 @@ def winner_request(observed_side: str | None, mapping: dict, requests: tuple[End
             'status': 'unavailable' if observed_side and not framed_teams else comparison(observed_id, queued_id)}
 
 
-def gold_comparison(display: str, net_worth: float | None, terminal_row: dict | None) -> dict:
+def gold_comparison(display: str, net_worth: float | None, terminal_row: dict | None,
+                    refresh_label: str | None = None) -> dict:
     label = None if net_worth is None else gold_label(net_worth)
     return {'display': display, 'exact_value': None, 'status': 'observation_only',
             'direct_eof': {'label': label, 'status': comparison(display, label)},
+            'recorded_refresh': {'label': refresh_label, 'status': comparison(display, refresh_label)},
             'terminal_display': None if terminal_row is None else {
                 'label': terminal_row['label'], 'status': comparison(display, terminal_row['label'])}}
 
 
-def team_checks(observation: dict, players: list[dict]) -> tuple[dict, dict]:
+def team_checks(observation: dict, players: list[dict],
+                worth: dict[int, float | None] | None = None) -> tuple[dict, dict]:
     kills, gold = {}, {}
     for side in ('blue', 'orange'):
-        rows = [p['fields']['kills'] for p in players if p['screen_side'] == side]
+        members = [p for p in players if p['screen_side'] == side]
+        rows = [p['fields']['kills'] for p in members]
         recorded = (sum(row['native'] for row in rows)
                     if rows and all(row['native'] is not None for row in rows) else None)
         scoreboard = observation.get('team_kills', {}).get(side)
@@ -56,7 +62,11 @@ def team_checks(observation: dict, players: list[dict]) -> tuple[dict, dict]:
                        'status': comparison(scoreboard, recorded)}
         # A rounded player label is not an exact contribution to team gold.
         label = observation.get('team_gold_display', {}).get(side)
+        values = [worth[p['entity_id_be']] for p in members] if worth is not None else []
+        candidate = (gold_label(math.fsum(values))
+                     if values and all(v is not None for v in values) else None)
         gold[side] = {'display': label, 'exact_value': None,
+                      'recorded_sum': {'label': candidate, 'status': comparison(label, candidate)},
                       'status': 'not_observed' if label is None else 'observation_only'}
     return kills, gold
 

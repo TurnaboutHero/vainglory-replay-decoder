@@ -58,7 +58,15 @@ does not prove how many players participated or whether a match ended.
 
 State JSON also exposes compact `recording_identity` [diagnostics](vg/docs/RECORDING_IDENTITY_DIAGNOSTICS.md): raw external-ID candidate summaries and recording-selected actor/team evidence. Full per-record histories are available through the existing native-roster report. Empty snapshots do not erase historical candidates; conflicts and unsupported layouts remain explicit. These fields do not authenticate accounts or uploaders, identify the recording client, or change result/eligibility decisions.
 
-State JSON also exposes `display_values` ([contract](vg/docs/DISPLAY_VALUES.md)). Its `raw` values retain recording provenance. `observed` and `reconstructed` remain null without a compatible supplied runtime receipt. `direct_raw_candidate` is an estimate of one gold formatter call, not a reconstruction of the UI cache. `--playback-speed 5` optionally estimates the playback clock after the last anchor; unknown clock mapping leaves it null. Neither display option changes definitive eligibility.
+State JSON exposes `display_values` ([contract and validation](vg/docs/DISPLAY_VALUES.md)).
+For an untimed recording with a single queued end request, check
+`display_values.gold[].recorded_refresh_candidate` for an estimated scoreboard
+label based on recorded gold changes. The field is null when unsupported.
+`direct_raw_candidate` formats the last recorded value once. `observed` and
+`reconstructed` remain null without a compatible runtime receipt.
+`--playback-speed 5` optionally estimates the clock after the last anchor when
+the clock mapping is available. All display estimates remain ineligible for
+definitive analysis.
 
 ```sh
 python -B -m vg.decoder_v2.decode_match "replays/match.0.vgr" --playback-speed 5 -o "reports/estimate.json"

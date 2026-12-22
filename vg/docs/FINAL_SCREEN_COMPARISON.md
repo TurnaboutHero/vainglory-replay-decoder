@@ -73,8 +73,14 @@ can preserve counters with an unavailable time projection.
 | `result_checks.team_kills` | Compares a supplied scoreboard total with the sum of recorded player kills on that side. Missing counters leave the recorded sum null. The transcribed player sum is separate. |
 | `result_checks.winner_request` | Compares an explicitly identified winning side with a single queued end request using the supplied, roster-checked mapping. A missing side, unsupported team, missing request or multiple requests cannot establish agreement. The check never fills a missing winner. |
 | `players[].gold.direct_eof` | Compares the screen label with one formatting call on the last recorded net worth. A cached label can differ. `gold.exact_value` remains null. |
-| `result_checks.team_gold` | Preserves the supplied team labels. Rounded player labels are never summed to obtain team gold. |
+| `players[].gold.recorded_refresh` | Compares the recorded refresh estimate with the transcribed label. The estimate groups resource changes at equal record times. |
+| `result_checks.team_gold` | Preserves each supplied label. `recorded_sum` compares it with the formatted sum of unrounded EOF net worth on that side. Any missing contribution leaves the sum unavailable. The exact team gold stays null. |
 | `result_checks.duration_projection` | Subtracts the truncated projected EOF clock from the observed whole seconds. Positive means the screen shows more time. Unknown projections produce null. No offset is fitted. |
+
+The [recorded refresh estimate](DISPLAY_VALUES.md#estimating-the-last-displayed-gold-label)
+and team sum require a framed roster and a single queued end request. Neither
+uses the screen label or a receipt as an input to the estimate. A missing
+screen label gives a comparison status of `not_observed`.
 
 The optional `--display-evidence` argument accepts an existing [terminal display
 receipt](DISPLAY_VALUES.md) for the **same recording and screenshot**. The Python API
@@ -94,8 +100,8 @@ python -B -m vg.analysis.final_screen_comparison replay.0.vgr \
 The CLI returns 0 for complete counter agreement when all supplied team kill totals
 and optional receipt labels also agree. It returns 1 after writing a report with a
 failed or unavailable required comparison. It returns 2 for invalid inputs or failed
-publication. The direct gold estimate, EOF projection and queued request are
-diagnostics and do not control the exit code. Output paths cannot alias the replay
+publication. Replay-only gold estimates, the EOF projection and the queued
+request are diagnostic and do not control the exit code. Output paths cannot alias the replay
 family or any evidence input. Publication uses the atomic report writer.
 
 The report is specific to this recording and screen. An observation or matching
