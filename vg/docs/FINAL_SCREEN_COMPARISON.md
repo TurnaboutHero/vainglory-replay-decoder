@@ -44,7 +44,11 @@ A scoreboard can be open while play continues. A single clock token appears
 in `duration_display`, and only a clock below the corresponding banner can
 supply `duration_seconds`. That number describes the screen clock. Team
 scores require a unique count between the banner and each team's gold label.
-Screens lacking a recognized result banner stay in `--raw-output` for review.
+Use a single `.0.vgr` root per image folder. Folders with multiple roots
+are skipped. Screens lacking a recognized result banner and screens with
+duplicate player names stay in `--raw-output` with a `review_reason`.
+The text parser preserves Unicode letters that the OCR engine recognized.
+Actual script coverage depends on the configured OCR reader.
 Check each image, capture stage, roster and side mapping before using any
 OCR output. This utility does not supply a manual observation.
 

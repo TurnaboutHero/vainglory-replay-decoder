@@ -119,7 +119,7 @@ def _extract_player_from_row(tokens: List[Token]) -> Dict[str, Any]:
         kda_match = _is_kda(text)
         if kda_match:
             kda = kda_match
-            prefix = text.split(kda_match, 1)[0].strip()
+            prefix = re.sub(r"\s*/\s*", "/", text).split(kda_match, 1)[0].strip()
             if prefix:
                 name_parts.append((token.x, prefix))
             continue
@@ -132,7 +132,7 @@ def _extract_player_from_row(tokens: List[Token]) -> Dict[str, Any]:
                 cs_values.append(_parse_int(text))
             continue
 
-        if re.search(r"[A-Za-z0-9_]", text):
+        if re.search(r"\w", text):
             name_parts.append((token.x, text))
 
     name_parts = sorted(name_parts, key=lambda x: x[0])
@@ -140,13 +140,10 @@ def _extract_player_from_row(tokens: List[Token]) -> Dict[str, Any]:
     name_text = name_text.replace(" ", "_")
     name_text = re.sub(r"__+", "_", name_text)
     name_text = name_text.strip("_")
-    name_text = re.sub(r"[^A-Za-z0-9_]+", "", name_text)
+    name_text = re.sub(r"\W+", "", name_text)
     segments = name_text.split("_")
     if len(segments) >= 3 and segments[0].isdigit() and len(segments[0]) <= 3 and segments[1].isdigit():
         name_text = "_".join(segments[1:])
-    matches = re.findall(r"(\d{3,4}_[A-Za-z0-9]+)", name_text)
-    if matches:
-        name_text = matches[-1]
 
     kills = deaths = assists = None
     if kda:
@@ -241,8 +238,8 @@ def build_mapping(root: Path) -> List[Tuple[Path, Path]]:
             continue
         if "__MACOSX" in img.parts:
             continue
-        vgrs = sorted(img.parent.glob("*.0.vgr"))
-        if not vgrs:
+        vgrs = [p for p in img.parent.glob("*.0.vgr") if p.is_file()]
+        if len(vgrs) != 1:
             continue
         pairs.append((img, vgrs[0]))
     return pairs
@@ -263,7 +260,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     pairs = build_mapping(root)
     if not pairs:
-        print(f"No result image / replay pairs found under: {root}")
+        print("No unambiguous image and replay pairs found.")
         return 1
     if easyocr is None:
         print("easyocr is not installed.")
@@ -296,6 +293,12 @@ def main(argv: Optional[List[str]] = None) -> int:
             ],
         })
         if parsed["match_info"]["result_display"] is None:
+            raw_dump[-1]["review_reason"] = "unconfirmed_screen"
+            continue
+        names = [p["name"].casefold() for p in parsed["left"] + parsed["right"]]
+        if len(set(names)) != len(names):
+            # The legacy player map is keyed by name and cannot encode this roster.
+            raw_dump[-1]["review_reason"] = "duplicate_player_name"
             continue
 
         players: Dict[str, Any] = {}
@@ -323,7 +326,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     Path(args.output).write_text(json.dumps({"matches": matches}, indent=2), encoding="utf-8")
     Path(args.raw_output).write_text(json.dumps({"images": raw_dump}, indent=2), encoding="utf-8")
     print(f"Wrote {len(matches)} candidate matches to {args.output}. "
-          f"Kept {len(raw_dump) - len(matches)} screens without a clear banner in {args.raw_output} only.")
+          f"Kept {len(raw_dump) - len(matches)} screens for review in {args.raw_output} only.")
     return 0
 
 

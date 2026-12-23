@@ -65,7 +65,7 @@ class TestTournamentOCR(unittest.TestCase):
                 patch('sys.stdout'):
             root = Path(tmp)
             output, raw = root / 'out.json', root / 'tokens.json'
-            for folder in ('confirmed', 'unconfirmed'):
+            for folder in ('confirmed', 'unconfirmed', 'conflicting'):
                 game = root / folder
                 game.mkdir()
                 (game / 'result.jpg').touch()
@@ -75,8 +75,10 @@ class TestTournamentOCR(unittest.TestCase):
                 tokens = [(box(500, 50), '2:01', 1.0),
                           (box(66, 140), 'Sample', 1.0), (box(166, 140), '2/3/1', 1.0),
                           (box(250, 140), '5.3k', 1.0), (box(354, 140), '420', 1.0)]
-                if Path(filename).parent.name == 'confirmed':
+                if Path(filename).parent.name != 'unconfirmed':
                     tokens.append((box(500, 25), 'Victory', 1.0))
+                if Path(filename).parent.name == 'conflicting':
+                    tokens.extend([(box(660, 140), 'Sample', 1.0), (box(750, 140), '3/2/0', 1.0)])
                 return tokens
 
             engine.Reader.return_value.readtext.side_effect = read
@@ -91,7 +93,9 @@ class TestTournamentOCR(unittest.TestCase):
             self.assertIsNone(player['gold'])
             self.assertEqual(player['gold_display'], '5.3k')
             images = json.loads(raw.read_text(encoding='utf-8'))['images']
-            self.assertEqual(len(images), 2)
+            self.assertEqual(len(images), 3)
+            self.assertEqual(sum(image.get('review_reason') == 'duplicate_player_name'
+                                 for image in images), 1)
             self.assertEqual(sum(image['match_info']['duration_seconds'] is None for image in images), 1)
 
     def test_trailing_numbers_are_not_self_identifying_cs(self):
@@ -123,6 +127,22 @@ class TestTournamentOCR(unittest.TestCase):
         for other in ('4.2k', '5k'):
             duplicate = tournament_ocr._extract_player_from_row(tokens + [self.token(other, 170)])
             self.assertIsNone(duplicate['gold_display'])
+
+    def test_unicode_letters_and_prefixes_survive_ocr_row_extraction(self):
+        for alias in ('예시', '100_가나다', '995_Test中', '901_Café', 'Sky_Alpha_Beta'):
+            for tokens in ([self.token(alias, 50), self.token('1/0/2', 135)],
+                           [self.token(alias + ' 1 / 0 / 2', 90)]):
+                with self.subTest(alias=alias):
+                    player = tournament_ocr._extract_player_from_row(tokens)
+                    self.assertEqual(player['name'], alias)
+                    self.assertEqual(player['assists'], 2)
+
+    def test_multiple_replay_roots_cannot_be_resolved_by_sort_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ('result.jpg', 'alpha.0.vgr', 'beta.0.vgr'):
+                (root / name).touch()
+            self.assertEqual(tournament_ocr.build_mapping(root), [])
 
     def test_build_mapping_includes_png_pairs(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
