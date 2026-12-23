@@ -666,6 +666,84 @@ class FinalScreenEvidenceTests(unittest.TestCase):
                          {'label': '2.1k', 'status': 'mismatch'})
         self.assertEqual(self.cli().returncode, 0)
 
+    def test_deferred_gold_is_opt_in_for_one_screen_side_and_never_replaces_eof(self):
+        from tests.test_native_gold import resource
+        start = roster(7, b'Same') + state_snapshot(
+            actor=7, counters=(5, 2, 3, 4), gold=(0, 980))
+        inactive = packet(.25, 0x0430, struct.pack('>I10x', 7))
+        self.payload['players'][0]['gold_display'] = '1.1k'
+        self.payload['winner_screen_side'] = None
+        self.bind(anchor() + start + self.second + inactive + resource(1, 35)
+                  + resource(1.5, 65) + request())
+        baseline = self.compare()
+        self.assertEqual(baseline['players'][0]['gold']['recorded_refresh']['label'], '1.0k')
+        self.assertNotIn('deferred_gold', baseline['result_checks'])
+        run = self.cli('--defer-gold-side', 'blue')
+        self.assertEqual(run.returncode, 0, run.stderr)
+        report = json.loads(self.report.read_bytes())
+        check = report['result_checks'].pop('deferred_gold')
+        self.assertEqual(report, json.loads(json.dumps(baseline)))
+        self.assertEqual(check['screen_side'], 'blue')
+        self.assertEqual(check['scope'], 'conditional_estimate')
+        self.assertEqual(len(check['rows']), 1)
+        row = check['rows'][0]
+        self.assertEqual((row['player_index'], row['label'], row['status']), (0, '1.1k', 'matched'))
+        self.assertTrue(row['open_at_eof'])
+        self.assertEqual(row['intervals'], 1)
+        self.assertIsNone(report['observed_winner']['recorded_team'])
+        self.assertFalse(report['accepted_for_index'])
+        self.assertFalse(report['result_checks']['server_final_result_certified'])
+        self.payload['players'][0]['gold_display'] = '1.0k'
+        self.save()
+        changed = self.compare(defer_gold_side='blue')['result_checks']['deferred_gold']['rows'][0]
+        self.assertEqual(changed['label'], '1.1k')
+        self.assertEqual(changed['status'], 'mismatch')
+        self.assertEqual(self.cli('--defer-gold-side', 'blue').returncode, 0)
+
+    def test_deferred_side_is_bound_to_verified_screen_mapping_and_player_order(self):
+        self.payload['players'].reverse()
+        self.payload['screen_side_to_team'] = {'blue': 'right', 'orange': 'left'}
+        self.payload['players'][0].update(screen_side='blue', gold_display=None)
+        self.payload['players'][1]['screen_side'] = 'orange'
+        self.save()
+        row = self.compare(defer_gold_side='blue')['result_checks']['deferred_gold']['rows'][0]
+        self.assertEqual((row['player_index'], row['label'], row['status']), (0, '1.2k', 'not_observed'))
+        self.assertEqual(row['intervals'], 0)
+        self.assertFalse(row['open_at_eof'])
+        for unsupported in ('left', 'right', 'auto', '', True, []):
+            with self.subTest(side=unsupported), self.assertRaises(ValueError):
+                self.compare(defer_gold_side=unsupported)
+
+    def test_a_single_framed_team_cannot_establish_the_deferred_side(self):
+        self.payload['players'] = self.payload['players'][:1]
+        self.bind(anchor() + self.first + request())
+        report = self.compare(defer_gold_side='blue')
+        row = report['result_checks']['deferred_gold']['rows'][0]
+        self.assertEqual(row['status'], 'unavailable')
+        self.assertIsNone(row['label'])
+
+    def test_malformed_transition_withholds_the_scenario_without_changing_counters(self):
+        self.bind(self.data + packet(1, 0x0432, struct.pack('>I', 7)) + request())
+        report = self.compare(defer_gold_side='blue')
+        row = report['result_checks'].pop('deferred_gold')['rows'][0]
+        self.assertEqual(row['issue'], 'unsupported_action_layout')
+        self.assertIsNone(row['label'])
+        self.assertEqual(report, self.compare())
+
+    def test_deferred_scenario_requires_supported_end_and_resource_for_each_label(self):
+        from tests.test_native_gold import resource
+        for tail in (b'', request() + request(), request(reason=8),
+                     request() + packet(2, 0x03f1, bytes(7)),
+                     resource(1, float('nan')) + request()):
+            self.bind(self.data + tail)
+            check = self.compare(defer_gold_side='blue')['result_checks']['deferred_gold']
+            row = check['rows'][0]
+            self.assertIsNone(row['label'])
+            self.assertEqual(row['status'], 'unavailable')
+            self.assertTrue(row['issue'])
+            self.assertIsNone(row['open_at_eof'])
+            self.assertIsNone(row['intervals'])
+
     def test_receipt_cannot_be_overwritten_or_replace_unavailable_gold(self):
         evidence = self.root / 'receipt.json'
         self.bind(anchor() + self.first + roster(65543, b'Same', team=2)

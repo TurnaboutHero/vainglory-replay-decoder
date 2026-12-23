@@ -193,6 +193,42 @@ boundary. Only two games had independently documented winning sides. Both
 agreed with their requests. These are repeated checks on historical examples.
 They do not establish a general duration rule or certify a server winner.
 
+## Test a delayed gold refresh on one screen side
+
+Use this optional check when investigating whether a particular scoreboard
+stops refreshing one side's labels during a death interval. Choose a screen
+side from the capture context before looking at agreement.
+
+```sh
+python -B -m vg.analysis.final_screen_comparison replay.0.vgr \
+  --observation observation.json --screenshot final.png --defer-gold-side blue
+```
+
+The Python keyword is `defer_gold_side=`, with values `blue` or `orange`.
+`result_checks.deferred_gold.rows` references only the selected rows by
+zero-based `player_index` in `players`. The compared labels are conditional
+estimates. They cannot identify the viewer, the winner or a live display.
+The normal estimates, recorded resources, counters and exit status stay
+independent of this check.
+
+The scenario pairs the leading big-endian actor references in 14-byte
+`0430` and 22-byte `0432` payloads. It treats those actions as a possible
+pause and resume of UI updates. This is a hypothesis about the display.
+It never adds a death to the score. Credits continue accumulating. On
+resume, or at a final screen with an open interval, the latest worth can
+advance the same high bucket used by the ordinary estimate. Changes at the
+same record time are grouped. For example, a rise from 980 through 1010 to
+1080 can display 1.0k with immediate updates and 1.1k if the first refresh
+after 980 sees 1080. A later pause cannot overwrite an existing label in
+the same bucket.
+
+The comparison requires two framed teams, a single supported queued request
+and valid resources for each compared actor. Unknown action layouts, actions
+before a baseline, unpaired resumes, repeated pauses and contradictory
+transitions at one time withhold affected estimates. Hidden labels still
+have status `not_observed`. No side or timing policy is selected from the
+transcribed values. A playback can update both sides throughout the interval.
+
 ## Gold and display evidence
 
 The [recorded refresh estimate](DISPLAY_VALUES.md#estimating-the-last-displayed-gold-label)
