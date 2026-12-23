@@ -48,7 +48,18 @@ Use a single `.0.vgr` root per image folder. Folders with multiple roots
 are skipped. Screens lacking a recognized result banner and screens with
 duplicate player names stay in `--raw-output` with a `review_reason`.
 The text parser preserves Unicode letters that the OCR engine recognized.
-Actual script coverage depends on the configured OCR reader.
+For additional scripts choose `--language ko`, `ja`, `ch_sim` or `ch_tra` with
+the corresponding EasyOCR models already installed. These readers also use
+English and disable model downloads. English remains the default.
+
+The parser also checks for centered scoreboards with space above the header.
+It requires K/D/A rows on both sides, a single aligned clock and unambiguous
+scores next to both team gold labels before extending the header region.
+The Korean surrender label `항복` additionally requires aligned `평가` and
+`닫기` controls below the rows to distinguish an in-game action. The
+`gold_display_left` and `gold_display_right` fields preserve the unique
+abbreviated label on each side of the banner. They are screen positions and
+do not establish the recorded team mapping or an exact resource value.
 Check each image, capture stage, roster and side mapping before using any
 OCR output. This utility does not supply a manual observation.
 

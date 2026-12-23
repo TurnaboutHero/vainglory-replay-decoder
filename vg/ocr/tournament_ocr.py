@@ -19,7 +19,7 @@ except ImportError:
     easyocr = None
 
 
-RESULT_WORDS = {"VICTORY", "DEFEAT", "勝利", "敗北", "胜利", "失败", "승리", "패배"}
+RESULT_WORDS = {"VICTORY", "DEFEAT", "勝利", "敗北", "胜利", "失败", "승리", "패배", "항복"}
 UI_WORDS = {"REPLAY", "RATE", "SOCIAL", "FINISH", "SHARE"} | RESULT_WORDS
 GOLD_LABEL = re.compile(r"[0-9]+(?:\.[0-9]+)?[ ]*[kK]")
 CS_LABEL = re.compile(r"(?:CS\s*:?\s*[0-9]+|[0-9]+\s*CS)", re.IGNORECASE)
@@ -162,21 +162,35 @@ def _extract_player_from_row(tokens: List[Token]) -> Dict[str, Any]:
     }
 
 
-def _header_score(header: List[Token], banner: Token, side: int) -> Optional[int]:
-    """Require a single count between the result and that side's gold label."""
+def _header_stats(header: List[Token], banner: Token, side: int) -> Tuple[Optional[int], Optional[str]]:
+    """Read the label and the single score between it and the banner."""
     row = [t for t in header if (t.x - banner.x) * side > 0
            and abs(t.y - banner.y) <= (t.h + banner.h) / 2]
     totals = [t for t in row if GOLD_LABEL.fullmatch(t.text)]
     if len(totals) != 1:
-        return None
+        return None, None
     counts = [t for t in row if (totals[0].x - t.x) * side > 0
               and re.fullmatch(r"[0-9]+", t.text)]
-    return _parse_int(counts[0].text) if len(counts) == 1 else None
+    score = _parse_int(counts[0].text) if len(counts) == 1 else None
+    return score, totals[0].text
+
+
+def _has_result_footer(tokens: List[Token], width: int, last_row: float) -> bool:
+    # A surrender action is also available during play. Require both
+    # post-match controls, on the same line below the scoreboard.
+    rate = [t for t in tokens if t.text == "평가" and t.y > last_row]
+    close = [t for t in tokens if t.text == "닫기" and t.y > last_row]
+    return (len(rate) == len(close) == 1 and rate[0].x < width / 2 < close[0].x
+            and abs(rate[0].y - close[0].y) <= (rate[0].h + close[0].h) / 2)
 
 
 def _parse_match_info(tokens: List[Token], width: int, height: int) -> Dict[str, Any]:
-    first_row = min((t.y for t in tokens if _is_kda(t.text)), default=height)
-    header = [t for t in tokens if t.y < min(first_row, height * 0.22)]
+    rows = [t for t in tokens if _is_kda(t.text)]
+    first_row = min((t.y for t in rows), default=height)
+    two_columns = any(t.x < width / 2 for t in rows) and any(t.x > width / 2 for t in rows)
+    # The whole scoreboard may be vertically centered in the viewport.
+    limit = height * 0.22
+    header = [t for t in tokens if t.y < first_row and (two_columns or t.y < limit)]
     clocks = [t for t in header if _parse_time(t.text) is not None]
     clock = clocks[0] if len(clocks) == 1 else None
     banners = [t for t in header if t.text.upper() in RESULT_WORDS
@@ -184,14 +198,27 @@ def _parse_match_info(tokens: List[Token], width: int, height: int) -> Dict[str,
     banner = banners[0] if len(banners) == 1 else None
     aligned = (clock and banner and banner.y < clock.y
                and abs(clock.x - banner.x) <= banner.w / 2)
+    left = right = (None, None)
+    if banner:
+        left = _header_stats(header, banner, -1)
+        right = _header_stats(header, banner, 1)
+        padded = banner.y >= limit or (clock and clock.y >= limit)
+        surrender = banner.text == "항복"
+        if padded or surrender:
+            complete = two_columns and aligned and left[0] is not None and right[0] is not None
+            if not complete or (surrender and not _has_result_footer(tokens, width, max(t.y for t in rows))):
+                banner = None
+                left = right = (None, None)
     return {
         "duration_display": clock.text if clock else None,
-        "duration_seconds": _parse_time(clock.text) if aligned else None,
+        "duration_seconds": _parse_time(clock.text) if banner and aligned else None,
         "result_display": banner.text if banner else None,
         # The banner does not identify the viewer's team.
         "winner": None,
-        "score_left": _header_score(header, banner, -1) if banner else None,
-        "score_right": _header_score(header, banner, 1) if banner else None,
+        "score_left": left[0],
+        "score_right": right[0],
+        "gold_display_left": left[1],
+        "gold_display_right": right[1],
     }
 
 
@@ -251,6 +278,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--output", default="tournament_truth.json", help="Output truth JSON")
     parser.add_argument("--raw-output", default="tournament_ocr_raw.json", help="Raw OCR JSON")
     parser.add_argument("--gpu", action="store_true", help="Use GPU if available")
+    parser.add_argument("--language", choices=("en", "ko", "ja", "ch_sim", "ch_tra"), default="en",
+                        help="Read English or add a locally installed scoreboard language")
     args = parser.parse_args(argv)
 
     root = Path(args.root)
@@ -266,7 +295,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("easyocr is not installed.")
         return 1
 
-    reader = easyocr.Reader(["en"], gpu=args.gpu, verbose=False)
+    if args.language == "en":
+        reader = easyocr.Reader(["en"], gpu=args.gpu, verbose=False)
+    else:
+        reader = easyocr.Reader([args.language, "en"], gpu=args.gpu, verbose=False, download_enabled=False)
 
     matches = []
     raw_dump = []

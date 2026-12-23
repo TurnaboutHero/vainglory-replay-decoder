@@ -55,6 +55,81 @@ class TestTournamentOCR(unittest.TestCase):
         self.assertIsNone(ambiguous['score_left'])
         self.assertEqual(ambiguous['score_right'], 4)
 
+    def padded_scoreboard(self, result):
+        tokens = [self.token(text, x, 210) for text, x in (
+            ('8', 170), ('32.5k', 296), ('10', 405), (result, 500),
+            ('6', 590), ('27.0k', 700), ('3', 835))]
+        tokens.extend([self.token('12:08', 500, 240),
+                       self.token('2/1/0', 240, 290), self.token('1/0/3', 775, 290),
+                       self.token('평가', 150, 512), self.token('닫기', 870, 512)])
+        return tokens
+
+    def test_padded_header_tracks_the_two_player_columns(self):
+        for text in ('승리', '패배', 'Victory', '항복'):
+            with self.subTest(text=text):
+                tokens = self.padded_scoreboard(text)
+                info = tournament_ocr._parse_match_info(tokens, 1000, 600)
+                self.assertEqual(info['result_display'], text)
+                self.assertIsNone(info['winner'])
+                self.assertEqual(info['duration_seconds'], 728)
+                self.assertEqual((info['score_left'], info['score_right']), (10, 6))
+                self.assertEqual((info['gold_display_left'], info['gold_display_right']),
+                                 ('32.5k', '27.0k'))
+
+    def test_surrender_prompt_never_identifies_a_final_result_on_its_own(self):
+        tokens = self.padded_scoreboard('항복')
+        for missing in ('평가', '닫기', '12:08', '1/0/3', '2/1/0'):
+            with self.subTest(missing=missing):
+                partial = [t for t in tokens if t.text != missing]
+                info = tournament_ocr._parse_match_info(partial, 1000, 600)
+                self.assertIsNone(info['result_display'])
+                self.assertIsNone(info['duration_seconds'])
+                self.assertIsNone(info['winner'])
+        for extra in (self.token('패배', 500, 180), self.token('1:21', 500, 245),
+                      self.token('닫기', 805, 510)):
+            info = tournament_ocr._parse_match_info(tokens + [extra], 1000, 600)
+            self.assertIsNone(info['result_display'])
+        for pos in ((801, 190), (801, 377), (305, 512)):
+            misplaced = tokens[:-1] + [self.token('닫기', *pos)]
+            self.assertIsNone(tournament_ocr._parse_match_info(misplaced, 1000, 600)['result_display'])
+
+    def test_one_column_or_text_below_the_first_row_cannot_extend_a_header(self):
+        tokens = self.padded_scoreboard('Victory')
+        for invalid in ([t for t in tokens if t.text != '2/1/0'],
+                        tokens + [self.token('1/0/1', 251, 168)],
+                        [t for t in tokens if t.text != '32.5k']):
+            info = tournament_ocr._parse_match_info(invalid, 1000, 600)
+            self.assertIsNone(info['result_display'])
+            self.assertIsNone(info['duration_seconds'])
+
+    def test_team_labels_require_unique_same_row_tokens_on_each_side(self):
+        tokens = [self.token('Victory', 500), self.token('5', 391), self.token('4', 618),
+                  self.token('11.7k', 255), self.token('10.9k', 731), self.token('2.4k', 739, 84)]
+        ambiguous = tournament_ocr._parse_match_info(tokens + [self.token('1.1k', 123)], 1000, 600)
+        self.assertIsNone(ambiguous['gold_display_left'])
+        self.assertIsNone(ambiguous['score_left'])
+        self.assertEqual(ambiguous['gold_display_right'], '10.9k')
+        self.assertEqual(ambiguous['score_right'], 4)
+
+    def test_korean_mode_uses_only_local_models(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(tournament_ocr, 'easyocr') as engine, \
+                patch.object(tournament_ocr, '_read_image_size', return_value=(1000, 600)), \
+                patch('sys.stdout'):
+            root = Path(tmp)
+            (root / 'sample.0.vgr').touch()
+            (root / 'result.png').touch()
+            engine.Reader.return_value.readtext.return_value = [
+                ([(t.x - 40, t.y - 10), (t.x + 40, t.y + 10)], t.text, t.conf)
+                for t in self.padded_scoreboard('항복')]
+            output, raw = root / 'output.json', root / 'raw.json'
+            self.assertEqual(tournament_ocr.main([tmp, '--language', 'ko',
+                                                   '--output', str(output), '--raw-output', str(raw)]), 0)
+            engine.Reader.assert_called_once_with(['ko', 'en'], gpu=False, verbose=False,
+                                                  download_enabled=False)
+            info = json.loads(output.read_text(encoding='utf-8'))['matches'][0]['match_info']
+            self.assertEqual(info['result_display'], '항복')
+            self.assertIsNone(info['winner'])
+
     def test_unconfirmed_scoreboard_stays_in_raw_review_only(self):
         def box(x, y):
             return [(x - 30, y - 8), (x + 30, y - 8), (x + 30, y + 8), (x - 30, y + 8)]
