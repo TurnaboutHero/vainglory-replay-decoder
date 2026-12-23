@@ -666,6 +666,31 @@ class FinalScreenEvidenceTests(unittest.TestCase):
                          {'label': '2.1k', 'status': 'mismatch'})
         self.assertEqual(self.cli().returncode, 0)
 
+    def test_diagnostic_report_cannot_overwrite_an_input_after_comparison(self):
+        import contextlib
+        import io
+        from unittest.mock import patch
+        from vg.analysis import final_screen_comparison as command
+
+        original = command._compare
+        before = self.observation.read_bytes()
+
+        def redirect_output(*args, **kwargs):
+            report = original(*args, **kwargs)
+            self.assertIn('display_diagnostics', report['result_checks'])
+            self.assertIn('deferred_gold', report['result_checks'])
+            self.report.hardlink_to(self.observation)
+            return report
+
+        with patch.object(command, '_compare', side_effect=redirect_output) as run, \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+            command.main([str(self.replay), '--observation', str(self.observation),
+                          '--screenshot', str(self.image), '--output', str(self.report),
+                          '--explain-display', '--defer-gold-side', 'blue'])
+        run.assert_called_once()
+        self.assertEqual(error.exception.code, 2)
+        self.assertEqual(self.observation.read_bytes(), before)
+
     def test_diagnostics_do_not_imply_a_side_or_accept_a_text_boolean(self):
         with self.assertRaisesRegex(ValueError, 'explain_display'):
             self.compare(explain_display='false')

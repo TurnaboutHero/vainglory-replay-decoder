@@ -284,8 +284,12 @@ def main(argv=None) -> int:
         inputs = _inputs(args.replay, args.observation, args.screenshot, args.display_evidence)
         if args.output:
             validate_report_outputs(inputs, (Path(args.output),))
-        result = _compare(inputs, args.playback_speed, defer_gold_side=args.defer_gold_side,
-                          explain_display=args.explain_display)
+        diagnostics = {}
+        if args.defer_gold_side is not None:
+            diagnostics['defer_gold_side'] = args.defer_gold_side
+        if args.explain_display:
+            diagnostics['explain_display'] = True
+        result = _compare(inputs, args.playback_speed, **diagnostics)
         payload = json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False) + '\n'
         if args.output:
             write_report_output(inputs, Path(args.output), payload)
