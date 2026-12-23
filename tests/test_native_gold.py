@@ -54,6 +54,46 @@ class NativeGoldTests(unittest.TestCase):
         with self.assertRaises(FrozenInstanceError):
             result.players[0].gold_balance = 600
 
+    def test_checkpoints_observe_repeated_worth_in_record_order_without_resetting_it(self):
+        checks, updates = [], []
+        data = (anchor() + snapshot(balance=4, worth=30) + resource(1, 12)
+                + snapshot(1, worth=42) + resource(1, 6) + snapshot(1, worth=50, extra=4)
+                + resource(2, 4) + snapshot(2, worth=52))
+        result = read_native_gold([(0, data)], [7],
+                                  on_worth_checkpoint=lambda *args: checks.append(args),
+                                  on_net_worth=lambda *args: updates.append(args))
+        self.assertEqual(result, self.read(data))
+        self.assertEqual(result.players[0].net_worth, 52)
+        self.assertEqual(checks, [(7, 1., 42., 42.), (7, 1., 48., 50.), (7, 2., 52., 52.)])
+        self.assertEqual(updates, [(7, 0., 30.), (7, 1., 42.), (7, 1., 48.), (7, 2., 52.)])
+
+    def test_only_applicable_repeats_are_worth_checkpoints(self):
+        from vg.core.native_query import RecordTime
+        checks = []
+        data = (anchor() + snapshot(worth=0) + snapshot(1, worth=0, selector=1)
+                + snapshot(1, worth=99, entity=9) + snapshot(1, worth=0)
+                + snapshot(2, worth=math.nan) + snapshot(2, worth=-1) + snapshot(3, worth=10))
+        result = read_native_gold([(0, data)], [7], RecordTime(2),
+                                  on_worth_checkpoint=lambda *args: checks.append(args))
+        self.assertTrue(result.valid)
+        self.assertEqual(checks, [(7, 1., 0., 0.), (7, 2., 0., None), (7, 2., 0., None)])
+
+    def test_invalid_actor_and_missing_baseline_cannot_supply_checkpoints(self):
+        for start in (snapshot(selector=1), snapshot() + resource(1, math.nan),
+                      snapshot() + packet(1, 0x040b, struct.pack('>I', 7))):
+            checks = []
+            result = read_native_gold([(0, anchor() + start + snapshot(2))], [7],
+                                      on_worth_checkpoint=lambda *args: checks.append(args))
+            self.assertFalse(result.valid)
+            self.assertEqual(checks, [])
+
+    def test_checkpoint_consumer_errors_propagate_to_the_caller(self):
+        def fail(*args):
+            raise ValueError('failed checkpoint consumer')
+        with self.assertRaisesRegex(ValueError, 'failed checkpoint consumer'):
+            read_native_gold([(0, anchor() + snapshot() + snapshot(1))], [7],
+                             on_worth_checkpoint=fail)
+
     def test_repeated_spawn_does_not_replace_existing_actor_resources(self):
         frames = [(0, anchor() + snapshot() + resource(value=100)),
                   (1, anchor(10, 110) + snapshot(10, 25000, 30100, extra=4) + resource(11, 20))]

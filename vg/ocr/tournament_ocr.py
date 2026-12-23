@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 OCR-based mapper for tournament result images to replay files.
-Outputs a truth JSON that can be used with vgr_parser.py --truth.
+Review the OCR candidates, player grouping and source pairing before importing any values.
 """
 
 from __future__ import annotations
@@ -19,10 +19,10 @@ except ImportError:
     easyocr = None
 
 
-UI_WORDS = {
-    "REPLAY", "RATE", "SOCIAL", "FINISH", "SHARE",
-    "VICTORY", "DEFEAT",
-}
+RESULT_WORDS = {"VICTORY", "DEFEAT", "勝利", "敗北", "胜利", "失败", "승리", "패배", "항복"}
+UI_WORDS = {"REPLAY", "RATE", "SOCIAL", "FINISH", "SHARE"} | RESULT_WORDS
+GOLD_LABEL = re.compile(r"[0-9]+(?:\.[0-9]+)?[ ]*[kK]")
+CS_LABEL = re.compile(r"(?:CS\s*:?\s*[0-9]+|[0-9]+\s*CS)", re.IGNORECASE)
 
 
 @dataclass
@@ -60,17 +60,8 @@ def _is_kda(text: str) -> Optional[str]:
     return f"{match.group(1)}/{match.group(2)}/{match.group(3)}"
 
 
-def _parse_gold(text: str) -> Optional[int]:
-    cleaned = text.lower().replace("o", "0").replace("O", "0")
-    match = re.search(r"(\d+(?:\.\d+)?)\s*k", cleaned)
-    if not match:
-        return None
-    value = float(match.group(1))
-    return int(value * 1000)
-
-
 def _parse_time(text: str) -> Optional[int]:
-    match = re.search(r"(\d{1,2})[:.](\d{2})", text)
+    match = re.fullmatch(r"([0-9]{1,2}):([0-5][0-9])", text)
     if not match:
         return None
     minutes = int(match.group(1))
@@ -86,14 +77,6 @@ def _parse_int(text: str) -> Optional[int]:
         return int(cleaned)
     except ValueError:
         return None
-
-
-def _fix_cs(value: int) -> int:
-    if 400 <= value <= 999:
-        value = value % 100
-    if value >= 1000:
-        value = int(str(value)[-3:])
-    return value
 
 
 def _tokenize(results: List[Any]) -> List[Token]:
@@ -124,9 +107,8 @@ def _cluster_rows(tokens: List[Token], height: int) -> List[List[Token]]:
 def _extract_player_from_row(tokens: List[Token]) -> Dict[str, Any]:
     name_parts: List[Tuple[float, str]] = []
     kda: Optional[str] = None
-    kda_x: Optional[float] = None
-    gold: Optional[int] = None
-    numbers: List[Tuple[float, int]] = []
+    gold_labels: List[str] = []
+    cs_values: List[Optional[int]] = []
 
     for token in sorted(tokens, key=lambda t: t.x):
         text = token.text
@@ -137,26 +119,20 @@ def _extract_player_from_row(tokens: List[Token]) -> Dict[str, Any]:
         kda_match = _is_kda(text)
         if kda_match:
             kda = kda_match
-            kda_x = token.x
-            prefix = text.split(kda_match, 1)[0].strip()
+            prefix = re.sub(r"\s*/\s*", "/", text).split(kda_match, 1)[0].strip()
             if prefix:
                 name_parts.append((token.x, prefix))
             continue
 
-        maybe_gold = _parse_gold(text)
-        if maybe_gold is not None:
-            gold = maybe_gold
+        if kda is not None:
+            # An icon outside the OCR text can change the last column's meaning.
+            if GOLD_LABEL.fullmatch(text):
+                gold_labels.append(text)
+            elif CS_LABEL.fullmatch(text):
+                cs_values.append(_parse_int(text))
             continue
 
-        number = _parse_int(text)
-        if number is not None and "/" not in text:
-            if kda_x is None:
-                name_parts.append((token.x, text))
-            elif token.x > kda_x:
-                numbers.append((token.x, number))
-            continue
-
-        if re.search(r"[A-Za-z_]", text):
+        if re.search(r"\w", text):
             name_parts.append((token.x, text))
 
     name_parts = sorted(name_parts, key=lambda x: x[0])
@@ -164,13 +140,10 @@ def _extract_player_from_row(tokens: List[Token]) -> Dict[str, Any]:
     name_text = name_text.replace(" ", "_")
     name_text = re.sub(r"__+", "_", name_text)
     name_text = name_text.strip("_")
-    name_text = re.sub(r"[^A-Za-z0-9_]+", "", name_text)
+    name_text = re.sub(r"\W+", "", name_text)
     segments = name_text.split("_")
     if len(segments) >= 3 and segments[0].isdigit() and len(segments[0]) <= 3 and segments[1].isdigit():
         name_text = "_".join(segments[1:])
-    matches = re.findall(r"(\d{3,4}_[A-Za-z0-9]+)", name_text)
-    if matches:
-        name_text = matches[-1]
 
     kills = deaths = assists = None
     if kda:
@@ -178,57 +151,74 @@ def _extract_player_from_row(tokens: List[Token]) -> Dict[str, Any]:
         if len(parts) == 3:
             kills, deaths, assists = (int(parts[0]), int(parts[1]), int(parts[2]))
 
-    cs = None
-    if numbers:
-        cs_candidate = max(numbers, key=lambda x: x[0])[1]
-        cs = _fix_cs(cs_candidate)
-
     return {
         "name": name_text or None,
         "kills": kills,
         "deaths": deaths,
         "assists": assists,
-        "gold": gold,
-        "minion_kills": cs,
+        "gold": None,
+        "gold_display": gold_labels[0] if len(gold_labels) == 1 else None,
+        "minion_kills": cs_values[0] if len(cs_values) == 1 else None,
     }
 
 
+def _header_stats(header: List[Token], banner: Token, side: int) -> Tuple[Optional[int], Optional[str]]:
+    """Read the label and the single score between it and the banner."""
+    row = [t for t in header if (t.x - banner.x) * side > 0
+           and abs(t.y - banner.y) <= (t.h + banner.h) / 2]
+    totals = [t for t in row if GOLD_LABEL.fullmatch(t.text)]
+    if len(totals) != 1:
+        return None, None
+    counts = [t for t in row if (totals[0].x - t.x) * side > 0
+              and re.fullmatch(r"[0-9]+", t.text)]
+    score = _parse_int(counts[0].text) if len(counts) == 1 else None
+    return score, totals[0].text
+
+
+def _has_result_footer(tokens: List[Token], width: int, last_row: float) -> bool:
+    # A surrender action is also available during play. Require both
+    # post-match controls, on the same line below the scoreboard.
+    rate = [t for t in tokens if t.text == "평가" and t.y > last_row]
+    close = [t for t in tokens if t.text == "닫기" and t.y > last_row]
+    return (len(rate) == len(close) == 1 and rate[0].x < width / 2 < close[0].x
+            and abs(rate[0].y - close[0].y) <= (rate[0].h + close[0].h) / 2)
+
+
 def _parse_match_info(tokens: List[Token], width: int, height: int) -> Dict[str, Any]:
-    top_tokens = [t for t in tokens if t.y < height * 0.22]
-    duration = None
-    for token in top_tokens:
-        duration = _parse_time(token.text)
-        if duration is not None:
-            break
-
-    score_left = None
-    score_right = None
-    for token in top_tokens:
-        if "k" in token.text.lower():
-            continue
-        if _parse_time(token.text) is not None:
-            continue
-        value = _parse_int(token.text)
-        if value is None:
-            continue
-        if value > 60:
-            continue
-        if token.x < width * 0.5:
-            score_left = value if score_left is None else max(score_left, value)
-        else:
-            score_right = value if score_right is None else max(score_right, value)
-
-    winner = None
-    for token in top_tokens:
-        if "VICTORY" in token.text.upper():
-            winner = "left" if token.x < width * 0.5 else "right"
-            break
-
+    rows = [t for t in tokens if _is_kda(t.text)]
+    first_row = min((t.y for t in rows), default=height)
+    two_columns = any(t.x < width / 2 for t in rows) and any(t.x > width / 2 for t in rows)
+    # The whole scoreboard may be vertically centered in the viewport.
+    limit = height * 0.22
+    header = [t for t in tokens if t.y < first_row and (two_columns or t.y < limit)]
+    clocks = [t for t in header if _parse_time(t.text) is not None]
+    clock = clocks[0] if len(clocks) == 1 else None
+    banners = [t for t in header if t.text.upper() in RESULT_WORDS
+               and abs(t.x - width / 2) <= t.w / 2]
+    banner = banners[0] if len(banners) == 1 else None
+    aligned = (clock and banner and banner.y < clock.y
+               and abs(clock.x - banner.x) <= banner.w / 2)
+    left = right = (None, None)
+    if banner:
+        left = _header_stats(header, banner, -1)
+        right = _header_stats(header, banner, 1)
+        padded = banner.y >= limit or (clock and clock.y >= limit)
+        surrender = banner.text == "항복"
+        if padded or surrender:
+            complete = two_columns and aligned and left[0] is not None and right[0] is not None
+            if not complete or (surrender and not _has_result_footer(tokens, width, max(t.y for t in rows))):
+                banner = None
+                left = right = (None, None)
     return {
-        "duration_seconds": duration,
-        "winner": winner,
-        "score_left": score_left,
-        "score_right": score_right,
+        "duration_display": clock.text if clock else None,
+        "duration_seconds": _parse_time(clock.text) if banner and aligned else None,
+        "result_display": banner.text if banner else None,
+        # The banner does not identify the viewer's team.
+        "winner": None,
+        "score_left": left[0],
+        "score_right": right[0],
+        "gold_display_left": left[1],
+        "gold_display_right": right[1],
     }
 
 
@@ -275,8 +265,8 @@ def build_mapping(root: Path) -> List[Tuple[Path, Path]]:
             continue
         if "__MACOSX" in img.parts:
             continue
-        vgrs = sorted(img.parent.glob("*.0.vgr"))
-        if not vgrs:
+        vgrs = [p for p in img.parent.glob("*.0.vgr") if p.is_file()]
+        if len(vgrs) != 1:
             continue
         pairs.append((img, vgrs[0]))
     return pairs
@@ -288,6 +278,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--output", default="tournament_truth.json", help="Output truth JSON")
     parser.add_argument("--raw-output", default="tournament_ocr_raw.json", help="Raw OCR JSON")
     parser.add_argument("--gpu", action="store_true", help="Use GPU if available")
+    parser.add_argument("--language", choices=("en", "ko", "ja", "ch_sim", "ch_tra"), default="en",
+                        help="Read English or add a locally installed scoreboard language")
     args = parser.parse_args(argv)
 
     root = Path(args.root)
@@ -297,13 +289,16 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     pairs = build_mapping(root)
     if not pairs:
-        print(f"No result image / replay pairs found under: {root}")
+        print("No unambiguous image and replay pairs found.")
         return 1
     if easyocr is None:
         print("easyocr is not installed.")
         return 1
 
-    reader = easyocr.Reader(["en"], gpu=args.gpu, verbose=False)
+    if args.language == "en":
+        reader = easyocr.Reader(["en"], gpu=args.gpu, verbose=False)
+    else:
+        reader = easyocr.Reader([args.language, "en"], gpu=args.gpu, verbose=False, download_enabled=False)
 
     matches = []
     raw_dump = []
@@ -314,38 +309,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         tokens = _tokenize(results)
         parsed = _parse_image(tokens, width, height)
 
-        players: Dict[str, Any] = {}
-        for player in parsed["left"]:
-            players[player["name"]] = {
-                "team": "left",
-                "hero_name": "Unknown",
-                "kills": player["kills"],
-                "deaths": player["deaths"],
-                "assists": player["assists"],
-                "gold": player["gold"],
-                "minion_kills": player["minion_kills"],
-            }
-        for player in parsed["right"]:
-            players[player["name"]] = {
-                "team": "right",
-                "hero_name": "Unknown",
-                "kills": player["kills"],
-                "deaths": player["deaths"],
-                "assists": player["assists"],
-                "gold": player["gold"],
-                "minion_kills": player["minion_kills"],
-            }
-
-        matches.append({
-            "replay_name": vgr.stem.rsplit(".", 1)[0],
-            "replay_file": str(vgr),
-            "result_image": str(img),
-            "match_info": parsed["match_info"],
-            "players": players,
-        })
-
         raw_dump.append({
             "result_image": str(img),
+            "match_info": parsed["match_info"],
             "tokens": [
                 {
                     "text": t.text,
@@ -358,10 +324,41 @@ def main(argv: Optional[List[str]] = None) -> int:
                 for t in tokens
             ],
         })
+        if parsed["match_info"]["result_display"] is None:
+            raw_dump[-1]["review_reason"] = "unconfirmed_screen"
+            continue
+        names = [p["name"].casefold() for p in parsed["left"] + parsed["right"]]
+        if len(set(names)) != len(names):
+            # The legacy player map is keyed by name and cannot encode this roster.
+            raw_dump[-1]["review_reason"] = "duplicate_player_name"
+            continue
+
+        players: Dict[str, Any] = {}
+        for side in ("left", "right"):
+            for player in parsed[side]:
+                players[player["name"]] = {
+                    "team": side,
+                    "hero_name": "Unknown",
+                    "kills": player["kills"],
+                    "deaths": player["deaths"],
+                    "assists": player["assists"],
+                    "gold": player["gold"],
+                    "gold_display": player["gold_display"],
+                    "minion_kills": player["minion_kills"],
+                }
+
+        matches.append({
+            "replay_name": vgr.stem.rsplit(".", 1)[0],
+            "replay_file": str(vgr),
+            "result_image": str(img),
+            "match_info": parsed["match_info"],
+            "players": players,
+        })
 
     Path(args.output).write_text(json.dumps({"matches": matches}, indent=2), encoding="utf-8")
     Path(args.raw_output).write_text(json.dumps({"images": raw_dump}, indent=2), encoding="utf-8")
-    print(f"Wrote {len(matches)} matches to {args.output}")
+    print(f"Wrote {len(matches)} candidate matches to {args.output}. "
+          f"Kept {len(raw_dump) - len(matches)} screens for review in {args.raw_output} only.")
     return 0
 
 

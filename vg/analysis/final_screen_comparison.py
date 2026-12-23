@@ -5,9 +5,10 @@ import json
 from pathlib import Path
 import re
 
+from vg.analysis.deferred_gold import DeferredGoldRefresh, compare_deferred
 from vg.analysis.final_screen_checks import (
     comparison, duration_projection, end_request_timeline, gold_comparison, team_checks,
-    playback_projection, terminal_checks, winner_request,
+    display_diagnostics, playback_projection, terminal_checks, winner_request, WorthCheckpoints,
 )
 from vg.core.display_values import GoldRefreshTracker, parse_display_evidence, validate_terminal_display
 from vg.core.native_gold import read_native_gold
@@ -31,6 +32,8 @@ def _count(value, label: str) -> int:
 
 
 def _gold_label(value, key: str) -> None:
+    if value is None:
+        return
     if not isinstance(value, str) or not re.fullmatch(r'[0-9]+(?:\.[0-9]+)?k?', value):
         raise ValueError(f'{key} must retain the displayed number')
 
@@ -64,8 +67,11 @@ def _validate_observation(observation: dict) -> None:
     if 'result_display' in observation and (
             not isinstance(observation['result_display'], str) or not observation['result_display'].strip()):
         raise ValueError('result_display must retain nonempty displayed text')
-    duration = observation.get('duration_display')
-    if not isinstance(duration, str) or not re.fullmatch(r'[0-9]+:[0-5][0-9]', duration):
+    if 'duration_display' not in observation:
+        raise ValueError('duration_display requires the visible clock or explicit null')
+    duration = observation['duration_display']
+    if duration is not None and (
+            not isinstance(duration, str) or not re.fullmatch(r'[0-9]+:[0-5][0-9]', duration)):
         raise ValueError('duration_display must retain the displayed minutes:seconds')
     for key, validate in (('team_kills', _count), ('team_gold_display', _gold_label)):
         if key in observation:
@@ -88,8 +94,12 @@ def _validate_observation(observation: dict) -> None:
         if not isinstance(row.get('screen_side'), str) or row['screen_side'] not in mapping:
             raise ValueError('Player screen_side is missing or unsupported')
         for key in FIELDS:
+            if key == 'cs' and key in row and row[key] is None:
+                continue
             _count(row.get(key), key)
-        _gold_label(row.get('gold_display'), 'gold_display')
+        if 'gold_display' not in row:
+            raise ValueError('gold_display requires the visible label or explicit null')
+        _gold_label(row['gold_display'], 'gold_display')
 
 
 def _inputs(replay_file, observation_file, screenshot_file, display_evidence_file) -> ReportInputs:
@@ -104,12 +114,18 @@ def _inputs(replay_file, observation_file, screenshot_file, display_evidence_fil
 
 def compare_final_screen(replay_file: str, observation_file: str, screenshot_file: str,
                          *, display_evidence_file: str | Path | None = None,
-                         playback_speed: float | None = None) -> dict:
+                         playback_speed: float | None = None,
+                         defer_gold_side: str | None = None, explain_display: bool = False) -> dict:
     inputs = _inputs(replay_file, observation_file, screenshot_file, display_evidence_file)
-    return _compare(inputs, playback_speed)
+    return _compare(inputs, playback_speed, defer_gold_side=defer_gold_side, explain_display=explain_display)
 
 
-def _compare(inputs: ReportInputs, playback_speed: float | None = None) -> dict:
+def _compare(inputs: ReportInputs, playback_speed: float | None = None, *,
+             defer_gold_side: str | None = None, explain_display: bool = False) -> dict:
+    if type(explain_display) is not bool:
+        raise ValueError('explain_display must be boolean')
+    if defer_gold_side is not None and defer_gold_side not in ('blue', 'orange'):
+        raise ValueError('defer_gold_side must be blue or orange')
     replay_file = str(inputs.replays[0])
     observation_file, screenshot_file, *receipt_files = inputs.files
     raw_observation = observation_file.read_bytes()
@@ -145,15 +161,32 @@ def _compare(inputs: ReportInputs, playback_speed: float | None = None) -> dict:
         if 'name' in row and row['name'] != player.name:
             raise ValueError('Observed name does not match its recorded entity')
     native = read_native_stats(frames, roster, allow_partial=True)
-    by_id, issues = checked_reader_results(native, roster, frames.query.record_boundary)
+    by_id, _ = checked_reader_results(native, roster, frames.query.record_boundary)
     duration = observation['duration_display']
     projection = duration_projection(duration, frames.query.applied_game_time)
     request, timeline = end_request_timeline(frames.query, evidence.terminal_requests,
                                              projection['observed_seconds'])
     refresh = (GoldRefreshTracker.for_end(evidence.terminal_requests)
                if metadata.has_framed_roster and request is not None else None)
+    both_teams = metadata.has_framed_roster and {p.team for p in identities} == {'left', 'right'}
+    deferred = None
+    if defer_gold_side is not None and refresh is not None and both_teams:
+        selected = {eid for eid, player in roster.items() if player.team == mapping[defer_gold_side]}
+        deferred = DeferredGoldRefresh(frames.query, selected)
+
+    def record_worth(actor, timestamp, value):
+        refresh.record(actor, timestamp, value)
+        if deferred is not None:
+            deferred.record(actor, timestamp, value)
+
+    checkpoints = {actor: WorthCheckpoints() for actor in roster} if explain_display else {}
+
+    def checkpoint(actor, timestamp, accumulated, repeated):
+        checkpoints[actor].record(timestamp, accumulated, repeated)
+
     gold = read_native_gold(frames, roster, allow_partial=True,
-                            on_net_worth=refresh.record if refresh is not None else None)
+                            on_net_worth=record_worth if refresh is not None else None,
+                            on_worth_checkpoint=checkpoint if explain_display else None)
     resources, _ = checked_reader_results(gold, roster, frames.query.record_boundary)
     worth = {actor: resources[actor].net_worth if actor in resources else None for actor in roster}
     case, labels, receipt_hash = None, {}, None
@@ -168,25 +201,29 @@ def _compare(inputs: ReportInputs, playback_speed: float | None = None) -> dict:
             raise ValueError('Terminal display screenshot differs from this observation')
     inputs.recheck()
     players = []
-    matched = 0
+    matched = unavailable = hidden = 0
+    observed_fields = set()
     for row in observation['players']:
         eid = row['entity_id_be']
         fields = {}
         for observed_key, native_key in FIELDS.items():
             actual = getattr(by_id[eid], native_key) if eid in by_id else None
             status = comparison(row[observed_key], actual)
-            matched += status == 'matched'
+            if status == 'not_observed':
+                hidden += 1
+            else:
+                observed_fields.add(native_key)
+                matched += status == 'matched'
+                unavailable += status == 'unavailable'
             fields[observed_key] = {'native': actual, 'observed': row[observed_key], 'status': status}
         refresh_label = refresh.label(eid) if refresh is not None and eid in resources else None
         players.append({'entity_id_be': eid, 'name': roster[eid].name,
                         'team': roster[eid].team, 'screen_side': row['screen_side'], 'fields': fields,
                         'gold': gold_comparison(row['gold_display'], worth[eid], labels.get(eid), refresh_label)})
-    total = len(players) * len(FIELDS)
-    unavailable = len(issues) * len(FIELDS)
+    total = len(players) * len(FIELDS) - hidden
     status = 'unavailable' if unavailable else ('matched' if matched == total else 'mismatch')
     winner_side = observation['winner_screen_side']
     team_kills, team_gold = team_checks(observation, players, worth if refresh is not None else None)
-    both_teams = metadata.has_framed_roster and {p.team for p in identities} == {'left', 'right'}
     checks = {
         'server_final_result_certified': False,
         'team_kills': team_kills, 'team_gold': team_gold,
@@ -196,9 +233,15 @@ def _compare(inputs: ReportInputs, playback_speed: float | None = None) -> dict:
         'playback_projection': playback_projection(frames.query, projection['observed_seconds'], playback_speed),
         'terminal_display': None if case is None else terminal_checks(case, receipt_hash, duration, players),
     }
+    if explain_display:
+        checks['display_diagnostics'] = display_diagnostics(
+            frames.query, checks, players, worth, refresh, labels, checkpoints)
+    if defer_gold_side is not None:
+        checks['deferred_gold'] = compare_deferred(defer_gold_side, players, resources, deferred)
     return {'schema_version': 'vg.final-screen-comparison.v1',
             'scope': 'recording_specific_final_screen', 'accepted_for_index': False,
-            'compared_field_names': list(FIELDS.values()),
+            'compared_field_names': [field for field in FIELDS.values() if field in observed_fields],
+            **({'not_observed_fields': hidden} if hidden else {}),
             'observation_only_fields': ['gold', 'winner', 'duration', 'result'],
             'comparison_scope': 'K/D/A/CS counters for this recording and the supplied hash-bound screenshot and manual transcription.',
             'comparison_status': status, 'matched_fields': matched, 'compared_fields': total - unavailable,
@@ -215,7 +258,8 @@ def _compare(inputs: ReportInputs, playback_speed: float | None = None) -> dict:
                                 'status': 'observation_only' if winner_side is not None else 'not_observed'},
             'observed_result': {'display': observation.get('result_display'),
                                 'status': 'observation_only' if 'result_display' in observation else 'not_observed'},
-            'observed_duration': {'display': observation['duration_display'], 'native_seconds': None, 'status': 'observation_only'}}
+            'observed_duration': {'display': duration, 'native_seconds': None,
+                                  'status': 'not_observed' if duration is None else 'observation_only'}}
 
 
 def main(argv=None) -> int:
@@ -230,13 +274,22 @@ def main(argv=None) -> int:
                         help='Optional terminal display receipt for this exact replay and screenshot')
     parser.add_argument('--playback-speed', type=float,
                         help='Compare a conditional EOF clock estimate at a known constant playback speed')
+    parser.add_argument('--defer-gold-side', choices=('blue', 'orange'),
+                        help='Separately test a delayed gold refresh during death intervals on this screen side')
+    parser.add_argument('--explain-display', action='store_true',
+                        help='Show recorded worth checkpoints, refresh inputs, team sums and clock differences')
     parser.add_argument('-o', '--output')
     args = parser.parse_args(argv)
     try:
         inputs = _inputs(args.replay, args.observation, args.screenshot, args.display_evidence)
         if args.output:
             validate_report_outputs(inputs, (Path(args.output),))
-        result = _compare(inputs, args.playback_speed)
+        diagnostics = {}
+        if args.defer_gold_side is not None:
+            diagnostics['defer_gold_side'] = args.defer_gold_side
+        if args.explain_display:
+            diagnostics['explain_display'] = True
+        result = _compare(inputs, args.playback_speed, **diagnostics)
         payload = json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False) + '\n'
         if args.output:
             write_report_output(inputs, Path(args.output), payload)

@@ -63,6 +63,34 @@ class ExportRosterTests(unittest.TestCase):
                     self.assertEqual({p.entity_id_be for p in final.players}, set(expected))
                     self.assertTrue(all(p.kills is None for p in final.players))
 
+    def test_conflicting_team_history_withholds_only_the_grouping_at_that_boundary(self):
+        # A later valid byte cannot erase an earlier contradictory assignment.
+        for first in (2, 0, 0x11):
+            with self.subTest(first=first):
+                self.start.write_bytes(anchor() + entry(7, 'Same', 3, team=first)
+                    + entry(8, 'Same', 5, team=2) + roster(7, b'Same', team=1, time=4))
+                path = str(self.start)
+                early = decode_match(path, at_game_time=100)
+                if first == 2:
+                    self.assertEqual(early.players[0].team, 'right')
+                    self.assertIn('team_grouping', early.accepted_fields)
+                for late in (decode_match(path, at_game_time=104), decode_match(path)):
+                    self.assertEqual([p.team for p in late.players], ['unknown', 'right'])
+                    self.assertNotIn('team_grouping', late.accepted_fields)
+                    self.assertFalse(late.withheld_fields['team_grouping'].accepted_for_index)
+                    self.assertIn('entity_id', late.accepted_fields)
+                capture = decode_kda_from_replay(path, at_game_time=104)
+                self.assertTrue(capture.accepted)
+                self.assertEqual([(p.team, p.kills) for p in capture.players],
+                                 [('unknown', 3), ('right', 5)])
+
+    def test_repeated_consistent_team_bytes_support_safe_grouping(self):
+        self.start.write_bytes(anchor() + entry(7, 'Earlier', 3)
+            + roster(7, b'Later', team=1, time=4))
+        match = decode_match(str(self.start))
+        self.assertEqual(match.players[0].team, 'left')
+        self.assertTrue(match.accepted_fields['team_grouping'].accepted_for_index)
+
     def test_captures_never_include_future_names_or_future_actors(self):
         self.start.write_bytes(anchor() + entry(7, 'Earlier', 3)
             + roster(7, b'Later', time=4) + entry(8, 'Joining', 5, team=2, at=4))

@@ -36,6 +36,39 @@ The observation uses this structure, with one row per recorded player:
 }
 ```
 
+## Review tournament OCR separately
+
+The optional `vg.ocr.tournament_ocr` utility reads text tokens. A centered
+victory or defeat banner goes in `result_display` and leaves `winner` null.
+A scoreboard can be open while play continues. A single clock token appears
+in `duration_display`, and only a clock below the corresponding banner can
+supply `duration_seconds`. That number describes the screen clock. Team
+scores require a unique count between the banner and each team's gold label.
+Use a single `.0.vgr` root per image folder. Folders with multiple roots
+are skipped. Screens lacking a recognized result banner and screens with
+duplicate player names stay in `--raw-output` with a `review_reason`.
+The text parser preserves Unicode letters that the OCR engine recognized.
+For additional scripts choose `--language ko`, `ja`, `ch_sim` or `ch_tra` with
+the corresponding EasyOCR models already installed. These readers also use
+English and disable model downloads. English remains the default.
+
+The parser also checks for centered scoreboards with space above the header.
+It requires K/D/A rows on both sides, a single aligned clock and unambiguous
+scores next to both team gold labels before extending the header region.
+The Korean surrender label `항복` additionally requires aligned `평가` and
+`닫기` controls below the rows to distinguish an in-game action. The
+`gold_display_left` and `gold_display_right` fields preserve the unique
+abbreviated label on each side of the banner. They are screen positions and
+do not establish the recorded team mapping or an exact resource value.
+Check each image, capture stage, roster and side mapping before using any
+OCR output. This utility does not supply a manual observation.
+
+An unlabelled number can belong to different columns depending on the icon.
+The OCR mapper sets `minion_kills` only for a single token explicitly labelled
+as CS. Review icon-only columns on the original image and enter verified counts
+in the manual observation. The mapper preserves an abbreviated player gold label
+in `gold_display` and leaves the exact `gold` field null.
+
 ## Supply the observations
 
 Use `vg.core.stat_evidence.frame_scope(load_frames(replay_file))` for the recording scope.
@@ -46,11 +79,29 @@ and the blue/orange mapping visually. A hash binds the input bytes to the observ
 The tool does not authenticate the image or read its pixels. It rejects empty images,
 duplicate JSON keys, non-finite numbers and missing or mismatched hashes.
 
+Enter the visible clock as minutes and seconds in `duration_display`. If it is
+obscured, supply `"duration_display": null`. Omitting the key is an input error.
+A visible `"0:00"` is an observation. With an unreadable clock, the observed
+seconds and differences stay null and the comparisons report `not_observed`.
+An EOF projection, playback estimate, end request or receipt can still provide
+its own timing data. None fills in the missing screen time.
+
 When the screen gives only a result such as surrender or defeat without identifying
 the winner, set `"winner_screen_side": null` and keep the text in `result_display`.
 An explicit side or null is required. Enter the exact player gold text, including any
-decimal places and suffix. If visible, the following **optional** fields go alongside
-`duration_display`. Omit either pair if the corresponding scoreboard totals are absent.
+decimal places and suffix. For an obscured player gold cell, supply
+`"gold_display": null`. Every player row still needs the key, its side, its actor ID
+and integer kills, deaths and assists. A missing key or a placeholder string is invalid.
+
+Some scoreboards show a different statistic in the usual CS column. Enter
+`"cs": null` whenever CS cannot be read or identified. Keep a visible zero as
+`"cs": 0`. The tool rejects an omitted key. The recorded CS remains available
+separately and never fills a missing observation.
+
+The following **optional** fields go alongside `duration_display`. Omit either pair
+if the corresponding totals are absent. When only one team's gold is readable,
+keep both keys and use a null for the other team. Team kill totals still require
+two integer counts when supplied.
 
 ```json
 {
@@ -61,11 +112,14 @@ decimal places and suffix. If visible, the following **optional** fields go alon
 
 ## Read the report
 
-`comparison_status` covers the four counters per player. The report keeps both the
-transcribed and recorded values. `compared_fields` counts only supported counters.
+`comparison_status` covers the transcribed counters. An explicit null CS gives
+that field the status `not_observed`. When any cells are hidden, the report includes
+their count in `not_observed_fields`. A field absent on every row drops out of
+`compared_field_names`. The report retains both transcribed and recorded values.
+`compared_fields` counts only visible counters with a supported recorded value.
 `matched_fields` and `mismatched_fields` partition that count. `unavailable_fields`
-counts the remaining counters. Missing state for one actor leaves independent
-actors readable. A clock discontinuity that still permits traversal in record order
+counts visible counters lacking a supported recorded value. Missing state for
+one actor leaves independent actors readable. A clock discontinuity that still permits traversal in record order
 can preserve counters with an unavailable time projection.
 
 | Output | Meaning |
@@ -139,6 +193,69 @@ boundary. Only two games had independently documented winning sides. Both
 agreed with their requests. These are repeated checks on historical examples.
 They do not establish a general duration rule or certify a server winner.
 
+## Explain gold and clock differences
+
+Add `--explain-display` (Python `explain_display=True`) to include
+`result_checks.display_diagnostics`. It works independently of either the
+deferred comparison or a supplied display receipt.
+
+* `gold` uses zero-based player indices. Each row separates EOF resource 7,
+  the record time and worth behind the ordinary refresh estimate, and the
+  formatter input from an optional validated receipt. The recorded update
+  time cannot establish the instant when the UI drew the row.
+* `checkpoints` compares the accumulated float32 worth to subsequent applicable
+  full actor snapshots in record order, including ties in timestamp. The
+  first snapshot supplies the baseline and does not count as a check.
+  A conflict records the first mismatching record time. Non-finite or negative
+  repeats count as unusable. A row with no repeat stays `not_observed`, and an
+  unsupported actor has null checks. Checks neither reset balances nor verify
+  the final interval after the last snapshot.
+* `team_eof_net_worth` gives the unrounded recorded sums behind the team
+  candidates. Each requires all recorded contributions on its side. These
+  amounts cannot determine the exact gold behind an abbreviated UI label.
+* `clock` separates the final anchor and the remaining record interval.
+  Only an available formatter input and a supported projection can supply
+  a difference. `seconds` subtracts the projection from the formatter input.
+  `whole_seconds` truncates each first. A difference of less than one second
+  can still cross a whole-second boundary. An unsupported mapping leaves
+  both differences unavailable. No speed, offset or duration is filled in.
+
+## Test a delayed gold refresh on one screen side
+
+Use this optional check when investigating whether a particular scoreboard
+stops refreshing one side's labels during a death interval. Choose a screen
+side from the capture context before looking at agreement.
+
+```sh
+python -B -m vg.analysis.final_screen_comparison replay.0.vgr \
+  --observation observation.json --screenshot final.png --defer-gold-side blue
+```
+
+The Python keyword is `defer_gold_side=`, with values `blue` or `orange`.
+`result_checks.deferred_gold.rows` references only the selected rows by
+zero-based `player_index` in `players`. The compared labels are conditional
+estimates. They cannot identify the viewer, the winner or a live display.
+The normal estimates, recorded resources, counters and exit status stay
+independent of this check.
+
+The scenario pairs the leading big-endian actor references in 14-byte
+`0430` and 22-byte `0432` payloads. It treats those actions as a possible
+pause and resume of UI updates. This is a hypothesis about the display.
+It never adds a death to the score. Credits continue accumulating. On
+resume, or at a final screen with an open interval, the latest worth can
+advance the same high bucket used by the ordinary estimate. Changes at the
+same record time are grouped. For example, a rise from 980 through 1010 to
+1080 can display 1.0k with immediate updates and 1.1k if the first refresh
+after 980 sees 1080. A later pause cannot overwrite an existing label in
+the same bucket.
+
+The comparison requires two framed teams, a single supported queued request
+and valid resources for each compared actor. Unknown action layouts, actions
+before a baseline, unpaired resumes, repeated pauses and contradictory
+transitions at one time withhold affected estimates. Hidden labels still
+have status `not_observed`. No side or timing policy is selected from the
+transcribed values. A playback can update both sides throughout the interval.
+
 ## Gold and display evidence
 
 The [recorded refresh estimate](DISPLAY_VALUES.md#estimating-the-last-displayed-gold-label)
@@ -154,6 +271,14 @@ values, event ordering, float32 representations and formatter outputs. It trusts
 supplied certification flag. The per-player `gold.terminal_display` and
 `result_checks.terminal_display` compare each supplied cached label and the time label
 with the transcription. They remain null without a receipt.
+
+An explicit null gold cell has status `not_observed`. The report keeps separate
+replay estimates and receipt labels without filling the transcription. The receipt
+still needs to cover all actors. Its `compared_fields` excludes unreadable gold and clock cells,
+`not_observed_fields` counts them, and a mismatch on any compared label still fails
+the receipt check. When no gold or clock label can be compared, an explicitly
+requested receipt check returns `not_observed` and the CLI exits with code 1.
+Without a receipt the independent K/D/A/CS and team kill checks still run.
 
 ```sh
 python -B -m vg.analysis.final_screen_comparison replay.0.vgr \

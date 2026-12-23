@@ -21174,7 +21174,7 @@
     "source_sha256": {
       "native_roster.py": "d21adac0814583b0b3278841b22b001cbcb96ec0756425f48adeea652509e2f4",
       "native_stats.py": "b05e946bbe6734ab13ae9d8cb52a5d6ca1250fb5d867464c293de5a4829b1475",
-      "native_gold.py": "cf98be541e70053649c76b5d52db5e8a534209141010bbf0a186a1befe993128",
+      "native_gold.py": "153aa4002f888a03025cd915e5d06f91c5c2814797b5ba08d88a7cfe572a82aa",
       "native_inventory.py": "ebabcccb2fd11adf5f7ee8c44de0e68e3e4ffbb339f2d489310e10cc6841c8bc",
       "native_query.py": "46c4efee9b8afd5c697705267da495725eeac4aa8ef107b3e89325c6aa05dee7"
     },
