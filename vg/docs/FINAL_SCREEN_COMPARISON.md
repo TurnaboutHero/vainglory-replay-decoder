@@ -49,8 +49,14 @@ duplicate JSON keys, non-finite numbers and missing or mismatched hashes.
 When the screen gives only a result such as surrender or defeat without identifying
 the winner, set `"winner_screen_side": null` and keep the text in `result_display`.
 An explicit side or null is required. Enter the exact player gold text, including any
-decimal places and suffix. If visible, the following **optional** fields go alongside
-`duration_display`. Omit either pair if the corresponding scoreboard totals are absent.
+decimal places and suffix. For an obscured player gold cell, supply
+`"gold_display": null`. Every player row still needs the key, the four visible
+counters, its side and its actor ID. A missing key or a placeholder string is invalid.
+
+The following **optional** fields go alongside `duration_display`. Omit either pair
+if the corresponding totals are absent. When only one team's gold is readable,
+keep both keys and use a null for the other team. Team kill totals still require
+two integer counts when supplied.
 
 ```json
 {
@@ -154,6 +160,12 @@ values, event ordering, float32 representations and formatter outputs. It trusts
 supplied certification flag. The per-player `gold.terminal_display` and
 `result_checks.terminal_display` compare each supplied cached label and the time label
 with the transcription. They remain null without a receipt.
+
+An explicit null gold cell has status `not_observed`. The report keeps separate
+replay estimates and receipt labels without filling the transcription. The receipt
+still needs to cover all actors. Its `compared_fields` excludes unreadable cells,
+`not_observed_fields` counts them, and a mismatch on any compared label still fails
+the receipt check. The K/D/A/CS totals are independent of these labels.
 
 ```sh
 python -B -m vg.analysis.final_screen_comparison replay.0.vgr \

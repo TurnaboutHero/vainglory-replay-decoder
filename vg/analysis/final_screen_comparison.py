@@ -31,6 +31,8 @@ def _count(value, label: str) -> int:
 
 
 def _gold_label(value, key: str) -> None:
+    if value is None:
+        return
     if not isinstance(value, str) or not re.fullmatch(r'[0-9]+(?:\.[0-9]+)?k?', value):
         raise ValueError(f'{key} must retain the displayed number')
 
@@ -89,7 +91,9 @@ def _validate_observation(observation: dict) -> None:
             raise ValueError('Player screen_side is missing or unsupported')
         for key in FIELDS:
             _count(row.get(key), key)
-        _gold_label(row.get('gold_display'), 'gold_display')
+        if 'gold_display' not in row:
+            raise ValueError('gold_display requires the visible label or explicit null')
+        _gold_label(row['gold_display'], 'gold_display')
 
 
 def _inputs(replay_file, observation_file, screenshot_file, display_evidence_file) -> ReportInputs:

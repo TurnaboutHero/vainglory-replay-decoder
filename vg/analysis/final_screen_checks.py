@@ -96,10 +96,11 @@ def winner_request(observed_side: str | None, mapping: dict, request: EndMatchOb
             'status': 'unavailable' if observed_side and not framed_teams else comparison(observed_id, queued_id)}
 
 
-def gold_comparison(display: str, net_worth: float | None, terminal_row: dict | None,
+def gold_comparison(display: str | None, net_worth: float | None, terminal_row: dict | None,
                     refresh_label: str | None = None) -> dict:
     label = None if net_worth is None else gold_label(net_worth)
-    return {'display': display, 'exact_value': None, 'status': 'observation_only',
+    return {'display': display, 'exact_value': None,
+            'status': 'not_observed' if display is None else 'observation_only',
             'direct_eof': {'label': label, 'status': comparison(display, label)},
             'recorded_refresh': {'label': refresh_label, 'status': comparison(display, refresh_label)},
             'terminal_display': None if terminal_row is None else {
@@ -134,11 +135,14 @@ def terminal_checks(case: dict, evidence_hash: str, duration: str, players: list
     clock = case['clock']
     label = clock['screenshot_duration_display']
     time_status = comparison(duration, label)
-    matched = sum(p['gold']['terminal_display']['status'] == 'matched' for p in players)
-    matched += time_status == 'matched'
-    total = len(players) + 1
+    statuses = [p['gold']['terminal_display']['status'] for p in players]
+    statuses.append(time_status)
+    missing = statuses.count('not_observed')
+    matched = statuses.count('matched')
+    total = len(statuses) - missing
     return {'status': 'matched' if matched == total else 'mismatch',
             'matched_fields': matched, 'compared_fields': total,
+            'not_observed_fields': missing,
             'evidence_sha256': evidence_hash, 'screenshot_sha256': case['screenshot_sha256'],
             'authentication': 'supplied_receipt_not_independently_authenticated',
             'duration': {'label': label, 'formatter_seconds': clock['time_format_input']['value'],

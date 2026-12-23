@@ -429,6 +429,83 @@ class FinalScreenEvidenceTests(unittest.TestCase):
                     self.compare()
             self.payload.pop(key)
 
+    def test_one_hidden_team_gold_keeps_the_other_side_comparable(self):
+        self.payload['team_gold_display'] = {'blue': None, 'orange': '1.2k'}
+        self.save()
+        gold = self.compare()['result_checks']['team_gold']
+        self.assertEqual(gold['blue']['status'], 'not_observed')
+        self.assertEqual(gold['blue']['recorded_sum']['status'], 'not_observed')
+        self.assertEqual(gold['orange']['recorded_sum']['status'], 'matched')
+        del self.payload['team_gold_display']['blue']
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'team_gold_display'):
+            self.compare()
+
+    def test_hidden_gold_keeps_independent_comparisons_and_estimates(self):
+        self.payload['players'][0]['gold_display'] = None
+        self.payload['team_gold_display'] = {'blue': '10.9k', 'orange': '1.2k'}
+        self.save()
+        completed = self.cli()
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        result = json.loads(self.report.read_bytes())
+        self.assertEqual((result['matched_fields'], result['compared_fields']), (8, 8))
+        first, second = result['players']
+        gold = first['gold']
+        self.assertIsNone(gold['display'])
+        self.assertIsNone(gold['exact_value'])
+        self.assertEqual(gold['status'], 'not_observed')
+        self.assertIsNone(gold['terminal_display'])
+        for key in ('direct_eof', 'recorded_refresh'):
+            self.assertEqual(gold[key]['status'], 'not_observed')
+            self.assertIsNotNone(gold[key]['label'])
+        self.assertEqual(second['gold']['direct_eof']['status'], 'matched')
+        team = result['result_checks']['team_gold']['blue']
+        self.assertEqual(team['recorded_sum']['status'], 'matched')
+        self.assertFalse(result['accepted_for_index'])
+
+    def test_unreadable_gold_must_be_explicit_null(self):
+        row = self.payload['players'][0]
+        row.pop('gold_display')
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'gold_display'):
+            self.compare()
+        for invalid in ('', ' ', 'unknown', False, 0, [], {}):
+            row['gold_display'] = invalid
+            self.save()
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, 'gold_display'):
+                self.compare()
+
+    def test_receipt_counts_only_visible_gold_and_detects_other_mismatches(self):
+        evidence = self.root / 'receipt.json'
+        evidence.write_text(json.dumps(self.make_receipt()))
+        self.payload['players'][0]['gold_display'] = None
+        for visible, expected, matched, compared in (
+                ('1.2k', 0, 2, 2), ('1.3k', 1, 1, 2), (None, 0, 1, 1)):
+            with self.subTest(visible=visible):
+                self.payload['players'][1]['gold_display'] = visible
+                self.save()
+                completed = self.cli('--display-evidence', evidence)
+                self.assertEqual(completed.returncode, expected, completed.stderr)
+                report = json.loads(self.report.read_bytes())
+                hidden = report['players'][0]['gold']
+                self.assertIsNone(hidden['display'])
+                self.assertEqual(hidden['terminal_display']['status'], 'not_observed')
+                check = report['result_checks']['terminal_display']
+                self.assertEqual(check['status'], 'mismatch' if expected else 'matched')
+                self.assertEqual((check['matched_fields'], check['compared_fields']),
+                                 (matched, compared))
+                self.assertEqual(check['not_observed_fields'], 3 - compared)
+
+    def test_hidden_gold_does_not_relax_receipt_actor_coverage(self):
+        self.payload['players'][0]['gold_display'] = None
+        self.save()
+        data = self.make_receipt()
+        data['cases'][0]['gold'].pop()
+        evidence = self.root / 'receipt.json'
+        evidence.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, 'actor set'):
+            self.compare(display_evidence_file=evidence)
+
     def test_receipt_uses_same_screen_and_keeps_counter_scope_separate(self):
         data = self.make_receipt()
         evidence = self.root / 'receipt.json'
