@@ -1,0 +1,196 @@
+:root {
+  color-scheme: dark;
+  --ink: #f1f5fc;
+  --muted: #a4b5c9;
+  --rule: #2b394c;
+  --panel: #131e2d;
+  --bg: #0c131e;
+  --a: #7cdad1;
+  --b: #ffbe79;
+  --focus: #e5ccff;
+  font: 15px/1.45 system-ui, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, p, ol { margin: 0 }
+body { background: var(--bg); color: var(--ink) }
+[hidden], :is(#notice, #error, #request):empty { display: none !important }
+button, select, input {
+  color: inherit;
+  font: inherit;
+  font-size: .92rem;
+  background: #1c2b3e;
+  border: 1px solid #394c61;
+  border-radius: 8px;
+  min-height: 40px;
+  padding: 0 12px;
+  min-width: 0;
+}
+button, select, summary, #seek, #chart { cursor: pointer }
+button { font-weight: 600 }
+button:disabled { opacity: .48; cursor: default }
+button:hover:enabled, select:hover { background: #293e54; border-color: #73899e }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px }
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+header { border-bottom: 1px solid var(--rule) }
+main, .mast { margin: auto; width: min(1490px, 95%) }
+.mast, .brand, .plot-head, #scores, .feed-head, .clock, .controls, .roster-head, .filters, .paging,
+.transport, #jump, .switch, #evidence, .club, .entry { display: flex; align-items: center }
+.mast { gap: 18px; padding: 15px 0 }
+.brand { gap: 7px; font-size: 1.22rem; letter-spacing: .06em }
+h1 { font-size: 1.25rem; letter-spacing: -.035em; font-weight: 650 }
+h2, h3 { font-size: 1.08rem; letter-spacing: -.02em }
+#locale { margin-left: auto; background: transparent }
+.chip { font-size: .85rem; color: var(--muted); border: 1px solid #3b4a5d; border-radius: 20px; padding: 3px 11px }
+main { padding: 20px 0 32px }
+.compact { display: none }
+#table-time, #feed-time { color: var(--muted); font-size: .85rem }
+#workspace {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(310px,27%);
+  gap: 18px;
+  align-items: start;
+}
+.panel { border: 1px solid var(--rule); border-radius: 16px; background: var(--panel); padding: 20px }
+.plot-head, .clock, .controls, .feed-head, #scores { justify-content: space-between; gap: 8px }
+.switch { gap: 3px; padding: 3px; background: var(--bg); border-radius: 10px }
+.switch button { color: var(--muted); background: none; border: 0; min-height: 36px }
+.switch button[aria-pressed="true"] { color: #102335; background: var(--ink) }
+#scores { padding: 12px 0 4px }
+#scores div { display: grid; gap: 1px }
+#scores span, .club, .clock, #count { font-size: .89rem; font-weight: 600 }
+#scores strong { font-size: clamp(1.45rem, 2.15vw, 2.2rem); line-height: 1.16; letter-spacing: -.025em }
+#scores .two { text-align: right }
+.one { color: var(--a) }
+.two { color: var(--b) }
+:is(.one,.two) span:first-child::before, .club::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  background: currentColor;
+  border-radius: 50%;
+  margin-right: 7px;
+}
+.two span:first-child::before, .two .club::before { border-radius: 1px }
+#gap, #count, .note, small, th, .clock, footer { color: var(--muted) }
+#gap { text-align: center }
+#plot { position: relative }
+#chart { display: block; width: 100%; height: clamp(238px, 27vh, 300px); overflow: visible }
+#chart text { font: 12px system-ui, sans-serif; fill: var(--muted); font-variant-numeric: tabular-nums }
+#chart path, #chart line { vector-effect: non-scaling-stroke }
+.grid { stroke: #304056; stroke-width: 1; shape-rendering: crispEdges }
+#no-series { position: absolute; inset: 38% 0 auto; color: var(--muted); text-align: center }
+.clock { margin-top: 7px }
+.clock strong { font-size: 1.06rem; font-weight: 600; color: var(--ink); margin-left: 4px }
+#lane-note { font-size: .8rem; margin: 4px 0 10px }
+#seek { display: block; padding: 0; width: calc(100% - 43px); margin: 0 0 2px 39px; accent-color: var(--a); background: none; border: 0 }
+.transport, #jump, .filters, .paging { gap: 6px }
+.controls, .roster-head { flex-wrap: wrap }
+#jump input { width: 91px; background: #0d1520; text-align: center; padding: 0 6px }
+#jump button { background: #c5e9ff; color: #112436 }
+#jump button:hover { background: white }
+#notice, #error { color: #ffd79a; background: #362a20; font-size: .93rem; padding: 12px; border-radius: 9px }
+#notice { margin-bottom: 16px }
+#request { color: var(--a) }
+#error { margin-top: 10px }
+.note, footer { font-size: .85rem; line-height: 1.55 }
+.note { margin-top: 12px; word-break: keep-all; overflow-wrap: anywhere }
+aside { align-self: stretch }
+.filters { margin: 16px 0 8px }
+.filters select { flex: 1; width: 1px; padding: 0 6px }
+.paging button { flex: 1; font-size: .85rem }
+#feed { margin: 10px 0 0; padding: 0; list-style: none }
+#feed li + li { border-top: 1px solid var(--rule) }
+#feed button { display: block; text-align: left; width: 100%; border: 1px solid transparent; padding: 7px; background: transparent }
+#feed button[aria-current="true"] { background: #21354a; border-color: #7490ad }
+#feed button:hover { background: #253a50 }
+.entry { gap: 8px; justify-content: space-between; font-size: .8rem }
+.entry small { font: inherit }
+#feed b { display: block; font-weight: 500; font-size: .9rem; margin-top: 1px; overflow-wrap: anywhere }
+#rosters { grid-column: 1 / -1 }
+.roster-head { gap: 10px; margin: 5px 0 12px }
+.roster-head .note { margin: 0 0 0 auto }
+#tables { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px }
+#tables .panel { padding: 14px 18px }
+.club { margin-bottom: 6px; font-size: 1rem }
+.club small { margin-left: auto; font-size: .87rem; font-weight: 500 }
+table { border-collapse: collapse; width: 100%; table-layout: fixed; color: var(--ink); text-align: right; font-size: .94rem }
+th, td { padding: 4px; font-weight: 500; overflow-wrap: anywhere }
+th:first-child { text-align: left; width: 30% }
+th:nth-child(2) { width: 20% }
+th:nth-child(3) { width: 10% }
+thead th { font-size: .83rem; padding: 6px 4px }
+tbody { border-top: 1px solid var(--rule) }
+tbody.selected { background: #21354a }
+th button { padding: 0 4px; border: 0; background: transparent; text-align: left; font-size: inherit }
+th button[aria-pressed="true"] { color: var(--focus); text-decoration: underline }
+td.items { font-size: .82rem; color: #b2c4d8; padding: 0 6px 10px; text-align: left; line-height: 1.55 }
+footer { padding: 18px 0 0 }
+#evidence { gap: 8px 22px; flex-wrap: wrap }
+summary { width: fit-content; padding: 12px 0; color: var(--ink); font-weight: 600 }
+footer ul { max-width: 82ch; margin: 0; padding-left: 20px }
+footer li + li { padding-top: 5px }
+@media (max-width: 1090px) {
+  #workspace { grid-template-columns: minmax(0, 1fr) 300px; gap: 12px }
+  .panel { padding: 15px }
+  .controls :is(button, select) { padding: 0 8px }
+  #tables { gap: 12px }
+}
+@media (max-width: 920px) {
+  #workspace { grid-template-columns: minmax(0, 1fr) }
+  nav.compact {
+    display: flex; gap: 5px; background: var(--bg);
+    position: sticky; top: 0; z-index: 2; padding: 4px 0;
+  }
+  nav button { flex: 1 }
+  h2 { scroll-margin-top: 72px }
+  #feed-time { display: block; margin-top: 9px }
+  #tables { grid-template-columns: 1fr }
+  #feed button { padding: 9px }
+  .filters select { flex: auto; width: 48% }
+  #chart { height: 221px }
+}
+@media (max-width: 640px), (pointer: coarse) {
+  :is(input, select, button), .switch button, summary { min-height: 44px }
+  #target { font-size: 16px }
+}
+@media (max-width: 640px) {
+  main, .mast { width: calc(100% - 20px) }
+  main { padding-top: 10px }
+  .mast { padding: 10px 0; gap: 9px }
+  .brand { font-size: .96rem; gap: 3px }
+  .brand svg { width: 25px }
+  #locale { padding: 0 7px; font-size: .85rem }
+  .chip { padding: 2px 7px }
+  h1, h2 { font-size: 1rem }
+  .panel, #tables .panel { padding: 12px }
+  .plot-head, .clock { flex-wrap: wrap }
+  .switch button { padding: 0 9px; min-width: 44px; font-size: .85rem }
+  #scores span, .clock { font-size: .78rem }
+  #scores strong { font-size: 1.28rem }
+  #gap { max-width: 33% }
+  #chart { height: 188px }
+  .clock span strong { display: block; margin: 0; font-size: 1rem }
+  .clock > span:last-child { text-align: right }
+  .controls > div, #jump { width: 100% }
+  .transport button, #jump select, #jump input { flex: 1 }
+  #jump button { flex: .65 }
+  .roster-head .note { width: 100% }
+  table { font-size: .82rem }
+  th, td, thead th { padding: 4px 2px }
+  thead th { font-size: .76rem }
+  .club small, td.items { font-size: .78rem }
+}
+@media (max-width: 395px) {
+  .mast .chip { display: none }
+  .switch { gap: 0 }
+  .plot-head h2 { font-size: .9rem }
+  .switch button { padding: 0 6px }
+}
