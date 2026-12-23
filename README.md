@@ -45,6 +45,15 @@ python -X utf8 -B -m vg.decoder_v2.decode_match "replays/match.0.vgr" --format t
 python -X utf8 -B -m vg.decoder_v2.decode_match "replays/match.0.vgr" --format timeline-json -o "reports/match.timeline.json"
 ```
 
+For [match flow](vg/docs/MATCH_FLOW.md), jump to sustained lead changes,
+large swings and narrowing deficits on the record clock. Compare raw net
+worth and kill counters separately. A lead does not establish the winner.
+
+```sh
+python -X utf8 -B -m vg.decoder_v2.decode_match "replays/match.0.vgr" --format flow-html -o "reports/flow.html"
+python -X utf8 -B -m vg.decoder_v2.decode_match "replays/match.0.vgr" --format flow-json -o "reports/flow.json"
+```
+
 To check a collection offline, use a separate existing reports directory.
 
 ```sh
@@ -143,6 +152,7 @@ resume/terminal metadata limits and the synthetic-only transport validation scop
 | --- | --- | --- |
 | Inspect one recording | `vg.decoder_v2.decode_match` | `decoder_v2.player_state.v3`, field provenance and `replay_scope` |
 | Query a recorded moment | `decode_match --at-game-time SECONDS [--player-id ID]` | Common record boundary, requested/projected game time and native actor identity |
+| Find changes of leader | `decode_match --format flow-html` or `flow-json` | [Recorded team gaps](vg/docs/MATCH_FLOW.md) and seekable intervals |
 | Retain conservative final decisions | `decode_match --format safe-json` | Existing v2 decisions and final-index acceptance |
 | Build a dataset | `vg.decoder_v2.batch_decode`, `vg.decoder_v2.index_export` | Every input result, scoped `input_id`, status/counts and withheld fields; `--format state-json [--at-game-time S]` runs every input through the single-replay player-state path |
 | Use player/match spreadsheets | `vg.core.export_matches` | CSV provenance, blank unknowns, stable ordinals and export receipt |

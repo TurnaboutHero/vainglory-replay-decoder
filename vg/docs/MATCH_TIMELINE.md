@@ -2,7 +2,9 @@
 
 Use the timeline to find **when recorded player state changed**. The whole
 recording is audited once for the state readers. Seeking in the exported page
-does not reread the replay or require a running game.
+does not reread the replay or require a running game. To jump directly to
+sustained leads, changes of leader and narrowing deficits, export the
+[match flow view](MATCH_FLOW.md) with `--format flow-html`.
 
 ## Export and explore
 
