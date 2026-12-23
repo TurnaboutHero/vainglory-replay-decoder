@@ -57,8 +57,13 @@ When the screen gives only a result such as surrender or defeat without identify
 the winner, set `"winner_screen_side": null` and keep the text in `result_display`.
 An explicit side or null is required. Enter the exact player gold text, including any
 decimal places and suffix. For an obscured player gold cell, supply
-`"gold_display": null`. Every player row still needs the key, the four visible
-counters, its side and its actor ID. A missing key or a placeholder string is invalid.
+`"gold_display": null`. Every player row still needs the key, its side, its actor ID
+and integer kills, deaths and assists. A missing key or a placeholder string is invalid.
+
+Some scoreboards show a different statistic in the usual CS column. Enter
+`"cs": null` whenever CS cannot be read or identified. Keep a visible zero as
+`"cs": 0`. The tool rejects an omitted key. The recorded CS remains available
+separately and never fills a missing observation.
 
 The following **optional** fields go alongside `duration_display`. Omit either pair
 if the corresponding totals are absent. When only one team's gold is readable,
@@ -74,11 +79,14 @@ two integer counts when supplied.
 
 ## Read the report
 
-`comparison_status` covers the four counters per player. The report keeps both the
-transcribed and recorded values. `compared_fields` counts only supported counters.
+`comparison_status` covers the transcribed counters. An explicit null CS gives
+that field the status `not_observed`. When any cells are hidden, the report includes
+their count in `not_observed_fields`. A field absent on every row drops out of
+`compared_field_names`. The report retains both transcribed and recorded values.
+`compared_fields` counts only visible counters with a supported recorded value.
 `matched_fields` and `mismatched_fields` partition that count. `unavailable_fields`
-counts the remaining counters. Missing state for one actor leaves independent
-actors readable. A clock discontinuity that still permits traversal in record order
+counts visible counters lacking a supported recorded value. Missing state for
+one actor leaves independent actors readable. A clock discontinuity that still permits traversal in record order
 can preserve counters with an unavailable time projection.
 
 | Output | Meaning |

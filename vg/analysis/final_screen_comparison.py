@@ -93,6 +93,8 @@ def _validate_observation(observation: dict) -> None:
         if not isinstance(row.get('screen_side'), str) or row['screen_side'] not in mapping:
             raise ValueError('Player screen_side is missing or unsupported')
         for key in FIELDS:
+            if key == 'cs' and key in row and row[key] is None:
+                continue
             _count(row.get(key), key)
         if 'gold_display' not in row:
             raise ValueError('gold_display requires the visible label or explicit null')
@@ -152,7 +154,7 @@ def _compare(inputs: ReportInputs, playback_speed: float | None = None) -> dict:
         if 'name' in row and row['name'] != player.name:
             raise ValueError('Observed name does not match its recorded entity')
     native = read_native_stats(frames, roster, allow_partial=True)
-    by_id, issues = checked_reader_results(native, roster, frames.query.record_boundary)
+    by_id, _ = checked_reader_results(native, roster, frames.query.record_boundary)
     duration = observation['duration_display']
     projection = duration_projection(duration, frames.query.applied_game_time)
     request, timeline = end_request_timeline(frames.query, evidence.terminal_requests,
@@ -175,21 +177,26 @@ def _compare(inputs: ReportInputs, playback_speed: float | None = None) -> dict:
             raise ValueError('Terminal display screenshot differs from this observation')
     inputs.recheck()
     players = []
-    matched = 0
+    matched = unavailable = hidden = 0
+    observed_fields = set()
     for row in observation['players']:
         eid = row['entity_id_be']
         fields = {}
         for observed_key, native_key in FIELDS.items():
             actual = getattr(by_id[eid], native_key) if eid in by_id else None
             status = comparison(row[observed_key], actual)
-            matched += status == 'matched'
+            if status == 'not_observed':
+                hidden += 1
+            else:
+                observed_fields.add(native_key)
+                matched += status == 'matched'
+                unavailable += status == 'unavailable'
             fields[observed_key] = {'native': actual, 'observed': row[observed_key], 'status': status}
         refresh_label = refresh.label(eid) if refresh is not None and eid in resources else None
         players.append({'entity_id_be': eid, 'name': roster[eid].name,
                         'team': roster[eid].team, 'screen_side': row['screen_side'], 'fields': fields,
                         'gold': gold_comparison(row['gold_display'], worth[eid], labels.get(eid), refresh_label)})
-    total = len(players) * len(FIELDS)
-    unavailable = len(issues) * len(FIELDS)
+    total = len(players) * len(FIELDS) - hidden
     status = 'unavailable' if unavailable else ('matched' if matched == total else 'mismatch')
     winner_side = observation['winner_screen_side']
     team_kills, team_gold = team_checks(observation, players, worth if refresh is not None else None)
@@ -205,7 +212,8 @@ def _compare(inputs: ReportInputs, playback_speed: float | None = None) -> dict:
     }
     return {'schema_version': 'vg.final-screen-comparison.v1',
             'scope': 'recording_specific_final_screen', 'accepted_for_index': False,
-            'compared_field_names': list(FIELDS.values()),
+            'compared_field_names': [field for field in FIELDS.values() if field in observed_fields],
+            **({'not_observed_fields': hidden} if hidden else {}),
             'observation_only_fields': ['gold', 'winner', 'duration', 'result'],
             'comparison_scope': 'K/D/A/CS counters for this recording and the supplied hash-bound screenshot and manual transcription.',
             'comparison_status': status, 'matched_fields': matched, 'compared_fields': total - unavailable,

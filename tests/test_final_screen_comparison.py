@@ -62,6 +62,71 @@ class FinalScreenComparisonTests(unittest.TestCase):
         self.assertIsNone(result['observed_duration']['native_seconds'])
         self.assertIsNone(result['players'][0]['gold']['exact_value'])
 
+    def test_screens_without_cs_compare_only_visible_counters(self):
+        payload = copy.deepcopy(self.payload)
+        for row in payload['players']:
+            row['cs'] = None
+        result = self.run_comparison(payload)
+        self.assertEqual(result['comparison_status'], 'matched')
+        self.assertEqual(result['compared_field_names'], ['kills', 'deaths', 'assists'])
+        self.assertEqual(result['matched_fields'], 6)
+        self.assertEqual(result['compared_fields'], 6)
+        self.assertEqual(result['not_observed_fields'], 2)
+        self.assertEqual(result['unavailable_fields'], 0)
+        self.assertEqual(result['mismatched_fields'], 0)
+        self.assertEqual(result['players'][0]['fields']['cs'],
+                         {'native': 17, 'observed': None, 'status': 'not_observed'})
+        self.assertFalse(result['accepted_for_index'])
+        with patch('sys.stdout'):
+            code = main([str(self.replay), '--observation', str(self.observation),
+                         '--screenshot', str(self.image)])
+        self.assertEqual(code, 0)
+
+    def test_visible_zero_cs_still_mismatches_when_another_cs_is_hidden(self):
+        payload = copy.deepcopy(self.payload)
+        payload['players'][0]['cs'] = None
+        payload['players'][1]['cs'] = 0
+        result = self.run_comparison(payload)
+        self.assertIn('minion_kills', result['compared_field_names'])
+        self.assertEqual(result['comparison_status'], 'mismatch')
+        self.assertEqual(result['compared_fields'], 7)
+        self.assertEqual(result['matched_fields'], 6)
+        self.assertEqual(result['mismatched_fields'], 1)
+        self.assertEqual(result['not_observed_fields'], 1)
+        self.assertEqual(result['players'][1]['fields']['cs']['observed'], 0)
+        with patch('sys.stdout'):
+            code = main([str(self.replay), '--observation', str(self.observation),
+                         '--screenshot', str(self.image)])
+        self.assertEqual(code, 1)
+
+    def test_hidden_cs_does_not_mask_missing_kda_state(self):
+        data = anchor(0, 100) + snapshot(0, entity=7) + packet(10, 1)
+        self.replay.write_bytes(data)
+        payload = copy.deepcopy(self.payload)
+        payload['replay_scope'] = frame_scope([(0, data)])
+        payload['players'][1]['cs'] = None
+        result = self.run_comparison(payload)
+        self.assertEqual(result['comparison_status'], 'unavailable')
+        self.assertEqual(result['compared_fields'], 4)
+        self.assertEqual(result['unavailable_fields'], 3)
+        self.assertEqual(result['not_observed_fields'], 1)
+        self.assertEqual(result['players'][1]['fields']['cs']['status'], 'not_observed')
+
+    def test_cs_key_and_integer_kda_remain_required(self):
+        for value in (True, -1, '0', '', 2.5):
+            payload = copy.deepcopy(self.payload)
+            payload['players'][0]['cs'] = value
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'cs'):
+                self.run_comparison(payload)
+        for key in ('kills', 'deaths', 'assists', 'cs'):
+            payload = copy.deepcopy(self.payload)
+            if key == 'cs':
+                del payload['players'][0][key]
+            else:
+                payload['players'][0][key] = None
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                self.run_comparison(payload)
+
     def test_changed_source_or_screenshot_is_rejected(self):
         self.replay.write_bytes(self.data + packet(11, 1))
         with self.assertRaisesRegex(ValueError, 'scope'):
