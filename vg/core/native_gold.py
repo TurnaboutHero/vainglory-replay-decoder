@@ -52,6 +52,7 @@ def read_native_gold(
     *,
     allow_partial: bool = False,
     on_net_worth: Callable[[int, float, float], None] | None = None,
+    on_worth_checkpoint: Callable[[int, float, float, float | None], None] | None = None,
 ) -> NativeGoldResult:
     """Restore resource 6 balance and resource 7 net worth at a recorded boundary.
 
@@ -66,6 +67,11 @@ def read_native_gold(
     on_net_worth receives the actor, record time and float32 value at the
     baseline and each change. Discard estimates for any actor that later
     fails validation. The returned resource values are unchanged.
+
+    on_worth_checkpoint receives actor, record time, accumulated worth and
+    repeated snapshot worth (None if unusable) in record order. Repeated
+    snapshots are comparison points only. Discard these checks for any
+    actor that does not survive validation.
     """
     query = select_native_query(frames, cutoff)
     audit = query.audit
@@ -106,6 +112,7 @@ def read_native_gold(
         if entity not in wanted:
             continue
         previous = states.get(entity)
+        checkpoint = None
         try:
             if record.opcode == 0x040b:
                 destroyed.add(entity)
@@ -122,6 +129,10 @@ def read_native_gold(
                 if len(payload) not in (746, 750):
                     raise ValueError(f'unsupported snapshot length {len(payload)}')
                 if entity in spawned:
+                    if (on_worth_checkpoint is not None and previous is not None
+                            and entity not in problems and struct.unpack_from('>I', payload, 326)[0] == 0):
+                        seen = struct.unpack_from('>f', payload, 290)[0]
+                        checkpoint = (previous[1], seen if math.isfinite(seen) and seen >= 0 else None)
                     continue
                 spawned.add(entity)
                 if struct.unpack_from('>I', payload, 326)[0] != 0:
@@ -157,6 +168,8 @@ def read_native_gold(
         finally:
             # Publish only committed changes. A consumer error must propagate
             # separately from malformed replay data.
+            if checkpoint is not None and on_worth_checkpoint is not None:
+                on_worth_checkpoint(entity, record.timestamp, *checkpoint)
             if on_net_worth is not None:
                 current = states.get(entity)
                 if current is not None and (previous is None or current[1] != previous[1]):
