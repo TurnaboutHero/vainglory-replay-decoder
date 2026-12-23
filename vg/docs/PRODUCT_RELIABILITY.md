@@ -20,6 +20,8 @@ python -B -m tests.test_product_quickstart --make-fixture ".quickstart"
 python -B -m vg.decoder_v2.decode_match ".quickstart/replays/demo.0.vgr" --format safe-json -o ".quickstart/reports/safe.json"
 python -B -m vg.decoder_v2.decode_match ".quickstart/replays/demo.0.vgr" --format safe-json --at-game-time 105 -o ".quickstart/reports/capture.json"
 python -B -m vg.decoder_v2.decode_match ".quickstart/replays/demo.0.vgr" --format debug-json -o ".quickstart/reports/debug.json"
+python -X utf8 -B -m vg.decoder_v2.decode_match ".quickstart/replays/demo.0.vgr" --format timeline-html -o ".quickstart/reports/timeline.html"
+python -X utf8 -B -m vg.decoder_v2.decode_match ".quickstart/replays/demo.0.vgr" --format timeline-json -o ".quickstart/reports/timeline.json"
 python -B -m vg.decoder_v2.batch_decode ".quickstart/replays" -o ".quickstart/reports/batch.json"
 python -B -m vg.decoder_v2.index_export ".quickstart/replays" -o ".quickstart/reports/index.json"
 ```
@@ -28,6 +30,10 @@ python -B -m vg.decoder_v2.index_export ".quickstart/replays" -o ".quickstart/re
 `safe.json` uses `decoder_v2.match.v2`. Its final K/D/A, minion kills, gold, winner and exact duration remain withheld. A numerical duration candidate may appear inside a withheld decision; check `accepted_for_index`, not just whether a number exists.
 
 `capture.json` uses `decoder_v2.capture.v2` with `scope="capture"`, the requested `at_game_time`, observed `as_of_game_time`, content `replay_scope` and roster identities. The synthetic fixture has a supported capture at 105 seconds. Its captured K/D/A is observable, but those counters are not approved for the final-match index. Debug output retains research candidates and does not widen acceptance.
+
+The [timeline reports](MATCH_TIMELINE.md) use a common record order for counters,
+resources and held items. The one-player fixture has a baseline but no complete
+team comparison. Open `timeline.html` offline or inspect `timeline.json`.
 
 ### Metadata, truth, spreadsheets and statistics
 

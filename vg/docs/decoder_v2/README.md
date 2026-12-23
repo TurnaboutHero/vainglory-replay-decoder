@@ -28,7 +28,7 @@ For T-based analytical rows, R includes selected truth matches and any compariso
 
 | Module | Supported/consumed inputs | Selection options | Result scope |
 | --- | --- | --- | --- |
-| `vg.decoder_v2.decode_match` | R; positional replay | `--format` `--at-game-time` | Native recorded-end/capture state by default; explicit safe final/capture and debug formats retained. |
+| `vg.decoder_v2.decode_match` | R; positional replay | `--format` `--at-game-time` | Native recorded-end/capture state by default. Explicit safe, debug and [timeline HTML/JSON](../MATCH_TIMELINE.md) formats are available. |
 | `vg.decoder_v2.validation` | T plus decoded referenced R; optional root inventory | `--truth` `--base` | --base adds explicit inventory; omitted means no machine-specific inventory scan. |
 | `vg.decoder_v2.kda_postgame_audit` | T + referenced R, including decoded comparison baselines | `--truth` | Research candidates/fixture comparisons; no final-index promotion. |
 | `vg.decoder_v2.residual_signal_research` | T + referenced R, including decoded comparison baselines | `--truth` | Research candidates/fixture comparisons; no final-index promotion. |
