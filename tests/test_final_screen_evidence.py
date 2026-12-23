@@ -399,6 +399,90 @@ class FinalScreenEvidenceTests(unittest.TestCase):
         self.assertEqual(report['result_checks']['winner_request']['status'], 'mismatch')
         self.assertEqual(report['observed_winner']['screen_side'], 'blue')
 
+    def test_obscured_clock_never_borrows_a_projection_or_receipt_time(self):
+        self.payload['duration_display'] = None
+        self.save()
+        evidence = self.root / 'receipt.json'
+        evidence.write_text(json.dumps(self.make_receipt()))
+        completed = self.cli('--playback-speed', '5', '--display-evidence', evidence)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        report = json.loads(self.report.read_bytes())
+        self.assertEqual(report['observed_duration'],
+                         {'display': None, 'native_seconds': None, 'status': 'not_observed'})
+        self.assertFalse(report['accepted_for_index'])
+        self.assertEqual(report['matched_fields'], 8)
+        checks = report['result_checks']
+        self.assertFalse(checks['server_final_result_certified'])
+        eof = checks['duration_projection']
+        self.assertEqual(eof['status'], 'not_observed')
+        self.assertIsNone(eof['observed_seconds'])
+        self.assertIsNone(eof['observed_minus_eof_whole_seconds'])
+        self.assertEqual(eof['eof_seconds'], 102)
+        playback = checks['playback_projection']
+        self.assertEqual(playback['status'], 'not_observed')
+        self.assertEqual(playback['estimate']['seconds'], 110)
+        self.assertIsNone(playback['observed_minus_estimated_whole_seconds'])
+        boundary = checks['end_request_timeline']['boundary']
+        self.assertEqual(boundary['projection_status'], 'not_observed')
+        self.assertEqual(boundary['projected_game_seconds'], 102)
+        self.assertIsNone(boundary['observed_minus_projected_whole_seconds'])
+        receipt_check = checks['terminal_display']
+        self.assertEqual(receipt_check['duration']['status'], 'not_observed')
+        self.assertEqual(receipt_check['duration']['label'], '1:50')
+        self.assertEqual((receipt_check['matched_fields'], receipt_check['compared_fields'],
+                          receipt_check['not_observed_fields']), (2, 2, 1))
+
+    def test_obscured_clock_on_unmapped_recording_preserves_record_order_only(self):
+        self.payload['duration_display'] = None
+        self.bind(self.data, anchor(1, 200) + request())
+        report = self.compare(playback_speed=5)
+        self.assertEqual(report['matched_fields'], 8)
+        self.assertIsNone(report['as_of_game_time'])
+        checks = report['result_checks']
+        self.assertIsNone(checks['playback_projection']['estimate'])
+        self.assertIsNone(checks['duration_projection']['eof_seconds'])
+        boundary = checks['end_request_timeline']['boundary']
+        self.assertIsNone(boundary['projected_game_seconds'])
+        self.assertIsNone(boundary['observed_minus_projected_whole_seconds'])
+        self.assertEqual(boundary['projection_status'], 'not_observed')
+
+    def test_receipt_without_any_visible_labels_cannot_pass_vacuously(self):
+        self.payload['duration_display'] = None
+        for player in self.payload['players']:
+            player['gold_display'] = None
+        self.save()
+        self.assertEqual(self.cli().returncode, 0)
+        evidence = self.root / 'receipt.json'
+        evidence.write_text(json.dumps(self.make_receipt()))
+        completed = self.cli('--display-evidence', evidence)
+        self.assertEqual(completed.returncode, 1, completed.stderr)
+        report = json.loads(self.report.read_bytes())
+        self.assertEqual(report['comparison_status'], 'matched')
+        check = report['result_checks']['terminal_display']
+        self.assertEqual(check['status'], 'not_observed')
+        self.assertEqual((check['matched_fields'], check['compared_fields'],
+                          check['not_observed_fields']), (0, 0, 3))
+
+    def test_missing_or_malformed_duration_is_distinct_from_explicit_null(self):
+        self.payload.pop('duration_display')
+        self.save()
+        with self.assertRaisesRegex(ValueError, 'duration_display'):
+            self.compare()
+        for invalid in ('', '0:1', '0:60', '-1:20', 'unknown', False, 0, []):
+            self.payload['duration_display'] = invalid
+            self.save()
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, 'duration_display'):
+                self.compare()
+
+    def test_visible_zero_duration_remains_an_observation_only(self):
+        self.payload['duration_display'] = '0:00'
+        self.save()
+        report = self.compare()
+        self.assertEqual(report['observed_duration']['status'], 'observation_only')
+        self.assertIsNone(report['observed_duration']['native_seconds'])
+        self.assertEqual(report['result_checks']['duration_projection']['observed_seconds'], 0)
+        self.assertEqual(report['result_checks']['duration_projection']['status'], 'mismatch')
+
     def test_unknown_clocks_never_produce_zero_or_an_offset(self):
         self.bind(self.data, anchor(1, 200) + request())
         result = self.compare()['result_checks']['duration_projection']

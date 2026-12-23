@@ -15,30 +15,37 @@ def comparison(observed, candidate) -> str:
     return 'matched' if observed == candidate else 'mismatch'
 
 
-def duration_projection(display: str, eof_seconds: float | None) -> dict:
-    minutes, seconds = map(int, display.split(':'))
-    observed = minutes * 60 + seconds
+def _difference(observed: int | None, projected: int | None) -> int | None:
+    return None if observed is None or projected is None else observed - projected
+
+
+def duration_projection(display: str | None, eof_seconds: float | None) -> dict:
+    observed = None
+    if display is not None:
+        minutes, seconds = map(int, display.split(':'))
+        observed = minutes * 60 + seconds
     # A rendered label contains whole seconds. The underlying clock, if
     # available, is a projection and can vary from the clock at UI refresh.
     whole = None if eof_seconds is None else int(eof_seconds)
     return {'observed_seconds': observed, 'eof_seconds': eof_seconds,
-            'observed_minus_eof_whole_seconds': None if whole is None else observed - whole,
+            'observed_minus_eof_whole_seconds': _difference(observed, whole),
             'status': comparison(observed, whole)}
 
 
-def playback_projection(query: NativeQuery, observed_seconds: int, playback_speed: float | None) -> dict | None:
+def playback_projection(query: NativeQuery, observed_seconds: int | None,
+                        playback_speed: float | None) -> dict | None:
     """Compare a caller-specified EOF estimate independently of either display input."""
     if playback_speed is None:
         return None
     estimate = playback_clock_estimate(query, playback_speed)
     whole = None if estimate is None else int(estimate['seconds'])
     return {'scope': 'recorded_end', 'estimate': estimate,
-            'observed_minus_estimated_whole_seconds': None if whole is None else observed_seconds - whole,
+            'observed_minus_estimated_whole_seconds': _difference(observed_seconds, whole),
             'status': comparison(observed_seconds, whole)}
 
 
 def end_request_timeline(query: NativeQuery, requests: tuple[EndMatchObservation, ...],
-                         observed_seconds: int) -> tuple[EndMatchObservation | None, dict]:
+                         observed_seconds: int | None) -> tuple[EndMatchObservation | None, dict]:
     """Locate a single queued action in an audited, uncut recording."""
     count = end_record_count(query)
     unsupported = count - len(requests)
@@ -77,7 +84,7 @@ def end_request_timeline(query: NativeQuery, requests: tuple[EndMatchObservation
         'following_same_time': same, 'following_later_time': later,
         'record_seconds_to_eof': query.frames[-1].records[-1].timestamp - request.record_time,
         'projected_game_seconds': projected,
-        'observed_minus_projected_whole_seconds': None if whole is None else observed_seconds - whole,
+        'observed_minus_projected_whole_seconds': _difference(observed_seconds, whole),
         'projection_status': comparison(observed_seconds, whole),
     }
     return request, timeline
@@ -130,7 +137,7 @@ def team_checks(observation: dict, players: list[dict],
     return kills, gold
 
 
-def terminal_checks(case: dict, evidence_hash: str, duration: str, players: list[dict]) -> dict:
+def terminal_checks(case: dict, evidence_hash: str, duration: str | None, players: list[dict]) -> dict:
     """Use only an already validated receipt for the same screen and recording."""
     clock = case['clock']
     label = clock['screenshot_duration_display']
@@ -140,7 +147,8 @@ def terminal_checks(case: dict, evidence_hash: str, duration: str, players: list
     missing = statuses.count('not_observed')
     matched = statuses.count('matched')
     total = len(statuses) - missing
-    return {'status': 'matched' if matched == total else 'mismatch',
+    status = 'matched' if matched == total else 'mismatch'
+    return {'status': status if total else 'not_observed',
             'matched_fields': matched, 'compared_fields': total,
             'not_observed_fields': missing,
             'evidence_sha256': evidence_hash, 'screenshot_sha256': case['screenshot_sha256'],

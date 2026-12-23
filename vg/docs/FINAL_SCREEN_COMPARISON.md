@@ -46,6 +46,13 @@ and the blue/orange mapping visually. A hash binds the input bytes to the observ
 The tool does not authenticate the image or read its pixels. It rejects empty images,
 duplicate JSON keys, non-finite numbers and missing or mismatched hashes.
 
+Enter the visible clock as minutes and seconds in `duration_display`. If it is
+obscured, supply `"duration_display": null`. Omitting the key is an input error.
+A visible `"0:00"` is an observation. With an unreadable clock, the observed
+seconds and differences stay null and the comparisons report `not_observed`.
+An EOF projection, playback estimate, end request or receipt can still provide
+its own timing data. None fills in the missing screen time.
+
 When the screen gives only a result such as surrender or defeat without identifying
 the winner, set `"winner_screen_side": null` and keep the text in `result_display`.
 An explicit side or null is required. Enter the exact player gold text, including any
@@ -163,9 +170,11 @@ with the transcription. They remain null without a receipt.
 
 An explicit null gold cell has status `not_observed`. The report keeps separate
 replay estimates and receipt labels without filling the transcription. The receipt
-still needs to cover all actors. Its `compared_fields` excludes unreadable cells,
+still needs to cover all actors. Its `compared_fields` excludes unreadable gold and clock cells,
 `not_observed_fields` counts them, and a mismatch on any compared label still fails
-the receipt check. The K/D/A/CS totals are independent of these labels.
+the receipt check. When no gold or clock label can be compared, an explicitly
+requested receipt check returns `not_observed` and the CLI exits with code 1.
+Without a receipt the independent K/D/A/CS and team kill checks still run.
 
 ```sh
 python -B -m vg.analysis.final_screen_comparison replay.0.vgr \

@@ -66,8 +66,11 @@ def _validate_observation(observation: dict) -> None:
     if 'result_display' in observation and (
             not isinstance(observation['result_display'], str) or not observation['result_display'].strip()):
         raise ValueError('result_display must retain nonempty displayed text')
-    duration = observation.get('duration_display')
-    if not isinstance(duration, str) or not re.fullmatch(r'[0-9]+:[0-5][0-9]', duration):
+    if 'duration_display' not in observation:
+        raise ValueError('duration_display requires the visible clock or explicit null')
+    duration = observation['duration_display']
+    if duration is not None and (
+            not isinstance(duration, str) or not re.fullmatch(r'[0-9]+:[0-5][0-9]', duration)):
         raise ValueError('duration_display must retain the displayed minutes:seconds')
     for key, validate in (('team_kills', _count), ('team_gold_display', _gold_label)):
         if key in observation:
@@ -219,7 +222,8 @@ def _compare(inputs: ReportInputs, playback_speed: float | None = None) -> dict:
                                 'status': 'observation_only' if winner_side is not None else 'not_observed'},
             'observed_result': {'display': observation.get('result_display'),
                                 'status': 'observation_only' if 'result_display' in observation else 'not_observed'},
-            'observed_duration': {'display': observation['duration_display'], 'native_seconds': None, 'status': 'observation_only'}}
+            'observed_duration': {'display': duration, 'native_seconds': None,
+                                  'status': 'not_observed' if duration is None else 'observation_only'}}
 
 
 def main(argv=None) -> int:
