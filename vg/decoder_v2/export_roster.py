@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from vg.core.native_query import AuditedFrames
-from vg.core.native_roster import read_native_roster
+from vg.core.native_roster import NativeRosterPlayer, read_native_roster
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +19,16 @@ def _swap16(value) -> int | None:
     if type(value) is int and 0 < value <= 0xffff:
         return int.from_bytes(value.to_bytes(2, 'big'), 'little')
     return None
+
+
+def _framed_group(player: NativeRosterPlayer) -> str:
+    """Only consistent raw team bytes within this query support a side."""
+    teams = {row.raw_team_byte for row in player.observations}
+    if teams == {1}:
+        return 'left'
+    if teams == {2}:
+        return 'right'
+    return 'unknown'
 
 
 def _legacy_group(row: dict, side: str) -> str:
@@ -49,7 +59,7 @@ def export_roster(
         roster = read_native_roster(frames, frames.query.cutoff)
         players = [
             ExportPlayer(row.name if row.name is not None else 'Unknown',
-                         {1: 'left', 2: 'right'}.get(row.observations[-1].raw_team_byte, 'unknown'),
+                         _framed_group(row),
                          row.hero_name or 'Unknown', _swap16(row.entity_id), row.entity_id)
             for row in roster.players
         ]

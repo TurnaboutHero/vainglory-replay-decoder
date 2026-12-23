@@ -145,6 +145,16 @@ class FinalScreenEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'side'):
             self.compare()
 
+    def test_last_team_byte_cannot_turn_a_conflicting_roster_into_winner_evidence(self):
+        self.bind(anchor() + roster(7, b'Same', team=2) + self.first + self.second + request())
+        self.report.write_bytes(b'prior')
+        with self.assertRaisesRegex(ValueError, 'side|team'):
+            self.compare()
+        result = self.cli()
+        self.assertEqual(result.returncode, 2)
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertEqual(self.report.read_bytes(), b'prior')
+
     def test_winner_needs_both_teams_in_the_framed_roster(self):
         self.payload['players'] = self.payload['players'][:1]
         for winner, team in (('blue', 1), ('orange', 2)):

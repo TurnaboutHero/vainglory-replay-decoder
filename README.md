@@ -50,8 +50,10 @@ before using any number. See the [section and field checks](vg/docs/PLAYER_STATE
 
 Safe exports use the full `entity_id_be` to join framed actors within the same
 `replay_scope`. The legacy `entity_id` is null when an actor exceeds 16 bits.
-Repeated names are allowed. Raw group bytes 1 and 2 retain the legacy left/right
-labels. Other group bytes remain unknown. These labels cannot determine a winner.
+Repeated names are allowed. For a framed player, all team bytes through the query
+boundary must agree on 1 (left) or 2 (right). A conflict or unsupported byte leaves
+the group unknown while preserving valid actor counters. This check does not change
+the latest raw player state. Group labels alone cannot determine a winner.
 A single consistent native mode across structurally valid sections determines
 the reported mode. An unknown layout has `team_size: null`. The nominal layout
 does not prove how many players participated or whether a match ended.
