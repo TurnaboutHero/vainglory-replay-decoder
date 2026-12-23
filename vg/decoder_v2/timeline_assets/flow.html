@@ -1,0 +1,42 @@
+    <section id="flow" class="panel" aria-labelledby="flow-title">
+      <div class="plot-head">
+        <h2 id="flow-title" data-en="Key intervals">주요 구간</h2>
+        <div id="flow-metrics" class="switch" role="group" aria-labelledby="flow-title">
+          <button type="button" data-flow-metric="net_worth" data-en="Net worth">누적 골드</button>
+          <button type="button" data-flow-metric="kills" data-en="Kills">킬</button>
+        </div>
+      </div>
+      <div id="flow-summary">
+        <div id="flow-sequence"></div>
+        <p id="flow-status" class="note" role="status"></p>
+      </div>
+      <div id="flow-grid">
+        <div>
+          <div id="flow-values" aria-live="polite">
+            <span class="one"><span data-en="Team 1">팀 1</span> <strong id="flow-one"></strong></span>
+            <b id="flow-gap"></b>
+            <span class="two"><span data-en="Team 2">팀 2</span> <strong id="flow-two"></strong></span>
+          </div>
+          <svg id="flow-chart" role="img" aria-labelledby="flow-desc"></svg>
+          <p id="flow-desc" class="sr"></p>
+          <div id="flow-position">
+            <span><span data-en="Record">기록</span> <strong id="flow-record"></strong></span>
+            <span><span data-en="Projected game">추정 경기</span> <strong id="flow-game"></strong></span>
+            <span id="flow-tick"></span>
+          </div>
+          <p class="note" id="flow-help" data-en="Above zero, Team 1 leads. Below zero, Team 2 leads. The top strip shows sustained leads. Select a point or use the timeline slider.">위쪽은 팀 1, 아래쪽은 팀 2가 앞섭니다. 상단 띠는 지속 우세 구간입니다. 그래프나 시간 막대로 이동하세요.</p>
+          <p id="flow-request" class="note" role="status"></p>
+        </div>
+        <div>
+          <div id="flow-kinds" role="group" aria-labelledby="flow-title"></div>
+          <p class="note" id="flow-rule"></p>
+          <ol id="flow-list" aria-labelledby="flow-rule"></ol>
+          <p id="flow-empty" class="note"></p>
+        </div>
+      </div>
+      <p id="flow-limit" class="note" data-en="Record time. Raw net worth may differ from cached scoreboard labels. Kill counters can be corrected. No result or cause is inferred.">기록 시각 기준입니다. 원본 누적 골드는 게임 화면의 표시값과 다를 수 있고 킬 수도 정정될 수 있습니다. 격차로 승패나 원인을 추정하지 않습니다.</p>
+      <details id="flow-notes">
+        <summary data-en="How intervals are selected">구간을 고른 기준</summary>
+        <ul id="flow-method"></ul>
+      </details>
+    </section>

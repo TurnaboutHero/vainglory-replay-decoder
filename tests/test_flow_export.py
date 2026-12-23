@@ -1,6 +1,8 @@
 """Whole-recording exports from generated 3v3 and 5v5 inputs only."""
 
 from contextlib import redirect_stderr, redirect_stdout
+import base64
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -11,6 +13,7 @@ from tests.test_match_timeline import end
 from tests.test_native_inventory import anchor, packet
 from tests.test_native_stats import attribute, resource
 from tests.test_player_state_actor_evidence import create_recording
+from tests.test_timeline_view import Page
 from vg.decoder_v2.decode_match import main
 from vg.decoder_v2.match_flow import analyze_flow, decode_flow
 from vg.decoder_v2.match_timeline import decode_timeline
@@ -118,7 +121,7 @@ class FlowExportTests(unittest.TestCase):
     def test_input_and_scope_guards_apply_before_export(self):
         data, _ = sample()
         self.replay.write_bytes(data)
-        for fmt in ('flow-json',):
+        for fmt in ('flow-json', 'flow-html'):
             for extra in (['--at-game-time', '30'], ['--at-record-time', '20'], ['--player-id', '7'],
                           ['--playback-speed', '5'], ['--display-evidence', 'receipt.json'],
                           ['-o', str(self.replay)], ['-o', str(self.tail)]):
@@ -127,3 +130,56 @@ class FlowExportTests(unittest.TestCase):
                 self.assertEqual(bad.exception.code, 2)
                 self.assertEqual(self.replay.read_bytes(), data)
         self.assertEqual(list(self.root.iterdir()), [self.replay])
+
+    def test_standalone_flow_html_keeps_timeline_and_analysis_inert_and_separate(self):
+        self.replay.write_bytes(sample()[0])
+        output = self.root / 'flow report.html'
+        with redirect_stdout(io.StringIO()):
+            main([str(self.replay), '--format', 'flow-html', '-o', str(output)])
+        html = self.export('flow-html')
+        self.assertEqual(html.rstrip(), output.read_text(encoding='utf-8').rstrip())
+        page = Page(html)
+        data, flow, script = page.scripts
+        self.assertEqual(json.loads(data), self.export('timeline-json'))
+        self.assertEqual(json.loads(flow), self.export())
+        self.assertEqual([a.get('type') for t, a in page.tags if t == 'script'],
+                         ['application/json', 'application/json', None])
+        self.assertTrue(any(a.get('id') == 'flow-title' for t, a in page.tags))
+        for tag, attrs in page.tags:
+            self.assertFalse(set(attrs) & {'src', 'href', 'action', 'srcset'})
+            self.assertFalse(any(key.startswith('on') for key in attrs))
+        self.assertNotIn('innerHTML', script)
+        self.assertNotIn('fetch(', script)
+        self.assertNotIn('@flow:', script)
+        csp = next(a['content'] for t, a in page.tags if a.get('http-equiv') == 'Content-Security-Policy')
+        style = html.split('<style>', 1)[1].split('</style>', 1)[0]
+        for kind, content in [('script', script), ('style', style)]:
+            digest = base64.b64encode(hashlib.sha256(content.encode()).digest()).decode()
+            self.assertIn(f"{kind}-src 'sha256-{digest}'", csp)
+        original = self.export('timeline-html')
+        self.assertEqual(len(Page(original).scripts), 2)
+        self.assertNotIn('flow-title', original)
+        self.assertNotIn('updateFlow', original)
+
+    def test_markup_is_inert_in_both_data_blocks(self):
+        from vg.decoder_v2.timeline_view import render_timeline
+
+        self.replay.write_bytes(sample()[0])
+        d = decode_timeline(self.replay)
+        text = '</script><img src=x onerror="bad()"><script>'
+        d['players'][0]['hero'] = text
+        d['end_request']['status'] = text
+        page = Page(render_timeline(d, include_flow=True))
+        self.assertFalse(any(t == 'img' for t, a in page.tags))
+        a, b, _ = page.scripts
+        self.assertNotIn('<', a + b)
+        self.assertEqual(json.loads(a), d)
+        self.assertEqual(json.loads(b), analyze_flow(d))
+
+    def test_unavailable_flow_html_does_not_invent_an_event(self):
+        self.replay.write_bytes(sample()[0])
+        self.tail.write_bytes(self.replay.read_bytes())
+        timeline, flow, _ = Page(self.export('flow-html')).scripts
+        self.assertEqual(json.loads(timeline)['support_status'], 'mixed_segments')
+        self.assertFalse(json.loads(flow)['metrics'])
+        self.assertEqual(json.loads(flow)['status'], 'unavailable')
