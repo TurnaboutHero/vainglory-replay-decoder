@@ -8,7 +8,7 @@ import re
 from vg.analysis.deferred_gold import DeferredGoldRefresh, compare_deferred
 from vg.analysis.final_screen_checks import (
     comparison, duration_projection, end_request_timeline, gold_comparison, team_checks,
-    playback_projection, terminal_checks, winner_request,
+    display_diagnostics, playback_projection, terminal_checks, winner_request, WorthCheckpoints,
 )
 from vg.core.display_values import GoldRefreshTracker, parse_display_evidence, validate_terminal_display
 from vg.core.native_gold import read_native_gold
@@ -115,13 +115,15 @@ def _inputs(replay_file, observation_file, screenshot_file, display_evidence_fil
 def compare_final_screen(replay_file: str, observation_file: str, screenshot_file: str,
                          *, display_evidence_file: str | Path | None = None,
                          playback_speed: float | None = None,
-                         defer_gold_side: str | None = None) -> dict:
+                         defer_gold_side: str | None = None, explain_display: bool = False) -> dict:
     inputs = _inputs(replay_file, observation_file, screenshot_file, display_evidence_file)
-    return _compare(inputs, playback_speed, defer_gold_side=defer_gold_side)
+    return _compare(inputs, playback_speed, defer_gold_side=defer_gold_side, explain_display=explain_display)
 
 
 def _compare(inputs: ReportInputs, playback_speed: float | None = None, *,
-             defer_gold_side: str | None = None) -> dict:
+             defer_gold_side: str | None = None, explain_display: bool = False) -> dict:
+    if type(explain_display) is not bool:
+        raise ValueError('explain_display must be boolean')
     if defer_gold_side is not None and defer_gold_side not in ('blue', 'orange'):
         raise ValueError('defer_gold_side must be blue or orange')
     replay_file = str(inputs.replays[0])
@@ -177,8 +179,14 @@ def _compare(inputs: ReportInputs, playback_speed: float | None = None, *,
         if deferred is not None:
             deferred.record(actor, timestamp, value)
 
+    checkpoints = {actor: WorthCheckpoints() for actor in roster} if explain_display else {}
+
+    def checkpoint(actor, timestamp, accumulated, repeated):
+        checkpoints[actor].record(timestamp, accumulated, repeated)
+
     gold = read_native_gold(frames, roster, allow_partial=True,
-                            on_net_worth=record_worth if refresh is not None else None)
+                            on_net_worth=record_worth if refresh is not None else None,
+                            on_worth_checkpoint=checkpoint if explain_display else None)
     resources, _ = checked_reader_results(gold, roster, frames.query.record_boundary)
     worth = {actor: resources[actor].net_worth if actor in resources else None for actor in roster}
     case, labels, receipt_hash = None, {}, None
@@ -225,6 +233,9 @@ def _compare(inputs: ReportInputs, playback_speed: float | None = None, *,
         'playback_projection': playback_projection(frames.query, projection['observed_seconds'], playback_speed),
         'terminal_display': None if case is None else terminal_checks(case, receipt_hash, duration, players),
     }
+    if explain_display:
+        checks['display_diagnostics'] = display_diagnostics(
+            frames.query, checks, players, worth, refresh, labels, checkpoints)
     if defer_gold_side is not None:
         checks['deferred_gold'] = compare_deferred(defer_gold_side, players, resources, deferred)
     return {'schema_version': 'vg.final-screen-comparison.v1',
@@ -265,13 +276,16 @@ def main(argv=None) -> int:
                         help='Compare a conditional EOF clock estimate at a known constant playback speed')
     parser.add_argument('--defer-gold-side', choices=('blue', 'orange'),
                         help='Separately test a delayed gold refresh during death intervals on this screen side')
+    parser.add_argument('--explain-display', action='store_true',
+                        help='Show recorded worth checkpoints, refresh inputs, team sums and clock differences')
     parser.add_argument('-o', '--output')
     args = parser.parse_args(argv)
     try:
         inputs = _inputs(args.replay, args.observation, args.screenshot, args.display_evidence)
         if args.output:
             validate_report_outputs(inputs, (Path(args.output),))
-        result = _compare(inputs, args.playback_speed, defer_gold_side=args.defer_gold_side)
+        result = _compare(inputs, args.playback_speed, defer_gold_side=args.defer_gold_side,
+                          explain_display=args.explain_display)
         payload = json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False) + '\n'
         if args.output:
             write_report_output(inputs, Path(args.output), payload)

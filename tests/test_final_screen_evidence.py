@@ -666,6 +666,103 @@ class FinalScreenEvidenceTests(unittest.TestCase):
                          {'label': '2.1k', 'status': 'mismatch'})
         self.assertEqual(self.cli().returncode, 0)
 
+    def test_diagnostics_do_not_imply_a_side_or_accept_a_text_boolean(self):
+        with self.assertRaisesRegex(ValueError, 'explain_display'):
+            self.compare(explain_display='false')
+        plain = self.compare(explain_display=True)
+        self.assertNotIn('deferred_gold', plain['result_checks'])
+        extra = self.compare(explain_display=True, defer_gold_side='orange')
+        extra['result_checks'].pop('deferred_gold')
+        self.assertEqual(plain, extra)
+
+    def test_explain_display_reports_a_conflicting_checkpoint_without_overwriting_a_credit(self):
+        from tests.test_native_gold import resource, snapshot
+        start = roster(7, b'Same') + state_snapshot(
+            actor=7, counters=(5, 2, 3, 4), gold=(0, 980))
+        self.payload['players'][0]['gold_display'] = '1.0k'
+        self.payload['team_gold_display'] = {'blue': '1.1k', 'orange': None}
+        self.bind(anchor() + start + self.second + resource(1, 10) + resource(1, 25)
+                  + snapshot(1, worth=1015) + resource(1.5, 60) + snapshot(1.5, worth=1100)
+                  + snapshot(2, worth=float('nan')) + request())
+        baseline = self.compare()
+        self.assertNotIn('display_diagnostics', baseline['result_checks'])
+        run = self.cli('--explain-display')
+        self.assertEqual(run.returncode, 0, run.stderr)
+        report = json.loads(self.report.read_bytes())
+        data = report['result_checks'].pop('display_diagnostics')
+        self.assertEqual(report, json.loads(json.dumps(baseline)))
+        self.assertEqual(data['team_eof_net_worth'], {'blue': 1075, 'orange': 1200})
+        self.assertIsNone(report['result_checks']['team_gold']['orange']['exact_value'])
+        row = data['gold'][0]
+        self.assertEqual(row['player_index'], 0)
+        self.assertEqual(row['eof_net_worth'], 1075)
+        self.assertEqual(row['refresh_input'], {'record_time': 1, 'net_worth': 1015})
+        self.assertIsNone(row['formatter_input'])
+        self.assertEqual(row['checkpoints'], {'status': 'conflict', 'compared': 2,
+                         'mismatched': 1, 'unusable': 1, 'first_mismatch_record_time': 1.5})
+        self.assertEqual(data['gold'][1]['checkpoints']['status'], 'not_observed')
+        self.assertIsNone(data['clock']['formatter_minus_eof'])
+
+    def test_explanations_withhold_unsupported_aggregates_and_partial_actor_data(self):
+        from tests.test_native_gold import resource, snapshot
+        self.bind(self.data + snapshot(1, entity=65543, worth=1200)
+                  + resource(1.5, float('nan')) + request())
+        data = self.compare(explain_display=True)['result_checks']['display_diagnostics']
+        self.assertEqual(data['team_eof_net_worth'], {'blue': None, 'orange': 1200})
+        self.assertEqual(data['gold'][1]['checkpoints']['status'], 'consistent')
+        for key in ('checkpoints', 'refresh_input', 'eof_net_worth'):
+            self.assertIsNone(data['gold'][0][key])
+        self.bind(self.data + snapshot(1, worth=-5))
+        data = self.compare(explain_display=True)['result_checks']['display_diagnostics']
+        self.assertEqual(data['team_eof_net_worth'], {'blue': None, 'orange': None})
+        self.assertIsNone(data['gold'][0]['refresh_input'])
+        self.assertEqual(data['gold'][0]['checkpoints']['status'], 'incomplete')
+
+    def test_clock_explanation_distinguishes_a_fractional_crossing_from_a_whole_second(self):
+        evidence = self.make_receipt()
+        evidence['cases'][0]['clock'].update(
+            terminal_clock=float_value(101.96875), time_format_input=float_value(101.96875),
+            screenshot_duration_display='1:41')
+        path = self.root / 'display.json'
+        path.write_text(json.dumps(evidence))
+        self.payload['duration_display'] = '1:41'
+        self.save()
+        report = self.compare(explain_display=True, display_evidence_file=path, playback_speed=.875)
+        data = report['result_checks']['display_diagnostics']
+        expected = next(row for row in evidence['cases'][0]['gold'] if row['actor_id'] == 7)
+        self.assertEqual(data['gold'][0]['formatter_input'], expected['format_input']['value'])
+        self.assertNotEqual(data['gold'][0]['formatter_input'], data['gold'][0]['refresh_input']['net_worth'])
+        clock = data['clock']
+        self.assertTrue(clock['mapping_valid'])
+        self.assertEqual(clock['last_anchor_game_seconds'], 100)
+        self.assertEqual(clock['record_interval_seconds'], 2)
+        self.assertEqual(clock['formatter_minus_eof'], {
+            'seconds': -.03125, 'whole_seconds': -1, 'subsecond_boundary_crossed': True})
+        self.assertEqual(clock['formatter_minus_playback'], {
+            'seconds': .21875, 'whole_seconds': 0, 'subsecond_boundary_crossed': False})
+        self.assertIsNone(report['observed_duration']['native_seconds'])
+        self.assertEqual(report['result_checks']['duration_projection']['status'], 'mismatch')
+        self.assertFalse(report['result_checks']['server_final_result_certified'])
+
+    def test_unmapped_clock_exposes_anchor_and_span_without_a_repaired_duration(self):
+        self.bind(self.data, anchor(1, 200) + request())
+        evidence = self.make_receipt()
+        evidence['cases'][0]['clock']['last_anchor'] = float_value(200)
+        path = self.root / 'display.json'
+        path.write_text(json.dumps(evidence))
+        self.payload['duration_display'] = None
+        self.save()
+        report = self.compare(explain_display=True, display_evidence_file=path, playback_speed=3)
+        checks = report['result_checks']
+        clock = checks['display_diagnostics']['clock']
+        self.assertFalse(clock['mapping_valid'])
+        self.assertEqual(clock['last_anchor_game_seconds'], 200)
+        self.assertEqual(clock['record_interval_seconds'], 1)
+        self.assertIsNone(clock['formatter_minus_eof'])
+        self.assertIsNone(clock['formatter_minus_playback'])
+        self.assertIsNone(checks['playback_projection']['estimate'])
+        self.assertIsNone(report['observed_duration']['display'])
+
     def test_deferred_gold_is_opt_in_for_one_screen_side_and_never_replaces_eof(self):
         from tests.test_native_gold import resource
         start = roster(7, b'Same') + state_snapshot(

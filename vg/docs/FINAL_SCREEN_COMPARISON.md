@@ -193,6 +193,33 @@ boundary. Only two games had independently documented winning sides. Both
 agreed with their requests. These are repeated checks on historical examples.
 They do not establish a general duration rule or certify a server winner.
 
+## Explain gold and clock differences
+
+Add `--explain-display` (Python `explain_display=True`) to include
+`result_checks.display_diagnostics`. It works independently of either the
+deferred comparison or a supplied display receipt.
+
+* `gold` uses zero-based player indices. Each row separates EOF resource 7,
+  the record time and worth behind the ordinary refresh estimate, and the
+  formatter input from an optional validated receipt. The recorded update
+  time cannot establish the instant when the UI drew the row.
+* `checkpoints` compares the accumulated float32 worth to subsequent applicable
+  full actor snapshots in record order, including ties in timestamp. The
+  first snapshot supplies the baseline and does not count as a check.
+  A conflict records the first mismatching record time. Non-finite or negative
+  repeats count as unusable. A row with no repeat stays `not_observed`, and an
+  unsupported actor has null checks. Checks neither reset balances nor verify
+  the final interval after the last snapshot.
+* `team_eof_net_worth` gives the unrounded recorded sums behind the team
+  candidates. Each requires all recorded contributions on its side. These
+  amounts cannot determine the exact gold behind an abbreviated UI label.
+* `clock` separates the final anchor and the remaining record interval.
+  Only an available formatter input and a supported projection can supply
+  a difference. `seconds` subtracts the projection from the formatter input.
+  `whole_seconds` truncates each first. A difference of less than one second
+  can still cross a whole-second boundary. An unsupported mapping leaves
+  both differences unavailable. No speed, offset or duration is filled in.
+
 ## Test a delayed gold refresh on one screen side
 
 Use this optional check when investigating whether a particular scoreboard

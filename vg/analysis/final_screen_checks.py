@@ -1,5 +1,6 @@
 """Diagnostics for one final screen, kept separate from counter acceptance."""
 
+from dataclasses import asdict, dataclass
 import math
 
 from vg.core.display_values import gold_label, playback_clock_estimate
@@ -114,6 +115,74 @@ def gold_comparison(display: str | None, net_worth: float | None, terminal_row: 
                 'label': terminal_row['label'], 'status': comparison(display, terminal_row['label'])}}
 
 
+@dataclass
+class WorthCheckpoints:
+    compared: int = 0
+    mismatched: int = 0
+    unusable: int = 0
+    first_mismatch_record_time: float | None = None
+
+    def record(self, timestamp: float, accumulated: float, repeated: float | None) -> None:
+        if repeated is None:
+            self.unusable += 1
+            return
+        self.compared += 1
+        if repeated != accumulated:
+            if not self.mismatched:
+                self.first_mismatch_record_time = timestamp
+            self.mismatched += 1
+
+    def report(self) -> dict:
+        if self.mismatched:
+            status = 'conflict'
+        elif self.unusable:
+            status = 'incomplete'
+        else:
+            status = 'consistent' if self.compared else 'not_observed'
+        return {'status': status, **asdict(self)}
+
+
+def _clock_difference(formatter: float | None, projected: float | None) -> dict | None:
+    if formatter is None or projected is None:
+        return None
+    delta = formatter - projected
+    whole = int(formatter) - int(projected)
+    return {'seconds': delta, 'whole_seconds': whole,
+            'subsecond_boundary_crossed': abs(delta) < 1 and whole != 0}
+
+
+def _recorded_sum(members, worth) -> float | None:
+    values = [worth[p['entity_id_be']] for p in members] if worth is not None else []
+    return math.fsum(values) if values and None not in values else None
+
+
+def display_diagnostics(query, checks, players, worth, refresh, labels, checkpoints) -> dict:
+    """Explain recorded inputs independently of the manually transcribed labels."""
+    gold = []
+    for index, player in enumerate(players):
+        actor = player['entity_id_be']
+        raw = worth[actor]
+        retained = refresh.retained_input(actor) if refresh is not None and raw is not None else None
+        gold.append({'player_index': index, 'eof_net_worth': raw,
+                     'refresh_input': None if retained is None else {
+                         'record_time': retained[0], 'net_worth': retained[1]},
+                     'formatter_input': labels[actor]['format_input']['value'] if actor in labels else None,
+                     'checkpoints': None if raw is None else checkpoints[actor].report()})
+    sums = {side: _recorded_sum([p for p in players if p['screen_side'] == side],
+                                worth if refresh is not None else None)
+            for side in ('blue', 'orange')}
+    frame = query.frames[-1]
+    receipt = checks['terminal_display']
+    formatter = receipt['duration']['formatter_seconds'] if receipt is not None else None
+    estimate = (checks['playback_projection'] or {}).get('estimate')
+    clock = {'mapping_valid': query.audit.game_time_mapping_valid,
+             'last_anchor_game_seconds': frame.anchor_game_time,
+             'record_interval_seconds': frame.records[-1].timestamp - frame.anchor_record_time,
+             'formatter_minus_eof': _clock_difference(formatter, checks['duration_projection']['eof_seconds']),
+             'formatter_minus_playback': _clock_difference(formatter, estimate['seconds'] if estimate else None)}
+    return {'gold': gold, 'team_eof_net_worth': sums, 'clock': clock}
+
+
 def team_checks(observation: dict, players: list[dict],
                 worth: dict[int, float | None] | None = None) -> tuple[dict, dict]:
     kills, gold = {}, {}
@@ -128,9 +197,8 @@ def team_checks(observation: dict, players: list[dict],
                        'status': comparison(scoreboard, recorded)}
         # A rounded player label is not an exact contribution to team gold.
         label = observation.get('team_gold_display', {}).get(side)
-        values = [worth[p['entity_id_be']] for p in members] if worth is not None else []
-        candidate = (gold_label(math.fsum(values))
-                     if values and all(v is not None for v in values) else None)
+        total = _recorded_sum(members, worth)
+        candidate = gold_label(total) if total is not None else None
         gold[side] = {'display': label, 'exact_value': None,
                       'recorded_sum': {'label': candidate, 'status': comparison(label, candidate)},
                       'status': 'not_observed' if label is None else 'observation_only'}

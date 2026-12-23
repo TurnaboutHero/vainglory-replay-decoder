@@ -64,7 +64,7 @@ class GoldRefreshTracker:
 
     def __init__(self):
         self._pending: dict[int, tuple[float, float]] = {}
-        self._high: dict[int, float] = {}
+        self._high: dict[int, tuple[float, float]] = {}
 
     @classmethod
     def for_end(cls, requests):
@@ -72,21 +72,26 @@ class GoldRefreshTracker:
             return cls()
         return None
 
-    def _advance(self, actor: int, worth: float) -> float:
+    def _advance(self, actor: int, update: tuple[float, float]) -> tuple[float, float]:
         previous = self._high.get(actor)
-        if previous is None or _gold_bucket(worth) > _gold_bucket(previous):
-            return worth
+        if previous is None or _gold_bucket(update[1]) > _gold_bucket(previous[1]):
+            return update
         return previous
 
     def record(self, actor: int, timestamp: float, worth: float) -> None:
         previous = self._pending.get(actor)
         if previous is not None and previous[0] != timestamp:
-            self._high[actor] = self._advance(actor, previous[1])
+            self._high[actor] = self._advance(actor, previous)
         self._pending[actor] = timestamp, worth
 
-    def label(self, actor: int) -> str | None:
+    def retained_input(self, actor: int) -> tuple[float, float] | None:
+        """Record time and worth behind this estimate, independent of any receipt."""
         pending = self._pending.get(actor)
-        return None if pending is None else gold_label(self._advance(actor, pending[1]))
+        return None if pending is None else self._advance(actor, pending)
+
+    def label(self, actor: int) -> str | None:
+        retained = self.retained_input(actor)
+        return None if retained is None else gold_label(retained[1])
 
 
 def _number(value):
