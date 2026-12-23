@@ -186,10 +186,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("replay_file", help="Path to .0.vgr replay file")
     parser.add_argument(
         "--format",
-        choices=("state-json", "safe-json", "debug-json", "timeline-json", "timeline-html"),
+        choices=("state-json", "safe-json", "debug-json", "timeline-json", "timeline-html", "flow-json"),
         default="state-json",
         help="state-json (default) reports native recorded state. safe-json retains conservative final "
-             "decisions. timeline-json and timeline-html export changes for a whole recording.",
+             "decisions. timeline-json and timeline-html export changes for a whole recording. "
+             "flow-json summarizes sustained leads and changes in team gaps.",
     )
     parser.add_argument("-o", "--output", help="Optional output file path")
     parser.add_argument("--display-evidence", help="Scoped terminal-display receipt; observations remain unverified.")
@@ -203,7 +204,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     for name, value in (("--at-game-time", args.at_game_time), ("--at-record-time", args.at_record_time)):
         if value is not None and (not math.isfinite(value) or value < 0):
             parser.error(f"{name} must be finite and non-negative")
-    timeline = args.format in ("timeline-json", "timeline-html")
+    timeline = args.format in ("timeline-json", "timeline-html", "flow-json")
     if timeline and args.at_game_time is not None:
         parser.error("timeline formats require the whole recording. Use state-json for a timed capture.")
     if args.at_record_time is not None and args.format != "state-json":
@@ -236,7 +237,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                         and candidate.name.endswith('.vgr')):
                     raise ReplayOutputError(output, 'output names a sibling input .vgr section')
             validate_report_outputs(inputs, (output,))
-        if timeline:
+        if args.format == "flow-json":
+            from .match_flow import decode_flow
+            payload_obj = decode_flow(replay)
+        elif timeline:
             from .match_timeline import decode_timeline
             payload_obj = decode_timeline(replay)
         elif args.format == "debug-json":
