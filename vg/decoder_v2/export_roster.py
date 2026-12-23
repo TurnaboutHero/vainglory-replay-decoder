@@ -21,7 +21,7 @@ def _swap16(value) -> int | None:
     return None
 
 
-def _framed_group(player: NativeRosterPlayer) -> str:
+def framed_group(player: NativeRosterPlayer) -> str:
     """Only consistent raw team bytes within this query support a side."""
     teams = {row.raw_team_byte for row in player.observations}
     if teams == {1}:
@@ -59,7 +59,7 @@ def export_roster(
         roster = read_native_roster(frames, frames.query.cutoff)
         players = [
             ExportPlayer(row.name if row.name is not None else 'Unknown',
-                         _framed_group(row),
+                         framed_group(row),
                          row.hero_name or 'Unknown', _swap16(row.entity_id), row.entity_id)
             for row in roster.players
         ]

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-$script_hash'; style-src 'sha256-$style_hash'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VGR · 경기 타임라인</title>
+<style>$style</style>
+</head>
+<body>
+<header>
+  <div class="mast">
+    <div class="brand">
+      <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+        <path d="M3 8h6l7 14 7-14h6L16 31Z" fill="#7cdad1"/>
+        <path d="M11 4h10l-5 10Z" fill="#ffbe79"/>
+      </svg>
+      <b>VGR</b>
+    </div>
+    <h1 data-en="Match timeline">경기 타임라인</h1>
+    <span id="mode" class="chip"></span>
+    <button id="locale" type="button" lang="en">English</button>
+  </div>
+</header>
+<main>
+  <noscript>오프라인 탐색에는 JavaScript가 필요합니다. 텍스트 데이터는 timeline-json으로 내보내세요.
+    This offline viewer needs JavaScript. Use timeline-json for the data.</noscript>
+  <div id="notice" role="status"></div>
+  <div id="workspace" hidden>
+    <nav class="compact">
+      <button type="button" data-focus="chart-title" data-en="Timeline">흐름</button>
+      <button type="button" data-focus="feed-title" data-en="Changes">변화 기록</button>
+      <button type="button" data-focus="table-title" data-en="Players">선수 표</button>
+    </nav>
+    <section class="plot panel" aria-labelledby="chart-title">
+      <div class="plot-head">
+        <h2 id="chart-title" data-en="Team comparison">팀별 흐름</h2>
+        <div class="switch" role="group" aria-labelledby="chart-title">
+          <button type="button" data-metric="net_worth" data-en="Net worth" aria-pressed="true">누적 골드</button>
+          <button type="button" data-metric="kills" data-en="Kills" aria-pressed="false">킬</button>
+          <button type="button" data-metric="gold_balance" data-en="Balance" aria-pressed="false">잔액</button>
+        </div>
+      </div>
+      <div id="scores">
+        <div class="one"><span data-en="Team 1">팀 1</span><strong id="score1"></strong></div>
+        <span id="gap"></span>
+        <div class="two"><span data-en="Team 2">팀 2</span><strong id="score2"></strong></div>
+      </div>
+      <div id="plot">
+        <svg id="chart" role="img" aria-labelledby="summary"></svg>
+        <p id="no-series" hidden></p>
+      </div>
+      <p id="summary" class="sr" aria-live="polite"></p>
+      <p id="lane-note" class="note" hidden data-en="K1 and K2 mark increases in each team’s player kill counters. Select a mark to jump.">K1과 K2는 각 팀 선수의 킬 카운터가 증가한 지점입니다. 표시를 누르면 이동합니다.</p>
+      <div class="clock">
+        <span><span data-en="Record">기록 시각</span> <strong id="record"></strong></span>
+        <span><span data-en="Projected game">추정 경기 시각</span> <strong id="projected"></strong></span>
+      </div>
+      <input id="seek" type="range" aria-label="기록 시각 이동" aria-describedby="timing-note">
+      <div class="controls">
+        <div class="transport">
+          <button type="button" id="start" data-en="Start">처음</button>
+          <button type="button" id="back">−10s</button>
+          <button type="button" id="forward">+10s</button>
+          <button type="button" id="end" data-en="Last">마지막</button>
+        </div>
+        <form id="jump">
+          <select id="basis" aria-label="이동 기준">
+            <option value="1" data-en="Record">기록 시각</option>
+            <option value="2" data-en="Projected">추정 경기</option>
+          </select>
+          <input id="target" type="text" autocomplete="off" maxlength="20" placeholder="10:00" aria-label="분과 초 또는 초 입력">
+          <button type="submit" data-en="Go">이동</button>
+        </form>
+      </div>
+      <p id="error" role="alert"></p>
+      <p class="note" id="request" role="status"></p>
+      <p class="note" id="timing-note"></p>
+    </section>
+    <aside class="panel" aria-labelledby="feed-title">
+      <div class="feed-head">
+        <h2 id="feed-title" data-en="Change log">변화 기록</h2>
+        <span id="count"></span>
+      </div>
+      <div class="filters">
+        <select id="category" aria-label="변화 유형">
+          <option value="key" data-en="Kills + items">킬·아이템</option>
+          <option value="kills" data-en="Kills">킬</option>
+          <option value="items" data-en="Items">아이템</option>
+          <option value="gold" data-en="Gold">골드</option>
+          <option value="counters" data-en="K/D/A + CS">K/D/A·CS</option>
+          <option value="all" data-en="All changes">전체 변화</option>
+        </select>
+        <select id="player" aria-label="선수 선택"></select>
+      </div>
+      <div class="paging">
+        <button type="button" id="prev" data-en="← Previous">← 이전 변화</button>
+        <button type="button" id="next" data-en="Next →">다음 변화 →</button>
+      </div>
+      <p class="compact" id="feed-time"></p>
+      <ol id="feed"></ol>
+      <p class="note" id="feed-note" data-en="Rows use record time. Selecting a change shows the state after its tick.">기록 시각순입니다. 변화를 선택하면 해당 시점까지 반영한 상태를 보여 줍니다.</p>
+    </aside>
+    <section id="rosters" aria-labelledby="table-title">
+      <div class="roster-head">
+        <h2 id="table-title" data-en="Player state">선수별 상태</h2>
+        <span id="table-time"></span>
+        <button id="clear" type="button" hidden data-en="Show all players">전체 선수 보기</button>
+        <span class="note" data-en="Select a player to filter the log.">선수를 누르면 그 선수의 변화만 표시됩니다.</span>
+      </div>
+      <div id="tables"></div>
+    </section>
+  </div>
+  <footer>
+    <div id="evidence"></div>
+    <details>
+      <summary data-en="How to read this recording">판독 근거와 한계</summary>
+      <ul id="notes"></ul>
+    </details>
+  </footer>
+</main>
+<script id="timeline" type="application/json">$data</script>
+<script>$viewer</script>
+</body>
+</html>

@@ -35,6 +35,16 @@ The CLI default changed from `safe-json` to `state-json`. Consumers of `decoder_
 
 A single input may also be a directory containing exactly one replay family. Multiple families require an explicit `.0.vgr` selection or a batch command. Missing paths, unreadable sections, ambiguous selection and malformed input receive actionable errors.
 
+To explore both teams offline, open a self-contained [match timeline](vg/docs/MATCH_TIMELINE.md).
+Seek by record time or a supported game-clock projection. Filter kill-counter,
+gold and inventory changes by player. The reports use recording-local aliases
+and still contain detailed match statistics. Keep them private.
+
+```sh
+python -X utf8 -B -m vg.decoder_v2.decode_match "replays/match.0.vgr" --format timeline-html -o "reports/match.html"
+python -X utf8 -B -m vg.decoder_v2.decode_match "replays/match.0.vgr" --format timeline-json -o "reports/match.timeline.json"
+```
+
 To check a collection offline, use a separate existing reports directory.
 
 ```sh

@@ -7,12 +7,12 @@ from pathlib import Path
 from vg.core.definition_catalog import SUPPORTED_BUILD_SHA256
 from vg.core.analysis_eligibility import evaluate_definitive_analysis
 from vg.core.display_values import GoldRefreshTracker, build_display_values
-from vg.core.native_gold import read_native_gold
-from vg.core.native_inventory import NativeInventoryItem, read_native_inventory
+from vg.core.native_gold import NativeGoldPlayer, read_native_gold
+from vg.core.native_inventory import NativeInventoryItem, NativeInventoryTransition, read_native_inventory
 from vg.core.native_query import AuditedFrames, GameTime, RecordTime, finite_seconds
-from vg.core.native_roster import read_native_roster
+from vg.core.native_roster import NativeRosterResult, read_native_roster
 from vg.core.recording_identity import RecordingIdentitySummary, summarize_recording_identity
-from vg.core.native_stats import read_native_stats
+from vg.core.native_stats import NativePlayerStats, read_native_stats
 from vg.core.replay_input import replay_sections, select_replay
 from vg.core.replay_output import ReportInputs, ReplayOutputError
 from vg.core.stat_evidence import end_match_requests, end_record_count, frame_scope
@@ -242,6 +242,19 @@ def checked_reader_results(reader, ids, record_boundary):
             {issue.entity_id: (issue.status, issue.reason) for issue in issues})
 
 
+@dataclass(slots=True)
+class _StateHistory:
+    """Optional, per-decode provisional changes. Publish only supported fields."""
+
+    frames: AuditedFrames = field(init=False)
+    roster: NativeRosterResult = field(init=False)
+    writes: list[tuple[int, int, NativePlayerStats | NativeGoldPlayer]] = field(default_factory=list)
+    inventory: tuple[NativeInventoryTransition, ...] = ()
+
+    def observe(self, section: int, offset: int, state: NativePlayerStats | NativeGoldPlayer) -> None:
+        self.writes.append((section, offset, state))
+
+
 def decode_player_state(
     replay_file: str | Path,
     *,
@@ -276,6 +289,21 @@ def decode_player_state(
         player_ids = tuple(player_ids)
     cutoff = (GameTime(at_game_time) if at_game_time is not None else
               RecordTime(at_record_time) if at_record_time is not None else None)
+    return _read_player_state(replay_file, cutoff, player_ids=player_ids,
+                              runtime_evidence=runtime_evidence, playback_speed=playback_speed)
+
+
+def _read_player_state(
+    replay_file: str | Path,
+    cutoff: GameTime | RecordTime | None = None,
+    *,
+    player_ids: tuple[int, ...] | None = None,
+    runtime_evidence: dict | None = None,
+    playback_speed: float | None = None,
+    history: _StateHistory | None = None,
+) -> PlayerStateResult:
+    """Use one audited recording for the normal state and optional timeline."""
+    at_record_time = cutoff.seconds if isinstance(cutoff, RecordTime) else None
     replay = select_replay(replay_file)
     sections = replay_sections(replay)
     inputs = ReportInputs(files=tuple(path for _, path in sections), replays=(replay,))
@@ -291,6 +319,8 @@ def decode_player_state(
     query = frames.query
     boundary = _boundary(query.record_boundary)
     roster = read_native_roster(frames, cutoff)
+    if history is not None:
+        history.frames, history.roster = frames, roster
     end_requests = tuple(
         EndRequest(RecordBoundary(request.frame_index, request.record_offset), request.record_time,
                    request.winning_team_raw, request.winning_team_raw & 0xff, request.end_reason, request.request_status)
@@ -348,10 +378,13 @@ def decode_player_state(
            if player.actor_identity_status == 'corroborated' and 0 < player.entity_id < 0xffffffff]
     identity_unique = len(ids) == len(set(ids))
     ids = ids if identity_unique and roster_boundary_ok else []
-    counters = read_native_stats(frames, ids, cutoff, allow_partial=True)
-    gold = read_native_gold(frames, ids, cutoff, allow_partial=True,
+    observe = history.observe if history is not None else None
+    counters = read_native_stats(frames, ids, cutoff, allow_partial=True, on_change=observe)
+    gold = read_native_gold(frames, ids, cutoff, allow_partial=True, on_change=observe,
                             on_net_worth=refresh.record if refresh is not None else None)
-    inventory = read_native_inventory(frames, ids, cutoff)
+    inventory = read_native_inventory(frames, ids, cutoff, include_transitions=history is not None)
+    if history is not None:
+        history.inventory = inventory.transitions
 
     supported_reader = ('supported', 'native recorded state at the common query boundary')
     counter_players, counter_issues = checked_reader_results(counters, ids, query.record_boundary)

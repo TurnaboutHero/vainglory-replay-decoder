@@ -186,11 +186,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("replay_file", help="Path to .0.vgr replay file")
     parser.add_argument(
         "--format",
-        choices=("state-json", "safe-json", "debug-json"),
+        choices=("state-json", "safe-json", "debug-json", "timeline-json", "timeline-html"),
         default="state-json",
-        help="state-json (default) reports native recorded state; safe-json retains conservative final decisions",
+        help="state-json (default) reports native recorded state. safe-json retains conservative final "
+             "decisions. timeline-json and timeline-html export changes for a whole recording.",
     )
-    parser.add_argument("-o", "--output", help="Optional output JSON path")
+    parser.add_argument("-o", "--output", help="Optional output file path")
     parser.add_argument("--display-evidence", help="Scoped terminal-display receipt; observations remain unverified.")
     parser.add_argument("--playback-speed", type=float, help="Optional conditional UI clock estimate; state-json only.")
     parser.add_argument("--player-id", type=int, action="append", dest="player_ids",
@@ -202,6 +203,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     for name, value in (("--at-game-time", args.at_game_time), ("--at-record-time", args.at_record_time)):
         if value is not None and (not math.isfinite(value) or value < 0):
             parser.error(f"{name} must be finite and non-negative")
+    timeline = args.format in ("timeline-json", "timeline-html")
+    if timeline and args.at_game_time is not None:
+        parser.error("timeline formats require the whole recording. Use state-json for a timed capture.")
     if args.at_record_time is not None and args.format != "state-json":
         parser.error("--at-record-time requires --format state-json")
     if args.player_ids is not None:
@@ -232,7 +236,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                         and candidate.name.endswith('.vgr')):
                     raise ReplayOutputError(output, 'output names a sibling input .vgr section')
             validate_report_outputs(inputs, (output,))
-        if args.format == "debug-json":
+        if timeline:
+            from .match_timeline import decode_timeline
+            payload_obj = decode_timeline(replay)
+        elif args.format == "debug-json":
             payload_obj = decode_match_debug(str(replay), at_game_time=args.at_game_time)
         elif args.format == "state-json":
             payload_obj = decode_player_state(str(replay), at_game_time=args.at_game_time,
@@ -244,7 +251,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         if replay_sections(replay) != sections:
             raise ReplayOutputError(replay, 'Replay section set changed after preflight', 'input_changed')
         try:
-            payload = json.dumps(payload_obj, indent=2, ensure_ascii=False, allow_nan=False)
+            if args.format == "timeline-html":
+                from .timeline_view import render_timeline
+                payload = render_timeline(payload_obj)
+            elif timeline:
+                payload = json.dumps(payload_obj, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+            else:
+                payload = json.dumps(payload_obj, indent=2, ensure_ascii=False, allow_nan=False)
         except ValueError as error:
             parser.error(f"Cannot serialize decoder result: {error}")
         if output is not None:

@@ -51,6 +51,7 @@ def read_native_gold(
     cutoff: GameTime | RecordTime | None = None,
     *,
     allow_partial: bool = False,
+    on_change: Callable[[int, int, NativeGoldPlayer], None] | None = None,
     on_net_worth: Callable[[int, float, float], None] | None = None,
     on_worth_checkpoint: Callable[[int, float, float, float | None], None] | None = None,
 ) -> NativeGoldResult:
@@ -63,6 +64,10 @@ def read_native_gold(
     float32. These values do not reconstruct the cached final-screen display.
     With allow_partial, an audited boundary can retain independent actors
     alongside explicit issues. A partial result still has valid=False.
+
+    on_change receives (section, record offset, state) for the baseline and
+    changes to either resource, including debits that leave worth alone.
+    Discard rows for actors absent from the result.
 
     on_net_worth receives the actor, record time and float32 value at the
     baseline and each change. Discard estimates for any actor that later
@@ -170,6 +175,10 @@ def read_native_gold(
             # separately from malformed replay data.
             if checkpoint is not None and on_worth_checkpoint is not None:
                 on_worth_checkpoint(entity, record.timestamp, *checkpoint)
+            if on_change is not None and entity not in problems:
+                current = states.get(entity)
+                if current is not None and current != previous:
+                    on_change(section, record.offset, NativeGoldPlayer(entity, *current))
             if on_net_worth is not None:
                 current = states.get(entity)
                 if current is not None and (previous is None or current[1] != previous[1]):

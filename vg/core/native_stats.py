@@ -9,7 +9,7 @@ CS value. Lane-minion versus jungle contribution is not inferred.
 from dataclasses import dataclass
 import math
 import struct
-from typing import Collection, Sequence
+from typing import Callable, Collection, Sequence
 
 from vg.core.native_query import (
     ActorIssue, ClockAudit, GameTime, RecordTime, _scan_clock, actor_issues, select_native_query,
@@ -62,6 +62,7 @@ def read_native_stats(
     cutoff: GameTime | RecordTime | None = None,
     *,
     allow_partial: bool = False,
+    on_change: Callable[[int, int, NativePlayerStats], None] | None = None,
 ) -> NativeStatsResult:
     """Read native assignments and updates; withhold incomplete/unknown state.
 
@@ -74,6 +75,10 @@ def read_native_stats(
     First/last game times describe endpoints, not global interpolation extrema.
     With allow_partial, an audited boundary can retain independent actors
     alongside explicit issues. A partial result still has valid=False.
+
+    on_change receives (section, record offset, state) for the baseline and
+    each changed assignment. Discard rows for actors absent from the result.
+    A counter change alone does not establish a kill/victim relationship.
     """
     query = select_native_query(frames, cutoff)
     audit = query.audit
@@ -115,6 +120,7 @@ def read_native_stats(
         entity = struct.unpack_from('>I', payload, ref_offset)[0]
         if entity not in wanted:
             continue
+        changed = False
         try:
             if record.opcode == 0x040b:
                 persistent_layers[entity] = f'{location}: actor destruction requested; native cleanup boundary unobserved'
@@ -137,6 +143,7 @@ def read_native_stats(
                 states[entity] = [_integer(struct.unpack_from('>f', payload, offset)[0])
                                   for offset in (298, 302, 306, 310)]
                 problems.pop(entity, None)
+                changed = True
                 continue
             attribute = record.opcode == 0x041c
             index_offset = 12 if attribute else 8
@@ -160,9 +167,15 @@ def read_native_stats(
             updated = states[entity][slot] + value if mode == 0 else value
             if attribute and updated < 0:
                 raise ValueError('negative attribute count requires unproved clamp bounds')
-            states[entity][slot] = updated if attribute else max(updated, 0)
+            updated = updated if attribute else max(updated, 0)
+            changed = updated != states[entity][slot]
+            states[entity][slot] = updated
         except ValueError as exc:
             problems[entity] = f'{location}: {exc}'
+        finally:
+            # Observer exceptions must not be caught as malformed input.
+            if changed and on_change is not None and entity not in problems and entity not in persistent_layers:
+                on_change(section, record.offset, NativePlayerStats(entity, *states[entity]))
     if allow_partial and (problems or persistent_layers or len(states) != len(ids)):
         problems.update(persistent_layers)
         issues = actor_issues(ids, states, problems)
