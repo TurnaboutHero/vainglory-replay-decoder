@@ -36,6 +36,18 @@ The observation uses this structure, with one row per recorded player:
 }
 ```
 
+## Review tournament OCR separately
+
+The optional `vg.ocr.tournament_ocr` utility reads text tokens. A centered
+victory or defeat banner goes in `result_display` and leaves `winner` null.
+A scoreboard can be open while play continues. A single clock token appears
+in `duration_display`, and only a clock below the corresponding banner can
+supply `duration_seconds`. That number describes the screen clock. Team
+scores require a unique count between the banner and each team's gold label.
+Screens lacking a recognized result banner stay in `--raw-output` for review.
+Check each image, capture stage, roster and side mapping before using any
+OCR output. This utility does not supply a manual observation.
+
 ## Supply the observations
 
 Use `vg.core.stat_evidence.frame_scope(load_frames(replay_file))` for the recording scope.
