@@ -21,6 +21,8 @@ except ImportError:
 
 RESULT_WORDS = {"VICTORY", "DEFEAT", "勝利", "敗北", "胜利", "失败", "승리", "패배"}
 UI_WORDS = {"REPLAY", "RATE", "SOCIAL", "FINISH", "SHARE"} | RESULT_WORDS
+GOLD_LABEL = re.compile(r"[0-9]+(?:\.[0-9]+)?[ ]*[kK]")
+CS_LABEL = re.compile(r"(?:CS\s*:?\s*[0-9]+|[0-9]+\s*CS)", re.IGNORECASE)
 
 
 @dataclass
@@ -58,15 +60,6 @@ def _is_kda(text: str) -> Optional[str]:
     return f"{match.group(1)}/{match.group(2)}/{match.group(3)}"
 
 
-def _parse_gold(text: str) -> Optional[int]:
-    cleaned = text.lower().replace("o", "0").replace("O", "0")
-    match = re.search(r"(\d+(?:\.\d+)?)\s*k", cleaned)
-    if not match:
-        return None
-    value = float(match.group(1))
-    return int(value * 1000)
-
-
 def _parse_time(text: str) -> Optional[int]:
     match = re.fullmatch(r"([0-9]{1,2}):([0-5][0-9])", text)
     if not match:
@@ -84,14 +77,6 @@ def _parse_int(text: str) -> Optional[int]:
         return int(cleaned)
     except ValueError:
         return None
-
-
-def _fix_cs(value: int) -> int:
-    if 400 <= value <= 999:
-        value = value % 100
-    if value >= 1000:
-        value = int(str(value)[-3:])
-    return value
 
 
 def _tokenize(results: List[Any]) -> List[Token]:
@@ -122,9 +107,8 @@ def _cluster_rows(tokens: List[Token], height: int) -> List[List[Token]]:
 def _extract_player_from_row(tokens: List[Token]) -> Dict[str, Any]:
     name_parts: List[Tuple[float, str]] = []
     kda: Optional[str] = None
-    kda_x: Optional[float] = None
-    gold: Optional[int] = None
-    numbers: List[Tuple[float, int]] = []
+    gold_labels: List[str] = []
+    cs_values: List[Optional[int]] = []
 
     for token in sorted(tokens, key=lambda t: t.x):
         text = token.text
@@ -135,26 +119,20 @@ def _extract_player_from_row(tokens: List[Token]) -> Dict[str, Any]:
         kda_match = _is_kda(text)
         if kda_match:
             kda = kda_match
-            kda_x = token.x
             prefix = text.split(kda_match, 1)[0].strip()
             if prefix:
                 name_parts.append((token.x, prefix))
             continue
 
-        maybe_gold = _parse_gold(text)
-        if maybe_gold is not None:
-            gold = maybe_gold
+        if kda is not None:
+            # An icon outside the OCR text can change the last column's meaning.
+            if GOLD_LABEL.fullmatch(text):
+                gold_labels.append(text)
+            elif CS_LABEL.fullmatch(text):
+                cs_values.append(_parse_int(text))
             continue
 
-        number = _parse_int(text)
-        if number is not None and "/" not in text:
-            if kda_x is None:
-                name_parts.append((token.x, text))
-            elif token.x > kda_x:
-                numbers.append((token.x, number))
-            continue
-
-        if re.search(r"[A-Za-z_]", text):
+        if re.search(r"[A-Za-z0-9_]", text):
             name_parts.append((token.x, text))
 
     name_parts = sorted(name_parts, key=lambda x: x[0])
@@ -176,18 +154,14 @@ def _extract_player_from_row(tokens: List[Token]) -> Dict[str, Any]:
         if len(parts) == 3:
             kills, deaths, assists = (int(parts[0]), int(parts[1]), int(parts[2]))
 
-    cs = None
-    if numbers:
-        cs_candidate = max(numbers, key=lambda x: x[0])[1]
-        cs = _fix_cs(cs_candidate)
-
     return {
         "name": name_text or None,
         "kills": kills,
         "deaths": deaths,
         "assists": assists,
-        "gold": gold,
-        "minion_kills": cs,
+        "gold": None,
+        "gold_display": gold_labels[0] if len(gold_labels) == 1 else None,
+        "minion_kills": cs_values[0] if len(cs_values) == 1 else None,
     }
 
 
@@ -195,7 +169,7 @@ def _header_score(header: List[Token], banner: Token, side: int) -> Optional[int
     """Require a single count between the result and that side's gold label."""
     row = [t for t in header if (t.x - banner.x) * side > 0
            and abs(t.y - banner.y) <= (t.h + banner.h) / 2]
-    totals = [t for t in row if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?[ ]*[kK]", t.text)]
+    totals = [t for t in row if GOLD_LABEL.fullmatch(t.text)]
     if len(totals) != 1:
         return None
     counts = [t for t in row if (totals[0].x - t.x) * side > 0
@@ -325,26 +299,18 @@ def main(argv: Optional[List[str]] = None) -> int:
             continue
 
         players: Dict[str, Any] = {}
-        for player in parsed["left"]:
-            players[player["name"]] = {
-                "team": "left",
-                "hero_name": "Unknown",
-                "kills": player["kills"],
-                "deaths": player["deaths"],
-                "assists": player["assists"],
-                "gold": player["gold"],
-                "minion_kills": player["minion_kills"],
-            }
-        for player in parsed["right"]:
-            players[player["name"]] = {
-                "team": "right",
-                "hero_name": "Unknown",
-                "kills": player["kills"],
-                "deaths": player["deaths"],
-                "assists": player["assists"],
-                "gold": player["gold"],
-                "minion_kills": player["minion_kills"],
-            }
+        for side in ("left", "right"):
+            for player in parsed[side]:
+                players[player["name"]] = {
+                    "team": side,
+                    "hero_name": "Unknown",
+                    "kills": player["kills"],
+                    "deaths": player["deaths"],
+                    "assists": player["assists"],
+                    "gold": player["gold"],
+                    "gold_display": player["gold_display"],
+                    "minion_kills": player["minion_kills"],
+                }
 
         matches.append({
             "replay_name": vgr.stem.rsplit(".", 1)[0],

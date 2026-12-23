@@ -72,7 +72,9 @@ class TestTournamentOCR(unittest.TestCase):
                 (game / 'sample.0.vgr').touch()
 
             def read(filename):
-                tokens = [(box(500, 50), '2:01', 1.0)]
+                tokens = [(box(500, 50), '2:01', 1.0),
+                          (box(66, 140), 'Sample', 1.0), (box(166, 140), '2/3/1', 1.0),
+                          (box(250, 140), '5.3k', 1.0), (box(354, 140), '420', 1.0)]
                 if Path(filename).parent.name == 'confirmed':
                     tokens.append((box(500, 25), 'Victory', 1.0))
                 return tokens
@@ -84,9 +86,43 @@ class TestTournamentOCR(unittest.TestCase):
             self.assertEqual(len(matches), 1)
             self.assertEqual(matches[0]['match_info']['duration_seconds'], 121)
             self.assertIsNone(matches[0]['match_info']['winner'])
+            player = matches[0]['players']['Sample']
+            self.assertIsNone(player['minion_kills'])
+            self.assertIsNone(player['gold'])
+            self.assertEqual(player['gold_display'], '5.3k')
             images = json.loads(raw.read_text(encoding='utf-8'))['images']
             self.assertEqual(len(images), 2)
             self.assertEqual(sum(image['match_info']['duration_seconds'] is None for image in images), 1)
+
+    def test_trailing_numbers_are_not_self_identifying_cs(self):
+        for value in ('0', '123', '450', '1250', 'Bounty 345', 'CS -5'):
+            with self.subTest(value=value):
+                tokens = [self.token('Sample', 30), self.token('3/1/2', 90),
+                          self.token('3.7k', 150), self.token(value, 210)]
+                row = tournament_ocr._extract_player_from_row(tokens)
+                self.assertIsNone(row['minion_kills'])
+                self.assertEqual((row['kills'], row['deaths'], row['assists']), (3, 1, 2))
+
+    def test_explicit_cs_is_never_truncated_or_selected_from_conflicts(self):
+        tokens = [self.token('Sample', 30), self.token('3/1/2', 90)]
+        for value, expected in [('CS 0', 0), ('CS: 415', 415), ('1005 CS', 1005)]:
+            with self.subTest(value=value):
+                row = tournament_ocr._extract_player_from_row(
+                    tokens + [self.token(value, 150), self.token('29', 210)])
+                self.assertEqual(row['minion_kills'], expected)
+        row = tournament_ocr._extract_player_from_row(
+            tokens + [self.token('CS 15', 150), self.token('CS 12', 205)])
+        self.assertIsNone(row['minion_kills'])
+
+    def test_abbreviated_gold_stays_a_label(self):
+        tokens = [self.token('Rookie', 30), self.token('0/1/0', 90), self.token('4.0k', 150)]
+        row = tournament_ocr._extract_player_from_row(tokens)
+        self.assertIsNone(row['gold'])
+        self.assertEqual(row['gold_display'], '4.0k')
+        self.assertEqual(row['name'], 'Rookie')
+        for other in ('4.2k', '5k'):
+            duplicate = tournament_ocr._extract_player_from_row(tokens + [self.token(other, 170)])
+            self.assertIsNone(duplicate['gold_display'])
 
     def test_build_mapping_includes_png_pairs(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:

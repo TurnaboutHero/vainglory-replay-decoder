@@ -48,6 +48,12 @@ Screens lacking a recognized result banner stay in `--raw-output` for review.
 Check each image, capture stage, roster and side mapping before using any
 OCR output. This utility does not supply a manual observation.
 
+An unlabelled number can belong to different columns depending on the icon.
+The OCR mapper sets `minion_kills` only for a single token explicitly labelled
+as CS. Review icon-only columns on the original image and enter verified counts
+in the manual observation. The mapper preserves an abbreviated player gold label
+in `gold_display` and leaves the exact `gold` field null.
+
 ## Supply the observations
 
 Use `vg.core.stat_evidence.frame_scope(load_frames(replay_file))` for the recording scope.
