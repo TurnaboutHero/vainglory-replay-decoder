@@ -1,6 +1,8 @@
 """Exercise the public entry point with generated recordings only."""
 
 from contextlib import redirect_stderr, redirect_stdout
+import base64
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -11,10 +13,12 @@ from tests.test_flow_export import sample
 from tests.test_match_timeline import end
 from tests.test_native_inventory import anchor, consume, grant, packet, stack
 from tests.test_native_stats import resource
+from tests.test_timeline_view import Page
 from vg.decoder_v2.decode_match import main
 from vg.decoder_v2.match_timeline import decode_timeline
 from vg.decoder_v2.player_growth import analyze_growth, decode_growth
 from vg.decoder_v2.player_state import decode_player_state
+from vg.decoder_v2.timeline_view import render_timeline
 
 
 def recording(size=3):
@@ -26,7 +30,7 @@ def recording(size=3):
 
 
 class GrowthExportTests(unittest.TestCase):
-    formats = ('growth-json',)
+    formats = ('growth-json', 'growth-html')
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -108,3 +112,49 @@ class GrowthExportTests(unittest.TestCase):
             self.assertFalse(self.export()['players'])
         self.tail.rename(self.root / 'private input.2.vgr')
         self.assertFalse(self.export()['players'])
+
+    def test_local_html_embeds_exact_json_and_preserves_previous_modes(self):
+        self.replay.write_bytes(recording()[0])
+        target = self.root / 'comparison.html'
+        with redirect_stdout(io.StringIO()):
+            main([str(self.replay), '--format', 'growth-html', '-o', str(target)])
+        html = self.export('growth-html')
+        self.assertEqual(target.read_text(encoding='utf-8').rstrip(), html.rstrip())
+        page = Page(html)
+        timeline, flow, growth, script = page.scripts
+        for raw, fmt in zip((timeline, flow, growth), ('timeline-json', 'flow-json', 'growth-json')):
+            self.assertEqual(json.loads(raw), self.export(fmt))
+        self.assertEqual([a.get('type') for t, a in page.tags if t == 'script'],
+                         ['application/json'] * 3 + [None])
+        ids = [a['id'] for _, a in page.tags if 'id' in a]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertIn('g-title', ids)
+        self.assertIn('flow-title', ids)
+        for _, attrs in page.tags:
+            self.assertFalse(set(attrs) & {'src', 'href', 'action', 'srcset'})
+            self.assertFalse(any(key.startswith('on') for key in attrs))
+        for hidden in ('innerHTML', 'fetch(', 'localStorage', 'XMLHttpRequest', 'eval('):
+            self.assertNotIn(hidden, script)
+        csp = next(a['content'] for t, a in page.tags if a.get('http-equiv') == 'Content-Security-Policy')
+        style = html.split('<style>', 1)[1].split('</style>', 1)[0]
+        for kind, content in [('script', script), ('style', style)]:
+            stamp = base64.b64encode(hashlib.sha256(content.encode()).digest()).decode()
+            self.assertIn(f"{kind}-src 'sha256-{stamp}'", csp)
+        for fmt in ('timeline-html', 'flow-html'):
+            original = self.export(fmt)
+            self.assertNotIn('g-title', original)
+            self.assertNotIn('updateGrowth', original)
+            self.assertNotIn('growth-data', original)
+
+    def test_dynamic_text_remains_inert_and_unavailable_view_never_adds_players(self):
+        self.replay.write_bytes(recording()[0])
+        timeline = decode_timeline(self.replay)
+        text = '</script><img src=x>'
+        timeline['players'][0]['hero'] = text
+        html = render_timeline(timeline, include_growth=True)
+        self.assertNotIn(text, html)
+        self.assertEqual(json.loads(Page(html).scripts[2])['players'][0]['hero'], text)
+        self.tail.write_bytes(self.replay.read_bytes())
+        blocked = json.loads(Page(self.export('growth-html')).scripts[2])
+        self.assertEqual(blocked['status'], 'unavailable')
+        self.assertEqual(blocked['players'], [])

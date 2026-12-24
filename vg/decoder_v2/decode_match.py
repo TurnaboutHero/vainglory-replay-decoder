@@ -184,7 +184,7 @@ def decode_match_debug(replay_file: str, *, at_game_time: Optional[float] = None
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Decode native recorded player state, or request explicit final-safe/debug output.")
     parser.add_argument("replay_file", help="Path to .0.vgr replay file")
-    reports = ("timeline-json", "timeline-html", "flow-json", "flow-html", "growth-json")
+    reports = ("timeline-json", "timeline-html", "flow-json", "flow-html", "growth-json", "growth-html")
     parser.add_argument(
         "--format",
         choices=("state-json", "safe-json", "debug-json", *reports),
@@ -192,7 +192,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="state-json (default) reports native recorded state. safe-json retains conservative final "
              "decisions. timeline-json and timeline-html export changes for a whole recording. "
              "flow-json and flow-html summarize sustained leads and changes in team gaps. "
-             "growth-json exports player curves and observed inventories.",
+             "growth-json and growth-html compare player curves and observed inventories.",
     )
     parser.add_argument("-o", "--output", help="Optional output file path")
     parser.add_argument("--display-evidence", help="Scoped terminal-display receipt; observations remain unverified.")
@@ -260,9 +260,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         if replay_sections(replay) != sections:
             raise ReplayOutputError(replay, 'Replay section set changed after preflight', 'input_changed')
         try:
-            if args.format in ("timeline-html", "flow-html"):
+            if args.format in ("timeline-html", "flow-html", "growth-html"):
                 from .timeline_view import render_timeline
-                payload = render_timeline(payload_obj, include_flow=args.format == "flow-html")
+                payload = render_timeline(payload_obj, include_flow=args.format == "flow-html",
+                                          include_growth=args.format == "growth-html")
             elif timeline:
                 payload = json.dumps(payload_obj, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
             else:
