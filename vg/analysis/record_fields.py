@@ -129,6 +129,9 @@ def wire_fields(form):
 
 def project(record: VGRRecord, fields, alias):
     """Return wire values aligned to a variant's fields, omitting raw identifiers."""
+    if (record.content_length != 2 + len(record.payload)
+            or fields != wire_fields((record.opcode, len(record.payload)))):
+        raise ValueError('fields require an exact wire layout')
     native = decode_fields(record) if record.opcode in _NATIVE else {}
     values = []
     for field in fields:
