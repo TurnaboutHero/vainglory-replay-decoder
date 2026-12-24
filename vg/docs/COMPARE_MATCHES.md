@@ -133,9 +133,11 @@ or documented match references group alternate sources. A conservative
 player changes even when offsets, cuts or idle padding differ. Review these
 collisions. This is a heuristic and can suppress independent identical records.
 Conflicting mode, size, known versions or winners quarantine the entire connected
-group. Otherwise prefer a final screen, an observed side, explicit version,
-complete fields and higher screen coverage, in that order. Ties retain the
-first input. No fields are copied between sources.
+group. Two documented winning sides for the same image in the manifest also
+quarantine its group, even if different roster mappings produce the same local
+team number. Missing sides do not conflict. Otherwise prefer a final screen,
+an observed side, explicit version, complete fields and higher screen coverage,
+in that order. Ties retain the first input. No fields are copied between sources.
 
 The counting unit is one retained recording per group. Exact recorded mode,
 team size, stage and explicit version define a stratum. Unknown versions can
