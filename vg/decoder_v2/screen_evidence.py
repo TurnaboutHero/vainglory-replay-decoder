@@ -194,18 +194,22 @@ def _conflicts(manifest):
     return bad, frame_owners(items, reserved)
 
 
-def audit_screens(paths, observations, screens):
+def audit_screens(paths, observations, screens, *, pages=None):
     """Bind local manifests once. Discard every review not selected by the pairing gates."""
     if observations is None or screens is None:
         raise ValueError('paired_inputs_required')
     starts, guard, manifest, images = _sources(paths, observations, screens)
     contested, conflicts = _conflicts(manifest)
-    inspected = {}
+    inspected, previews = {}, {}
 
     def inspect(game, doc, frames, obs):
         if obs['screen_sha256'] in contested:
             raise Withheld('screen_conflict')
         inspected[game['id']] = _inspect(game, doc, frames, obs, images, conflicts)
+        if pages is not None:
+            from .evidence_export import detail_page
+
+            previews[game['id']] = detail_page(doc, obs)
 
     inputs, scopes, chosen = _scan(starts, manifest, images, inspect=inspect)
     games = [inspected[c.game['id']] for c in chosen]
@@ -216,6 +220,8 @@ def audit_screens(paths, observations, screens):
                   duplicate_labels=sum(g['duplicates'] for g in games),
                   counter_windows=sum(len(g['windows']) for g in games))
     guard.recheck()
+    if pages is not None:
+        pages.update((g['id'], previews[g['id']]) for g in games)
     return dict(schema_version='decoder_v2.screen_evidence.v1', inputs=inputs, counts=counts,
                 max_gap_seconds=MAX_GAP_SECONDS, games=games, server_result_certified=False,
                 **summarize(games)), guard

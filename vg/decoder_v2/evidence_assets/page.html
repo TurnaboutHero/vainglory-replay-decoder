@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-$script_hash'; style-src 'sha256-$style_hash'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>VGR · 화면과 기록 대조</title>
+<style>$css</style>
+</head>
+<body data-linked="$linked">
+<a href="#panel" class="skip">선택한 경기로 이동</a>
+<header>
+  <div class="frame bar">
+    <span class="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path fill="#96ecdc" d="M1 6h7l8 15 8-15h7L18 29h-4z"/><path fill="#fff" d="M12 6h8l-4 8z"/></svg>VGR</span>
+    <span class="bar-title">화면 검증</span>
+    <span class="local">오프라인 · 개인용</span>
+    <a href="#guide">확인 방법</a>
+  </div>
+</header>
+<main class="frame">
+  <section aria-labelledby="heading">
+    <div class="headline"><h1 id="heading">화면과 기록 대조</h1><p id="scope"></p></div>
+    <div class="stats" id="overview"></div>
+    <details id="summary">
+      <summary>전체 근거와 비교 분모</summary>
+      <div id="coverage"></div>
+      <p>화면과 리플레이를 짝지은 경기가 기준입니다. 승리 진영과 시계는 최종 화면만 비교합니다. 중간 화면은 해당 시점까지만 읽습니다. 화면에 보인 팀 킬 합계는 선수별 수치와 대조한 뒤에만 표시합니다.</p>
+      <p id="scope-note"></p>
+      <p id="events-note"></p>
+    </details>
+  </section>
+  <div class="layout">
+    <aside aria-label="경기 선택">
+      <div class="row"><h2>경기 목록</h2><span id="count" role="status"></span></div>
+      <div class="controls">
+        <label>모드<select id="size"><option value="">전체</option><option value="3">3v3</option><option value="5">5v5</option></select></label>
+        <label>화면<select id="stage"><option value="">전체</option><option value="final">최종</option><option value="mid">중간</option></select></label>
+      </div>
+      <label>검토 항목<select id="focus">
+        <option value="">모든 경기</option><option value="winner">승리 진영 근거 있음</option>
+        <option value="unknown">승리 진영 모호</option><option value="delta">시계 불일치</option>
+        <option value="unmapped">시계 환산 불가</option><option value="cue">종료 단서 있음</option>
+        <option value="complex">복수 변화 또는 재기록</option><option value="clips">장면 라벨 있음</option>
+        <option value="gap">기록 공백</option></select></label>
+      <div class="mobile-picker"><label>경기<select id="match"></select></label></div>
+      <nav id="list" aria-label="일치하는 경기"></nav>
+      <button class="reset" id="reset">필터 초기화</button>
+    </aside>
+    <article id="panel" tabindex="-1" aria-labelledby="match-title">
+      <div class="row"><h2 id="match-title" aria-live="polite"></h2><div class="buttons"><button id="prev" aria-label="이전 경기">←</button><button id="next" aria-label="다음 경기">→</button></div></div>
+      <div id="detail">
+        <div class="scores" id="board"></div>
+        <div id="results"></div>
+        <p id="clock-note" class="note"></p>
+        <details id="boundary"><summary>종료 요청과 파일 끝</summary><div id="boundary-data"></div></details>
+        <section class="queue" aria-labelledby="queue-title">
+          <div class="row"><h3 id="queue-title">카운터 변화</h3><span id="windows"></span></div>
+          <p>가로축은 기록 시각입니다. 같은 때 바뀐 킬과 데스도 누가 누구를 처치했는지 증명하지 않습니다.</p>
+          <div class="tools">
+            <label>변화 유형<select id="pattern"><option value="">모든 변화</option><option value="same_tick">킬·데스 각 1회</option><option value="single">한쪽만 변화</option><option value="complex">복수 변화 또는 재기록</option></select></label>
+            <label>선수<select id="actor"></select></label>
+          </div>
+          <div id="counter-body">
+            <div id="scale"><svg id="chart" role="img" aria-label="킬과 데스가 바뀐 기록 시각"></svg></div>
+            <div class="legend"><span>킬</span><span>데스</span><span id="range-note"></span></div>
+            <div id="stepping"><button id="back" aria-label="이전 변화">←</button>
+              <label class="sr" for="step">검토할 변화 순서</label><input type="range" min="1" max="1" id="step" value="1">
+              <button id="forward" aria-label="다음 변화">→</button>
+            </div>
+            <div class="instant" id="instant" aria-live="polite"></div>
+            <div id="changes"></div>
+            <p class="hint" id="hint"></p>
+          </div>
+          <p id="none" hidden>조건에 맞는 변화가 없습니다.</p>
+        </section>
+        <section class="labels" aria-labelledby="labels-title">
+          <h3 id="labels-title">직접 확인한 장면</h3>
+          <div id="statuses"></div><div id="events"></div>
+        </section>
+      </div>
+    </article>
+  </div>
+  <section class="bottom">
+    <details id="input-audit"><summary>입력별 포함·제외 사유</summary><div id="sources"></div></details>
+    <details id="guide">
+      <summary>다음 화면을 검증하는 방법</summary>
+      <ol>
+        <li>원본 조각의 순서와 내용을 보존하고 양 팀 명단, 모드, 경기와 화면의 연결을 별도로 확인합니다. 경기별 선수 별칭은 서로 공유되지 않습니다.</li>
+        <li>기록을 보기 전에 연속된 전·중·후 화면에서 시계와 명시적인 킬 알림, 킬·데스 전후 숫자 또는 오브젝트 명칭·변화·진영을 읽습니다. 아이콘 옆의 누적 숫자만으로 사건을 만들 수 없습니다.</li>
+        <li>최종 화면의 승패 문구, 어느 쪽을 보고 있었는지 보여 주는 별도 근거, 항복 문구 또는 수정 파편, 전체 재생과 탐색 여부를 구분합니다. 수정 표시가 빠져도 항복으로 분류하지 않습니다.</li>
+        <li>시계 투영은 화면 정수 초와 대조하는 후보입니다. 재생 속도 가정은 실제 배속 증명이 아닙니다. 서버 판정과 랭크, 정확한 종료 시각은 이 자료로 확정할 수 없습니다.</li>
+      </ol>
+    </details>
+  </section>
+</main>
+<footer class="frame">VGR　/　로컬 화면 검증　·　개인용 통계가 포함되어 있습니다.</footer>
+<script type="application/json" id="evidence">$data</script>
+<script>$script</script>
+</body>
+</html>
