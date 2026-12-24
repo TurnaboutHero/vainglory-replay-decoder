@@ -11,7 +11,7 @@ import re
 from statistics import fmean, median
 
 from .player_growth import analyze_growth
-from .timeline_checks import WINDOW_SECONDS, analysis_blocker, valid_number
+from .timeline_checks import MAX_GAP_SECONDS, WINDOW_SECONDS, analysis_blocker, valid_number
 
 
 FIELDS = ('kills', 'deaths', 'assists', 'minion_kills', 'net_worth')
@@ -57,7 +57,12 @@ def _prefix(doc, obs):
     _check(all(valid_number(t) for t in times) and times[0] <= target <= times[-1], 'unmapped_time')
     count = sum(t <= target for t in times)
     _check(all(t <= target for t in times[:count]), 'ambiguous_time')
-    _check(count == len(ticks) or ticks[count - 1][1] < ticks[count][1], 'ambiguous_time')
+    if count < len(ticks):
+        # Check both neighbors before clipping hides the gap. An exact observation
+        # at the left edge needs no evidence from the other side of the break.
+        interval = ticks[count][1] - ticks[count - 1][1]
+        _check(interval > 0, 'ambiguous_time')
+        _check(times[count - 1] == target or interval <= MAX_GAP_SECONDS, 'ambiguous_time')
     return dict(doc, clock=dict(doc['clock'], ticks=ticks[:count]),
                 changes=[c for c in doc['changes'] if c['tick'] < count],
                 team_series=[r for r in doc['team_series'] if r['tick'] < count],

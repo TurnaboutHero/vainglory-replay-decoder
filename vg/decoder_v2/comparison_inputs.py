@@ -13,7 +13,7 @@ from vg.core.replay_output import ReportInputs
 from vg.core.stat_evidence import frame_scope
 from vg.core.vgr_records import VGRRecordError, iter_records
 
-from .comparison_stats import Withheld, build_game, summarize
+from .comparison_stats import SIDES, Withheld, build_game, summarize
 from .match_timeline import decode_timeline
 from .player_growth import _HOLD
 from .timeline_checks import MAX_GAP_SECONDS, WINDOW_SECONDS
@@ -38,6 +38,17 @@ def _observations(path):
             raise ValueError('invalid_or_repeated_scope')
         by_scope[key] = obs
     return by_scope
+
+
+def _conflicting_winner_screens(manifest):
+    """Compare literal sides before a local team mapping can hide disagreement."""
+    winners = defaultdict(set)
+    for obs in (manifest or {}).values():
+        image, side = obs.get('screen_sha256'), obs.get('winner_side')
+        if (isinstance(image, str) and obs.get('stage') == 'final'
+                and obs.get('winner_basis') == 'documented_screen_side' and side in SIDES):
+            winners[image].add(side)
+    return {image for image, sides in winners.items() if len(sides) > 1}
 
 
 def _annotation(manifest, scope, screens):
@@ -79,6 +90,7 @@ class _Candidate:
     signature: bytes
     annotation: dict
     page: str | None
+    disputed_screen: bool = False
 
     def keys(self):
         yield 'observations', self.signature
@@ -114,8 +126,9 @@ def _components(candidates):
 
 def _resolved(candidates):
     for group in _components(candidates):
-        if any(len({c.game[k] for c in group if c.game[k] is not None}) > 1
-               for k in ('mode', 'size', 'winner', 'version')):
+        disputed = any(c.disputed_screen for c in group)
+        if disputed or any(len({c.game[k] for c in group if c.game[k] is not None}) > 1
+                           for k in ('mode', 'size', 'winner', 'version')):
             for c in group:
                 c.audit.update(status='excluded', reason='conflicting_observations')
             continue
@@ -183,6 +196,7 @@ def _sources(paths, observations, screens):
 def _scan(starts, manifest, hashes, *, linked=False, inspect=None):
     """Share pairing and duplicate rejection. Only chosen rows may be reported."""
     audit, candidates, scopes = [], [], {}
+    disputed_screens = _conflicting_winner_screens(manifest)
     for i, start in enumerate(starts, 1):
         row = {'id': f'M{i:03d}', 'status': 'excluded'}
         audit.append(row)
@@ -196,6 +210,7 @@ def _scan(starts, manifest, hashes, *, linked=False, inspect=None):
             row['reason'] = 'replay_malformed'
         else:
             if c:
+                c.disputed_screen = c.annotation.get('screen_sha256') in disputed_screens
                 candidates.append(c)
     chosen = sorted(_resolved(candidates), key=lambda c: int(c.game['id'][1:]))
     return audit, scopes, chosen

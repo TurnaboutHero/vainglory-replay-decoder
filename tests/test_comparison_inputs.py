@@ -79,6 +79,40 @@ class InputTests(unittest.TestCase):
         self.assertFalse(conflict['cohorts'])
         self.assertEqual([v['reason'] for v in conflict['inputs']], ['conflicting_observations'] * 2)
 
+    def test_same_screen_opposite_winners_even_if_both_map_to_team_one(self):
+        p = self.make()
+        q = self.make('other', p.read_bytes() + packet(190, 0xffff))
+        a, b = self.obs(p), self.obs(q)
+        a.update(winner_side='blue', winner_basis='documented_screen_side')
+        b.update(winner_side='orange', winner_basis='documented_screen_side')
+        for row in b['rows']:
+            row['side'] = 'orange' if row['side'] == 'blue' else 'blue'
+        b['rows'].reverse()
+        for paths in ([p, q], [q, p]):
+            for observations in ((a, b), (b, a)):
+                with self.subTest(first=paths[0].stem, winner=observations[0]['winner_side']):
+                    data = self.selected(paths, *observations)
+                    self.assertEqual([r['reason'] for r in data['inputs']], ['conflicting_observations'] * 2)
+                    self.assertFalse(data['games'] or data['cohorts'])
+
+        # Another screen can have a different viewpoint. Both still document team one.
+        b['screen_sha256'] = self.obs(q, b'another view')['screen_sha256']
+        data = self.selected([p, q], a, b)
+        self.assertEqual((data['counts']['duplicate'], data['games'][0]['winner']), (1, 1))
+
+    def test_same_screen_missing_or_repeated_winner_does_not_create_a_conflict(self):
+        p = self.make()
+        q = self.make('other', p.read_bytes() + packet(190, 0xffff))
+        a, b = self.obs(p), self.obs(q)
+        a.update(winner_side='orange', winner_basis='documented_screen_side')
+        for repeated in (False, True):
+            if repeated:
+                b.update(winner_side='orange', winner_basis='documented_screen_side')
+            data = self.selected([q, p, p], b, a)
+            self.assertEqual((data['counts']['included'], data['counts']['duplicate']), (1, 2))
+            self.assertEqual(data['cohorts'][0]['known_winners'], 1)
+            self.assertEqual(data['games'][0]['winner'], 2)
+
     def test_screen_reuse_and_explicit_unmatched_cases(self):
         p = self.make()
         q = self.make('second', p.read_bytes() + packet(190, 0xffff))
@@ -126,6 +160,16 @@ class InputTests(unittest.TestCase):
         self.assertEqual(len(data['games']), 1)
         self.assertEqual([r['reason'] for r in data['inputs'][:4]],
                          ['missing_end', 'replay_empty', 'missing_start', 'replay_gap'])
+
+    def test_mid_screen_gap_excludes_only_the_unreachable_sample(self):
+        p = self.make(data=sample()[0] + packet(260, 0xffff))
+        q = self.make('other', recording(5)[0])
+        a, b = self.obs(p), self.obs(q, b'other')
+        a.update(stage='mid', at_game_time=210)
+        data = self.selected([p, q], a, b)
+        self.assertEqual(data['inputs'][0]['reason'], 'ambiguous_time')
+        self.assertEqual([g['id'] for g in data['games']], ['M002'])
+        self.assertEqual([c['size'] for c in data['cohorts']], [5])
 
     def test_soft_content_collision_with_different_bytes_is_held_for_review(self):
         p = self.make()
