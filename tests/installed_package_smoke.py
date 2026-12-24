@@ -16,6 +16,36 @@ from tests.test_screen_evidence import case, manifest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+SCOREBOARD_SMOKE = r"""
+import http.client, json, pathlib, re, struct, sys, threading
+from vg.scoreboard.server import LocalServer
+
+recording = pathlib.Path(sys.argv[1]).read_bytes()
+manifest = json.dumps([None, False, [["demo.0.vgr", len(recording)]]]).encode()
+body = struct.pack(">I", len(manifest)) + manifest + recording
+with LocalServer() as server:
+    thread = threading.Thread(target=server.serve_forever, args=(0.01,))
+    thread.start()
+    try:
+        client = http.client.HTTPConnection(*server.server_address, timeout=30)
+        client.request("GET", "/")
+        page = client.getresponse().read()
+        token = re.search(rb'name="vgr-session" content="([^"]+)"', page).group(1).decode()
+        client.request("POST", "/api/scoreboard", body, {
+            "Content-Type": "application/vnd.vgr.scoreboard",
+            "Origin": server.url, "X-VGR-Session": token})
+        response = client.getresponse()
+        game = json.loads(response.read())
+        client.close()
+        assert response.status == 200 and game["team_size"] == 3
+        assert [s["kills"] for s in game["teams"]] == [4, 13]
+        assert game["winner"] is None and game["teams"][0]["players"][0]["name"] is None
+    finally:
+        server.shutdown()
+        thread.join()
+"""
+
+
 def run(wheel: Path) -> None:
     # Inspect the exact wheel before installing it. Do not ship protected/private inputs.
     with zipfile.ZipFile(wheel) as archive:
@@ -25,6 +55,9 @@ def run(wheel: Path) -> None:
         assert "vg/decoder_v2/timeline_assets/page.html" in names
         assert "vg/decoder_v2/comparison_assets/viewer.js" in names
         assert "vg/decoder_v2/evidence_assets/label.css" in names
+        for asset in ("index.html", "board.css", "board.js", "example.json"):
+            assert "vg/scoreboard/assets/" + asset in names
+        assert "vg/scoreboard/worker.py" in names
         assert any(name.endswith(".dist-info/licenses/LICENSE") for name in names)
         assert not any(name.startswith(("vg/docs/", "vg/data/", "vg/output/", "tests/"))
                        or name.lower().endswith((".vgr", ".exe", ".dll", ".png"))
@@ -61,7 +94,7 @@ def run(wheel: Path) -> None:
         def cli(name: str) -> Path:
             return scripts / (name + ".exe" if os.name == "nt" else name)
 
-        for command in ("vgr", "vgr-batch", "vgr-index", "vgr-compare", "vgr-review"):
+        for command in ("vgr", "vgr-batch", "vgr-index", "vgr-compare", "vgr-review", "vgr-web"):
             assert "usage:" in check(cli(command), "--help").stdout.lower()
 
         state_path = replay_root / "reports/state.json"
@@ -90,6 +123,9 @@ def run(wheel: Path) -> None:
         review_root = cwd / "synthetic review"
         review_root.mkdir()
         review_replay, observation = case(review_root)
+        original = review_replay.read_bytes()
+        check(python, "-I", "-B", "-c", SCOREBOARD_SMOKE, review_replay)
+        assert review_replay.read_bytes() == original
         observations = manifest(review_root, observation)
         review_archive = review_root / "review.zip"
         check(cli("vgr-review"), review_replay, "--observations", observations,
@@ -98,7 +134,7 @@ def run(wheel: Path) -> None:
             assert "index.html" in review.namelist()
         assert hashlib.sha256(replay.read_bytes()).hexdigest() == before
         print("Installed wheel smoke passed: CLI, module compatibility, state, HTML, "
-              "batch/index/comparison/evidence, input unchanged.")
+              "batch/index/comparison/evidence, local scoreboard, input unchanged.")
 
 
 if __name__ == "__main__":
