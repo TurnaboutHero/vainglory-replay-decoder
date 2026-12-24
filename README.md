@@ -91,6 +91,16 @@ Inventory snapshots do not establish purchases, item effects or match outcomes.
 python -X utf8 -B -m vg.decoder_v2.history_db heroes --db private/history.sqlite3 -o private/heroes.html
 ```
 
+For an [offline record inspector](vg/docs/RECORD_INSPECTOR.md), browse every
+framed record including unknown layouts and unchanged observations. Jump by
+section, offset, tick or timestamp and compare the player state on both sides.
+Keep all exports private. The optional raw output includes original bytes.
+
+```sh
+python -X utf8 -B -m vg.decoder_v2.inspect_records "replays/match.0.vgr" --format html -o "reports/records.html"
+python -X utf8 -B -m vg.decoder_v2.inspect_records "replays/match.0.vgr" --format jsonl -o "reports/records.jsonl.gz"
+```
+
 To check a collection offline, use a separate existing reports directory.
 
 ```sh

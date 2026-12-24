@@ -1,0 +1,202 @@
+"""Public API joining the wire index, typed projections and sparse state."""
+
+from collections import Counter
+from dataclasses import asdict
+import hashlib
+from pathlib import Path
+import struct
+
+from vg.analysis.record_fields import REFERENCES, layout, project, wire_fields
+from vg.core.native_query import AuditedFrames
+from vg.core.replay_input import ReplayInputError, numbered_sections
+from vg.core.replay_output import ReportInputs, ReplayOutputError
+from .player_state import _read_player_state, _StateHistory
+from .record_ledger import Ledger
+from .record_state import StateIndex
+from .timeline_checks import MAX_GAP_SECONDS
+
+
+SCHEMA = 'decoder_v2.record_inspection.v1'
+
+
+class Inspection:
+    """An immutable input snapshot plus local indexes. No client or network."""
+
+    def __init__(self, start: Path | str):
+        self.path = Path(start)
+        self.paths = numbered_sections(self.path)
+        files = tuple(path for _, path in self.paths)
+        for path in files:
+            if path.is_symlink() or not path.is_file():
+                raise ReplayInputError('input_unreadable', path, 'expected regular section files')
+        self.inputs = ReportInputs(files=files, reserved_replays=(self.path,))
+        history = _StateHistory()
+        try:
+            state = _read_player_state(self.path, history=history)
+        except ReplayInputError as exc:
+            if exc.code not in ('replay_empty', 'replay_malformed'):
+                raise
+            # Normal product readers reject an empty section or malformed
+            # start. Retain the admissible prefixes for structural inspection.
+            state = None
+            history.frames = AuditedFrames(tuple((i, path.read_bytes()) for i, path in self.paths))
+            if history.frames.query.valid:
+                raise
+        frames = history.frames
+        self.recheck()
+        for (section, data), (n, path), identity in zip(frames, self.paths, self.inputs.identities, strict=True):
+            if section != n or identity is None or hashlib.sha256(data).hexdigest() != identity.digest:
+                raise ReplayOutputError(path, 'source snapshot changed', 'input_changed')
+        self.book = Ledger(frames)
+        self.state = StateIndex(self.book, state, history)
+        self.layouts = [layout(*form) for form in self.book.forms]
+        self.fields = [wire_fields(form) for form in self.book.forms]
+        # First encounter in wire order gives deterministic, recording-local
+        # aliases. A common number in different namespaces never links them.
+        self._aliases = {k: {} for k in REFERENCES}
+        refs = [[f for f in fields if f.encoding in REFERENCES] for fields in self.fields]
+        prior = {}
+        self.buff = {'first_ref': Counter(), 'second_ref': Counter()}
+        for seq, variant in enumerate(self.book.codes):
+            if refs[variant]:
+                wire = self.book.wire(seq)
+                for field in refs[variant]:
+                    value = struct.unpack_from('>I', wire, 10 + field.offset)[0]
+                    if self.book.clock.valid and field.encoding == 'actor':
+                        form = self.book.forms[variant]
+                        if form[0] in (0x03f2, 0x03f3) and 0 < value < 0xffffffff:
+                            prior.setdefault(value, seq)
+                        if form == (0x043f, 34):
+                            reason = ('reserved' if value in (0, 0xffffffff) else
+                                      'prior_spawn' if value in prior else 'unresolved')
+                            self.buff[field.name][reason] += 1
+                    group = self._aliases[field.encoding]
+                    if value not in group:
+                        group[value] = REFERENCES[field.encoding] + str(len(group) + 1)
+
+        self.spawns = {self._aliases['actor'][a]: n for a, n in prior.items()}
+        for actor, (_, key) in self.state.labels.items():
+            if actor in prior:
+                self.spawns[key] = prior[actor]
+
+    def recheck(self):
+        self.inputs.recheck()
+        if self.paths != numbered_sections(self.path):
+            raise ReplayOutputError(self.path, 'section set changed', 'input_changed')
+
+    def alias(self, seq, namespace, value):
+        if value in (0, 0xffffffff):
+            return 'zero' if value == 0 else 'sentinel'
+        if namespace == 'actor' and value in self.state.labels:
+            first, key = self.state.labels[value]
+            if seq >= first:
+                return key
+        return self._aliases[namespace][value]
+
+    def values(self, seq):
+        fields = self.fields[self.book.codes[seq]]
+        if not fields:
+            return []
+        return project(self.book.record(seq), fields, lambda k, n: self.alias(seq, k, n))
+
+    def summary(self, *, raw=False):
+        book = self.book
+        typed = typed_bytes = 0
+        variants = []
+        for form, desc in zip(book.forms, self.layouts):
+            count = book.variants[form]
+            n = sum(f['end'] - f['start'] for f in desc['fields'])
+            typed += count if n else 0
+            typed_bytes += count * n
+            variants.append(dict(**desc, count=count))
+        return dict(
+            schema_version=SCHEMA, recording=book.scope if raw else 'R1', private_bytes=raw,
+            producer_build=None, server_tick=None, winner=None, duration_seconds=None,
+            coverage=dict(sections=len(book.sections), records=len(book), ticks=book.tick_count,
+                          opcodes=len({op for op, width in book.forms}), variants=len(book.forms),
+                          bytes=book.size, framed=book.framed_bytes, unframed=book.unframed,
+                          header_and_opcode_bytes=10 * len(book), typed_records=typed,
+                          opaque_records=len(book) - typed, typed_payload_bytes=typed_bytes,
+                          unparsed_payload_bytes=book.framed_bytes - 10 * len(book) - typed_bytes,
+                          state_records=len(self.state.fields.at), review_records=len(self.state.fields.notes),
+                          state_fields=dict(self.state.fields.counts)),
+            framing_issues=book.issues, missing_sections=book.missing,
+            clock=dict(status=book.clock.status, detail=book.clock.reason, projected=book.mapped,
+                       reversals=book.reversals, gaps_before=list(book.gaps), gap_limit_seconds=MAX_GAP_SECONDS),
+            buff_references=self.buff if book.clock.valid else None,
+            players=self.state.profiles, progression=self.state.xp.summary(), variants=variants,
+            sections=[asdict(section) for section in book.sections.values()])
+
+    def row(self, seq: int, *, snapshot=False, raw=False):
+        """JSON-friendly record with exact source position and optional two-sided state."""
+        position = self.book.position(seq)
+        variant = self.book.codes[seq]
+        desc = self.layouts[variant]
+        row = dict(type='record', recording=self.book.scope if raw else 'R1',
+                   **asdict(position), variant=variant, kind=desc['kind'],
+                   fields=[dict(f, value=v) for f, v in zip(desc['fields'], self.values(seq), strict=True)],
+                   unparsed=desc['unparsed'], writes=self.state.fields.at.get(seq, []),
+                   notes=self.state.fields.notes.get(seq, []), progression=self.state.xp.trace.get(seq, []))
+        for field in row['fields']:
+            if field['encoding'] == 'actor':
+                prior = self.spawns.get(field['value'])
+                if prior is not None and prior < seq:
+                    field['prior_spawn'] = prior
+        if snapshot:
+            row.update(before=self.state.fields.seek(seq, before=True), after=self.state.fields.seek(seq))
+        if raw:
+            row['wire_hex'] = self.book.wire(seq).hex()
+        return row
+
+    def select(self, *, start=0, stop=None, section=None, tick=None, opcodes=(), payload_length=None,
+               kind=None, group=None, reference=None, family=None, state_field=None, index=None):
+        """Intersect filters without changing global row numbers or state context."""
+        if stop is None:
+            stop = len(self.book)
+        if not 0 <= start <= stop <= len(self.book):
+            raise IndexError('invalid range')
+        if section is not None:
+            part = self.book.sections[section]
+            start, stop = max(start, part.start), min(stop, part.stop)
+        if tick is not None:
+            a, b = self.book.tick_bounds(tick)
+            start, stop = max(start, a), min(stop, b)
+        if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review'):
+            raise ValueError('unknown group')
+        valid = {i for i, desc in enumerate(self.layouts)
+                 if (not opcodes or desc['opcode'] in opcodes)
+                 and (payload_length is None or payload_length == desc['payload_length'])
+                 and (kind is None or desc['kind'] == kind)
+                 and (family is None or desc['reference_family'] == family)
+                 and (group != 'opaque' or not desc['fields'])
+                 and (group != 'typed' or desc['fields'])
+                 and (group != 'residual' or desc['unparsed'])}
+        for seq in range(start, stop):
+            if self.book.codes[seq] not in valid:
+                continue
+            if group == 'state' and seq not in self.state.fields.at:
+                continue
+            if group == 'review' and seq not in self.state.fields.notes:
+                continue
+            if group == 'xp' and seq not in self.state.xp.trace:
+                continue
+            if group == 'unchanged' and not any(w[-1] == 'unchanged' for w in self.state.fields.at.get(seq, ())):
+                continue
+            if state_field:
+                if group == 'review':
+                    if not any(f == state_field for f, _ in self.state.fields.notes[seq]):
+                        continue
+                elif not any(w[1] == state_field and (group != 'unchanged' or w[-1] == 'unchanged')
+                             and (not reference or w[0] == reference)
+                             for w in self.state.fields.at.get(seq, ())):
+                    continue
+            if index is not None:
+                desc = self.layouts[self.book.codes[seq]]
+                if desc['kind'] not in ('attribute_operand', 'resource_operand', 'state_bits'):
+                    continue
+                field = next(f for f in desc['fields'] if f['name'] == 'index')
+                if self.book.wire(seq)[10 + field['start']] != index:
+                    continue
+            if reference and reference not in self.values(seq):
+                continue
+            yield seq

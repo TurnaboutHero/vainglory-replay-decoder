@@ -1,0 +1,156 @@
+// Optional, offline interaction checks. All replays here are synthetic.
+'use strict';
+const {chromium} = require('playwright');
+const {execFileSync} = require('node:child_process');
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os');
+const assert = require('node:assert/strict');
+const {pathToFileURL} = require('node:url');
+
+const generate = String.raw`
+from pathlib import Path
+import struct, sys
+from tests.test_native_inventory import anchor, packet
+from tests.test_native_roster import roster
+from tests.test_native_stats import resource, attribute
+from tests.test_record_fields import hero, delta
+from vg.decoder_v2.inspect_records import main
+from vg.decoder_v2.record_inspection import Inspection
+from vg.decoder_v2.record_view import render
+
+d = Path(sys.argv[1])
+p = d / 'x.0.vgr'
+h = bytearray(hero())
+struct.pack_into('>II', h, 10, 243, 42)
+s = bytearray(hero(2, 7, 10))
+struct.pack_into('>II', s, 10, 243, 42)
+struct.pack_into('>f', s, 10 + 298, 1)  # repeated snapshot agrees with the last kill counter
+bad = b'</script><script>alert("injected")</script>'
+p.write_bytes(anchor(0,0) + roster(7,b'PrivateName') + h + attribute(1, 0, mode=1)
+              + attribute(1, 1) + resource(1,17,index=8) + delta() + s
+              + packet(2,0xffff,bad) * 2048 + packet(3,0x043f,struct.pack('>II26x',7,0xffffffff))
+              + attribute(3, 0))  # a zero delta is not a fresh measurement
+# Stamp the model operations and check at the same time, in the original order.
+p.write_bytes(p.read_bytes().replace(delta(), packet(1, 0x0434, delta()[10:]), 1)
+              .replace(s, packet(1, 0x03f3, s[10:]), 1))
+def export(file, *opts):
+    assert main([str(p), '--format', 'html', '-o', str(d / file), *opts]) == 0
+export('private.html','--raw')
+x = Inspection(p)
+x.state.profiles[0]['hero'] = bad.decode()
+(d/'main.html').write_text(render(x), encoding='utf-8')
+p.write_bytes(anchor(0, 10) + packet(2,7))
+p.with_name('x.1.vgr').write_bytes(anchor(2, 3))
+export('mixed.html')
+p.with_name('x.1.vgr').write_bytes(b'')
+p.write_bytes(b'bad')
+export('empty.html')
+`;
+
+async function test(browser, dir, width) {
+  const mobile = width < 700;
+  const context = await browser.newContext({offline:true, locale:'ko-KR', serviceWorkers:'block',
+    isMobile:mobile, hasTouch:mobile, viewport:{width, height:900}});
+  const page = await context.newPage(), errors = [];
+  page.setDefaultTimeout(9000);
+  page.on('pageerror', e => errors.push(e.name));
+  page.on('dialog', async dialog => { errors.push('dialog'); await dialog.dismiss(); });
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('request', req => {if (!/^(file|blob):/.test(req.url())) errors.push('network');});
+  const el = id => page.locator(id);
+  const run = id => mobile ? el(id).tap() : el(id).press('Enter');
+  const go = async (file,hash='') => {
+    await page.goto(pathToFileURL(path.join(dir,file)).href + hash);
+    await page.waitForSelector('#app');
+  };
+  const at = async n => page.waitForSelector('#detail[data-record="' + n + '"]');
+  const jump = async (axis, value) => {
+    await el('#axis').selectOption(axis);
+    await el('#where').fill(String(value));
+    await run('#jump button');
+  };
+  const fit = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  try {
+    await go('main.html','#record=2049');
+    await at(2049);
+    await fit();
+    await run('#tickFirst');
+    await at(8);
+    await run('#tickLast');
+    await at(2055);
+    await run('#next');
+    await at(2056);
+    await run('#body button[title]');
+    await at(2);
+    await jump('offset','0/0');
+    await at(0);
+    await jump('tick',1);
+    await at(3);
+    if (!mobile) {
+      await page.keyboard.press('ArrowRight');
+      await at(4);
+    }
+    await jump('time',1);
+    await at(7);
+    await run('[data-tab="xp"]');
+    assert.equal(await el('#body tr').count(),4);
+    assert.equal(await el('#body td').getByText('일치',{exact:true}).count(),3);
+    assert((await el('#body').textContent()).includes('후속 관측'));
+    await fit();
+    await el('#group').selectOption('unchanged');
+    await el('#metric').selectOption('kills');
+    await el('#ref').fill('p1');
+    await at(3);
+    assert.equal(await el('#list button').count(),2);
+    await run('[data-tab="state"]');
+    assert((await el('#body').textContent()).includes('동일값'));
+    await jump('seq',2057);
+    await at(2057);
+    assert((await el('#body table tbody tr:first-child').textContent()).includes('이전값'));
+    await jump('seq',3);
+    await at(3);
+    await el('#ref').fill('missing');
+    await page.waitForSelector('#detail',{state:'hidden'});
+    assert((await el('#list').textContent()).includes('없습니다'));
+    await run('#clear');
+    await at(3);
+    await run('[data-tab="fields"]');
+    await el('#group').selectOption('opaque');
+    await at(8);
+    await run('#forward');
+    await at(20);
+    await run('#back');
+    await at(8);
+    assert.equal(await el('[data-tab="raw"]').isVisible(),false);
+    await run('#audit');
+    assert((await el('#help').textContent()).includes('페이로드'));
+    assert((await el('#help').textContent()).includes('갱신하지 않은 연산 1건'));
+    await run('#close');
+    await go('private.html','#record=8');
+    await at(8);
+    await run('[data-tab="raw"]');
+    assert((await el('#body pre').textContent()).includes('3c 2f'));
+    await fit();
+    await go('mixed.html');
+    await at(0);
+    assert((await el('#warning').textContent()).includes('시계'));
+    await jump('game',10);
+    assert((await el('#notice').textContent()).includes('시계'));
+    await go('empty.html');
+    assert(await el('#empty').isVisible());
+    await run('#audit');
+    assert((await el('#help').textContent()).includes('truncated_header'));
+    assert.deepEqual(errors, []);
+    console.log('record inspector offline viewport',width,'passed');
+  } finally { await context.close(); }
+}
+(async()=>{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'inspection-'));
+  try {
+    execFileSync(process.env.PYTHON || 'python3',['-B','-c',generate,dir],
+                 {cwd:path.resolve(__dirname,'..')});
+    const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+    try {
+      for(const w of [1440,390,320]) await test(browser,dir,w);
+    } finally { await browser.close(); }
+  } finally { fs.rmSync(dir,{force:true, recursive:true}); }
+})().catch(e=>{console.error(e);process.exitCode=1;});
