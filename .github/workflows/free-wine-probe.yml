@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      WINEDEBUG: '-all'
+      WINEDEBUG: 'err+all,warn+module,warn+winediag'
       WINEDLLOVERRIDES: 'mscoree,mshtml='
       LIBGL_ALWAYS_SOFTWARE: '1'
     steps:
@@ -47,15 +47,16 @@ jobs:
           #include <stdio.h>
           static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcA(h,m,w,l); }
           int main(void) {
+            puts("PROBE_ENTER"); fflush(stdout);
             HINSTANCE inst=GetModuleHandleA(NULL);
             WNDCLASSA wc={0}; wc.lpfnWndProc=proc; wc.hInstance=inst; wc.lpszClassName="FreeWineSyntheticProbe"; wc.style=CS_OWNDC;
-            if(!RegisterClassA(&wc)) return 2;
+            if(!RegisterClassA(&wc)) { fprintf(stderr,"RegisterClass error %lu\n",GetLastError()); return 2; }
             HWND hwnd=CreateWindowA(wc.lpszClassName,"Wine PE32 OpenGL probe",WS_OVERLAPPEDWINDOW|WS_VISIBLE,80,70,640,480,NULL,NULL,inst,NULL);
-            if(!hwnd) return 3;
+            if(!hwnd) { fprintf(stderr,"CreateWindow error %lu\n",GetLastError()); return 3; } puts("WINDOW_OK"); fflush(stdout);
             HDC dc=GetDC(hwnd);
             PIXELFORMATDESCRIPTOR p={0}; p.nSize=sizeof(p);p.nVersion=1;p.dwFlags=PFD_DRAW_TO_WINDOW|PFD_SUPPORT_OPENGL|PFD_DOUBLEBUFFER;p.iPixelType=PFD_TYPE_RGBA;p.cColorBits=24;p.cDepthBits=24;p.iLayerType=PFD_MAIN_PLANE;
-            int f=ChoosePixelFormat(dc,&p); if(!f||!SetPixelFormat(dc,f,&p)) return 4;
-            HGLRC rc=wglCreateContext(dc);if(!rc||!wglMakeCurrent(dc,rc)) return 5;
+            int f=ChoosePixelFormat(dc,&p); if(!f||!SetPixelFormat(dc,f,&p)) { fprintf(stderr,"PixelFormat error %lu\n",GetLastError()); return 4; } puts("PIXEL_FORMAT_OK"); fflush(stdout);
+            HGLRC rc=wglCreateContext(dc);if(!rc||!wglMakeCurrent(dc,rc)) { fprintf(stderr,"WGL context error %lu\n",GetLastError()); return 5; }
             printf("WGL_OK renderer=%s version=%s\n",glGetString(GL_RENDERER),glGetString(GL_VERSION));fflush(stdout);
             RECT rect; GetClientRect(hwnd,&rect);glViewport(0,0,rect.right,rect.bottom);
             for(int i=0;i<120;i++) { MSG msg;while(PeekMessageA(&msg,NULL,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageA(&msg);} glClearColor(0.0f,0.35f,0.85f,1);glClear(GL_COLOR_BUFFER_BIT);glEnable(GL_SCISSOR_TEST);glScissor(40,40,180,150);glClearColor(0.95f,0.15f,0.10f,1);glClear(GL_COLOR_BUFFER_BIT);glDisable(GL_SCISSOR_TEST);SwapBuffers(dc);Sleep(200); }
@@ -77,12 +78,26 @@ jobs:
           xdpyinfo | grep -E 'dimensions:|depth of root window:'
           wine --version
           glxinfo -B | tee renderer.txt
-          timeout 100 wineboot -u >wineboot.log 2>&1
-          timeout 45 wine probe.exe >probe.log 2>&1 &
+          timeout 100 wineboot -u >wineboot.log 2>&1 || { cat wineboot.log; exit 1; }
+          echo 'Prefix initialization completed'
+          wineserver -p 120
+          timeout 90 wine cmd /c echo WINE_CMD_OK >wine-cmd.log 2>&1 || { cat wine-cmd.log; exit 1; }
+          tail -n 30 wine-cmd.log
+          grep -q WINE_CMD_OK wine-cmd.log
+          timeout 125 wine probe.exe >probe.log 2>&1 &
           probe_pid=$!
-          for i in $(seq 1 20); do if grep -q WGL_OK probe.log && xwininfo -name 'Wine PE32 OpenGL probe' >window.txt 2>&1; then break; fi; sleep 1; done
-          cat probe.log
-          grep -q WGL_OK probe.log
+          for i in $(seq 1 90); do
+            if grep -q WGL_OK probe.log && xwininfo -name 'Wine PE32 OpenGL probe' >window.txt 2>&1; then break; fi
+            if ! kill -0 "$probe_pid" 2>/dev/null; then
+              rc=0; wait "$probe_pid" || rc=$?
+              echo "Probe exited before WGL readiness: $rc"
+              tail -n 100 probe.log
+              exit 1
+            fi
+            sleep 1
+          done
+          tail -n 100 probe.log
+          grep -q WGL_OK probe.log || { echo 'Timed out waiting for WGL readiness'; xwininfo -root -tree; exit 1; }
           wid=$(sed -n 's/.*Window id: \(0x[0-9a-fA-F]*\).*/\1/p' window.txt | head -1)
           test -n "$wid"
           import -window "$wid" capture.png
