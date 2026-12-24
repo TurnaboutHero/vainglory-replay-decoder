@@ -130,7 +130,7 @@ def _resolved(candidates):
         yield best
 
 
-def _candidate(start, row, scopes, manifest, screen_hashes, linked):
+def _candidate(start, row, scopes, manifest, screen_hashes, linked, inspect=None):
     if not start.name.endswith('.0.vgr'):
         raise Withheld('missing_start')
     parts = replay_sections(start, require_contiguous=True)
@@ -146,6 +146,8 @@ def _candidate(start, row, scopes, manifest, screen_hashes, linked):
     obs = _annotation(manifest, scope, screen_hashes)
     mode = recorded_game_mode(iter_records(frames[0][1]))
     game = build_game(doc, row['id'], mode, obs)
+    if inspect is not None:
+        inspect(game, doc, frames, obs)
     page = None
     if linked:
         from .timeline_view import render_timeline
@@ -178,19 +180,14 @@ def _sources(paths, observations, screens):
     return starts, sources, manifest, {hashlib.sha256(p.read_bytes()).hexdigest() for p in images}
 
 
-def collect(paths, observations=None, screens=None, *, linked=False):
-    """Return a sanitized report, optional linked detail pages and input guard.
-
-    With a manifest only paired rows enter the study. Without one, an audited
-    end request permits a recording endpoint but no assertion of a final result.
-    """
-    starts, sources, manifest, hashes = _sources(paths, observations, screens)
+def _scan(starts, manifest, hashes, *, linked=False, inspect=None):
+    """Share pairing and duplicate rejection. Only chosen rows may be reported."""
     audit, candidates, scopes = [], [], {}
     for i, start in enumerate(starts, 1):
         row = {'id': f'M{i:03d}', 'status': 'excluded'}
         audit.append(row)
         try:
-            c = _candidate(start, row, scopes, manifest, hashes, linked)
+            c = _candidate(start, row, scopes, manifest, hashes, linked, inspect)
         except ReplayInputError as exc:
             row['reason'] = exc.code
         except Withheld as exc:
@@ -201,6 +198,17 @@ def collect(paths, observations=None, screens=None, *, linked=False):
             if c:
                 candidates.append(c)
     chosen = sorted(_resolved(candidates), key=lambda c: int(c.game['id'][1:]))
+    return audit, scopes, chosen
+
+
+def collect(paths, observations=None, screens=None, *, linked=False):
+    """Return a sanitized report, optional linked detail pages and input guard.
+
+    With a manifest only paired rows enter the study. Without one, an audited
+    end request permits a recording endpoint but no assertion of a final result.
+    """
+    starts, sources, manifest, hashes = _sources(paths, observations, screens)
+    audit, scopes, chosen = _scan(starts, manifest, hashes, linked=linked)
     games = [c.game for c in chosen]
     pages = {c.game['id']: c.page for c in chosen if c.page is not None}
     sources.recheck()
