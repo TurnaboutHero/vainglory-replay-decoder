@@ -1,0 +1,105 @@
+"""Exercise the built wheel, not imports from the source checkout."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import venv
+import zipfile
+
+from tests.test_product_quickstart import make_fixture
+from tests.test_screen_evidence import case, manifest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(wheel: Path) -> None:
+    # Inspect the exact wheel before installing it. Do not ship protected/private inputs.
+    with zipfile.ZipFile(wheel) as archive:
+        names = set(archive.namelist())
+        assert "vg/core/native_inventory_definitions.json" in names
+        assert "vg/core/native_roster_definitions.json" in names
+        assert "vg/decoder_v2/timeline_assets/page.html" in names
+        assert "vg/decoder_v2/comparison_assets/viewer.js" in names
+        assert "vg/decoder_v2/evidence_assets/label.css" in names
+        assert any(name.endswith(".dist-info/licenses/LICENSE") for name in names)
+        assert not any(name.startswith(("vg/docs/", "vg/data/", "vg/output/", "tests/"))
+                       or name.lower().endswith((".vgr", ".exe", ".dll", ".png"))
+                       for name in names)
+
+    with tempfile.TemporaryDirectory(prefix="vgr installed ") as tmp:
+        cwd = Path(tmp)
+        assert not cwd.is_relative_to(ROOT), "Smoke must run outside checkout"
+        replay_root = cwd / "synthetic fixture"
+        make_fixture(replay_root)
+        replay = replay_root / "replays/demo.0.vgr"
+        before = hashlib.sha256(replay.read_bytes()).hexdigest()
+
+        env_root = cwd / "venv"
+        venv.EnvBuilder(with_pip=True).create(env_root)
+        scripts = env_root / ("Scripts" if os.name == "nt" else "bin")
+        python = scripts / ("python.exe" if os.name == "nt" else "python")
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME")}
+        env["PYTHONUTF8"] = "1"
+
+        def check(*args: str | Path) -> subprocess.CompletedProcess:
+            result = subprocess.run([str(a) for a in args], cwd=cwd, env=env,
+                                    capture_output=True, text=True, encoding="utf-8",
+                                    timeout=120)
+            assert result.returncode == 0, (
+                f"{args}: {result.returncode}\n{result.stdout}\n{result.stderr}"
+            )
+            return result
+
+        check(python, "-m", "pip", "install", "--no-index", "--no-deps", wheel)
+        import_path = check(python, "-c", "import vg.decoder_v2.decode_match as m; print(m.__file__)")
+        assert Path(import_path.stdout.strip()).is_relative_to(env_root)
+
+        def cli(name: str) -> Path:
+            return scripts / (name + ".exe" if os.name == "nt" else name)
+
+        for command in ("vgr", "vgr-batch", "vgr-index", "vgr-compare", "vgr-review"):
+            assert "usage:" in check(cli(command), "--help").stdout.lower()
+
+        state_path = replay_root / "reports/state.json"
+        check(cli("vgr"), replay, "-o", state_path)
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        assert state["schema_version"] == "decoder_v2.player_state.v3"
+        assert state["support_status"] == "supported"
+        player = state["players"][0]
+        assert (player["name"], player["hero_name"], player["kills"], player["deaths"],
+                player["assists"], player["minion_kills"]) == ("PlayerOne", "Ringo", 6, 2, 3, 100)
+        assert not state["definitive_analysis"]["eligible"]
+        for format in ("timeline-html", "flow-html", "growth-html"):
+            path = replay_root / f"reports/{format}.html"
+            check(cli("vgr"), replay, "--format", format, "-o", path)
+            assert "<html" in path.read_text(encoding="utf-8").lower()
+        legacy_path = replay_root / "reports/module-state.json"
+        check(python, "-m", "vg.decoder_v2.decode_match", replay, "-o", legacy_path)
+        assert json.loads(legacy_path.read_text(encoding="utf-8")) == state
+        for command, path in (("vgr-batch", "batch.json"), ("vgr-index", "index.json")):
+            check(cli(command), replay_root / "replays", "-o", replay_root / "reports" / path)
+            assert (replay_root / "reports" / path).is_file()
+        check(cli("vgr-compare"), replay_root / "replays", "--format", "zip", "-o",
+              replay_root / "reports/compare.zip")
+        with zipfile.ZipFile(replay_root / "reports/compare.zip") as comparison:
+            assert "index.html" in comparison.namelist()
+        review_root = cwd / "synthetic review"
+        review_root.mkdir()
+        review_replay, observation = case(review_root)
+        observations = manifest(review_root, observation)
+        review_archive = review_root / "review.zip"
+        check(cli("vgr-review"), review_replay, "--observations", observations,
+              "--screens", review_root / "screens", "--format", "zip", "-o", review_archive)
+        with zipfile.ZipFile(review_archive) as review:
+            assert "index.html" in review.namelist()
+        assert hashlib.sha256(replay.read_bytes()).hexdigest() == before
+        print("Installed wheel smoke passed: CLI, module compatibility, state, HTML, "
+              "batch/index/comparison/evidence, input unchanged.")
+
+
+if __name__ == "__main__":
+    run(Path(sys.argv[1]).resolve(strict=True))
