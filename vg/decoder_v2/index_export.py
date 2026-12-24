@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 from typing import Dict, Final, List, Optional, assert_never, override
 
+from vg.core.cli_encoding import configure_cli_encoding
 from vg.core.replay_output import (
     ReplayOutputError, validate_output_sources, validate_report_outputs, write_report_output,
 )
@@ -192,6 +193,7 @@ def build_index_ready_export(
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    configure_cli_encoding()
     parser = argparse.ArgumentParser(description="Export index-safe fields from decoder_v2.")
     parser.add_argument("base_path", help="Replay root directory")
     parser.add_argument(

@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 from typing import Dict, List, Optional
 
+from vg.core.cli_encoding import configure_cli_encoding
 from vg.core.batch_result import InputResult, batch_report
 from vg.core.analysis_eligibility import partition_definitive_analysis
 from vg.core.replay_input import ReplayInputError, discover_replay_files, replay_input_id
@@ -157,6 +158,7 @@ def decode_state_batch(base_path: str, *, inputs: BatchInputs | None = None,
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    configure_cli_encoding()
     parser = argparse.ArgumentParser(description="Batch decode replays conservatively with decoder_v2.")
     parser.add_argument("base_path", help="Replay root directory")
     parser.add_argument("-o", "--output", help="Optional output JSON path")

@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 import sys
 
+from vg.core.cli_encoding import configure_cli_encoding
 from vg.core.replay_input import ReplayInputError
 from vg.core.replay_output import ReplayOutputError, write_report_output
 from .evidence_export import render_review
@@ -11,6 +12,7 @@ from .screen_evidence import audit_screens
 
 
 def main(argv=None):
+    configure_cli_encoding()
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('sources', nargs='+', type=Path, help='directories or explicit .0.vgr files')
     parser.add_argument('--observations', required=True, type=Path,

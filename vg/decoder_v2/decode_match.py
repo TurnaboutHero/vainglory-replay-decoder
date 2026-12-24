@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from vg.core.cli_encoding import configure_cli_encoding
 from vg.core.vgr_parser import VGRParser
 from vg.core.recorded_mode import nominal_layout
 from vg.core.display_values import DisplayEvidenceError, parse_display_evidence
@@ -182,6 +183,7 @@ def decode_match_debug(replay_file: str, *, at_game_time: Optional[float] = None
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    configure_cli_encoding()
     parser = argparse.ArgumentParser(description="Decode native recorded player state, or request explicit final-safe/debug output.")
     parser.add_argument("replay_file", help="Path to .0.vgr replay file")
     reports = ("timeline-json", "timeline-html", "flow-json", "flow-html", "growth-json", "growth-html")

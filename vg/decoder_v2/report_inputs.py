@@ -18,8 +18,16 @@ class PreparedTruth:
 
 def truth_reference_key(reference: str, document: str | Path) -> str:
     windows = PureWindowsPath(reference)
-    if (windows.drive or '\\' in reference) and (os.name != 'nt' or windows.is_absolute()):
+    if (windows.drive or '\\' in reference) and os.name != 'nt':
         return stored_path_key(reference)
+    if os.name == 'nt' and windows.is_absolute():
+        # A native temp directory may have an 8.3 path (RUNNER~1); the
+        # enumerated replay uses the canonical long spelling. Resolve local
+        # filesystem references on the document's drive, not foreign UNC
+        # or another drive recorded as metadata.
+        document_drive = Path(document).absolute().drive
+        if windows.drive.casefold() != document_drive.casefold() or windows.drive.startswith('\\\\'):
+            return stored_path_key(reference)
     path = Path(reference)
     resolved = str((path if path.is_absolute() else Path(document).parent / path).resolve())
     return stored_path_key(resolved) if os.name == 'nt' else resolved
