@@ -26,7 +26,7 @@ def _integers(values, n):
 class CounterIndex:
     """A review queue indexed by reachable record cutoffs, truncated at the screen."""
 
-    def __init__(self, doc, through):
+    def __init__(self, doc, through, *, observations=None):
         self.teams = {p['key']: p['team'] for p in doc['players']}
         self.ticks = doc['clock']['ticks'][:through + 1]
         self.mapped = doc['clock']['status'] == 'accepted'
@@ -34,14 +34,19 @@ class CounterIndex:
                      t[1] - self.ticks[i - 1][1] > MAX_GAP_SECONDS}
         self.split_times = {a[1] for a, b in zip(self.ticks, self.ticks[1:])
                             if a[1] == b[1] and a[2] != b[2]}
-        self.windows = list(self._changes(doc['changes']))
+        self.windows = list(self._changes(doc['changes'], observations))
 
-    def _changes(self, changes):
+    def _changes(self, changes, observations):
         # All writes at one record second (including section ties) have the
         # same inclusive cutoff. Never use an initial value as an increment.
         last = {t[1]: i for i, t in enumerate(self.ticks)}
         current = {}
         reset = {last[self.ticks[i][1]] for i in self.gaps}
+        # Public changes are sparse and may defer a baseline to a later roster
+        # record. After a gap use direct field observations, bounded by the same
+        # section prefix. A late roster is never evidence of a fresh count.
+        first = min(self.gaps) if observations is not None and self.gaps else len(self.ticks)
+        visible = {}
         pending = defaultdict(lambda: defaultdict(list))
         for change in changes:
             key = change.get('player')
@@ -50,7 +55,15 @@ class CounterIndex:
             tick = last[self.ticks[change['tick']][1]]
             for field in ('kills', 'deaths'):
                 if field in change['values']:
-                    pending[tick][key, field].append(change['values'][field])
+                    visible.setdefault((key, field), tick)
+                    if tick < first:
+                        pending[tick][key, field].append(change['values'][field])
+        if first < len(self.ticks):
+            cutoffs = {(s, t): last[t] for s, t, _ in self.ticks[first:]}
+            for section, time, key, field, value in observations:
+                tick = cutoffs.get((section, time))
+                if tick is not None and (key, field) in visible:
+                    pending[tick][key, field].append(value)
         for i in sorted(reset | pending.keys()):
             if i in reset:
                 current.clear()
@@ -62,7 +75,12 @@ class CounterIndex:
                     current.pop((key, field), None)
                     continue
                 current[key, field] = new
-                if old is None or (new == old and len(values) == 1):
+                if old is None or i <= visible[key, field]:
+                    continue
+                if i >= first:
+                    # Collapse identical reads, preserving same-cutoff corrections.
+                    values = [v for prev, v in zip([old] + values, values) if v != prev]
+                if not values or (new == old and len(values) == 1):
                     continue
                 status = ('multiple_writes' if len(values) > 1 else 'decrease' if new < old else
                           'jump' if new - old > 1 else 'unit')

@@ -160,7 +160,12 @@ recording version or proves that an event occurred.
   mapping or a seek excludes that comparison. Separate supplied-speed
   counts prevent a blended result from hiding its smaller denominator.
 - `counters.csv` lists changes at inclusive record cutoffs. Initial values
-  and the first value after a record gap over five seconds set baselines.
+  and the first observation of each field after a record gap over five
+  seconds set baselines. An unchanged absolute assignment or a matching
+  field in a repeated snapshot can restore that baseline without changing
+  the timeline. A zero delta, a carried value or an update to another field
+  cannot. A checkpoint and a change at the same cutoff cannot establish
+  both a missing baseline and an increment.
   Repeated writes, decreases and jumps stay separate from unit increments.
   Equal record times with differing projections have no single game time.
   A shared timestamp never creates a killer, victim or objective.

@@ -77,6 +77,52 @@ class EventTests(unittest.TestCase):
         self.assertFalse(CounterIndex(self.doc, 10).windows)
         self.assertEqual(self.review(kill())['events'][0]['alignment'], 'gap')
 
+    def test_checkpoints_respect_gaps_and_inclusive_section_ties(self):
+        ticks = self.doc['clock']['ticks']
+        ticks[2:] = [[0, 110, 10], [1, 110, 10], [1, 111, 11], [1, 112, 12],
+                     [1, 120, 20], [1, 121, 21]]
+        self.doc['changes'] += [write(7, 'P1', kills=3), write(7, 'P2', deaths=6)]
+        # The first two observations share a cutoff. The later section is
+        # outside a prefix ending at tick 2. Nothing carries across gap two.
+        writes = [(1, 111, 'P1', 'kills', 2), (1, 111, 'P2', 'deaths', 5),
+                  (1, 121, 'P1', 'kills', 3), (1, 121, 'P2', 'deaths', 6)]
+        checks = [(0, 110, 'P1', 'kills', 1), (1, 110, 'P2', 'deaths', 4)] + writes
+        self.assertFalse(CounterIndex(self.doc, 2, observations=checks).windows)
+        row, = CounterIndex(self.doc, 7, observations=checks).windows
+        self.assertEqual((row['tick'], row['increments']), (4, 2))
+        # A first checkpoint alongside a change cannot create a unit window.
+        checks = [(1, 111, 'P1', 'kills', 1), (1, 111, 'P2', 'deaths', 5)] + writes
+        self.assertFalse(CounterIndex(self.doc, 7, observations=checks).windows)
+
+    def test_equal_reads_are_not_corrections_but_a_return_to_baseline_is(self):
+        for tick in self.doc['clock']['ticks'][3:]:
+            tick[1] += 6
+        for counts, status in (((1, 2, 2), 'unit'), ((1, 2, 2, 1), 'multiple_writes')):
+            with self.subTest(counts=counts):
+                checks = [(0, 109, 'P1', 'kills', 1)] + [(0, 110, 'P1', 'kills', n) for n in counts]
+                row, = CounterIndex(self.doc, 10, observations=checks).windows
+                self.assertEqual(row['changes'][0]['status'], status)
+
+    def test_unusable_checkpoints_do_not_create_windows(self):
+        for tick in self.doc['clock']['ticks'][3:]:
+            tick[1] += 6
+        checks = [(0, 109, 'P1', 'kills', None), (0, 109, 'P2', 'deaths', True),
+                  (0, 109, 'P3', 'kills', 1), (1, 109, 'P1', 'kills', 1),
+                  (0, 110, 'P1', 'kills', 2), (0, 110, 'P2', 'deaths', 5)]
+        self.assertFalse(CounterIndex(self.doc, 10, observations=checks).windows)
+
+    def test_late_roster_does_not_refresh_a_pre_gap_snapshot_or_expose_early_changes(self):
+        for tick in self.doc['clock']['ticks'][2:]:
+            tick[1] += 6
+        # P1 became visible at 109. Its first value could have been read before the gap.
+        self.doc['changes'][0] = write(3, 'P1', kills=1)
+        final = [(0, 110, 'P1', 'kills', 2)]
+        carried = [(0, 100, 'P1', 'kills', 1)] + final
+        self.assertFalse(CounterIndex(self.doc, 10, observations=carried).windows)
+        fresh = [(0, 108, 'P1', 'kills', 0), (0, 109, 'P1', 'kills', 1)] + final
+        row, = CounterIndex(self.doc, 10, observations=fresh).windows
+        self.assertEqual((row['record_time'], row['increments']), (110, 1))
+
     def test_reset_multi_and_initial_snapshot_not_unit_changes(self):
         self.doc['changes'] += [write(5, 'P1', kills=0), write(7, 'P1', kills=5)]
         rows = CounterIndex(self.doc, 10).windows

@@ -5,6 +5,8 @@ from collections import Counter, defaultdict
 from vg.analysis.final_screen_checks import comparison
 from vg.core.display_values import playback_clock_estimate
 from vg.core.native_query import AuditedFrames
+from vg.core.native_roster import read_native_roster
+from vg.core.native_stats import read_native_stats
 from vg.core.stat_evidence import end_match_requests
 
 from .comparison_inputs import _scan, _sources
@@ -92,10 +94,32 @@ def _status(events, kind):
     return next((s for s in ('observed', 'ambiguous') if s in choices), 'not_covered')
 
 
+def _counter_observations(frames, profiles):
+    """Read only for gapped reviews. Keep raw observations out of the public timeline."""
+    audited = AuditedFrames(tuple(frames))
+    roster = read_native_roster(audited)
+    if not roster.valid or len(roster.players) != len(profiles):
+        return
+    # Profiles use recording roster order, never display names or sorted actor IDs.
+    keys = {actor.entity_id: p['key'] for actor, p in zip(roster.players, profiles)
+            if p['support']['counters'] == 'supported'}
+    observed = []
+
+    def checkpoint(section, time, actor, field, value):
+        observed.append((section, time, actor, field, value))
+
+    stats = read_native_stats(audited, keys, allow_partial=True, on_counter_observation=checkpoint)
+    supported = {p.entity_id for p in stats.players}
+    for section, time, actor, field, value in observed:
+        if actor in supported:
+            yield section, time, keys[actor], field, value
+
+
 def _inspect(game, doc, frames, obs, images, conflicts):
     screen, labels = _header(obs)
     sides = _teams(game, obs)
-    index = CounterIndex(doc, game['at']['tick'])
+    observations = _counter_observations(frames, doc['players'])
+    index = CounterIndex(doc, game['at']['tick'], observations=observations)
     evidence = review_events(index, game, sides, labels, images, conflicts)
     for w in index.windows:
         entries = w['changes']
