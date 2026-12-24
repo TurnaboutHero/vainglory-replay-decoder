@@ -1,0 +1,120 @@
+# 로컬 전적 DB
+
+여러 번에 걸쳐 완료된 녹화본을 추가하고, 원본을 다시 읽지 않고도
+[전적 검색과 상세 분석](MATCH_HISTORY.md)을 만듭니다. 모든 작업은 로컬에서 실행됩니다.
+Python 3.12 또는 3.13과 STRICT 테이블을 지원하는 SQLite 3.37 이상을 사용하세요.
+
+## 한 번 가져오고 여러 번 보기
+
+저장소 루트에서 실행합니다. 예시의 `private`과 `private/reports`는 원본 폴더 밖에 만든 개인용 디렉터리입니다.
+기본 설정은 선수 표시명을 저장하지 않습니다. 지원되는 표시명 검색이 필요할 때만
+가져오기와 내보내기 양쪽에 `--private-names`를 추가합니다.
+
+```sh
+python -X utf8 -B -m vg.decoder_v2.history_db ingest --db private/history.sqlite3 --private-names replays
+python -X utf8 -B -m vg.decoder_v2.history_db verify --db private/history.sqlite3
+python -X utf8 -B -m vg.decoder_v2.history_db summary --db private/history.sqlite3
+python -X utf8 -B -m vg.decoder_v2.history_db search --db private/history.sqlite3
+python -X utf8 -B -m vg.decoder_v2.history_db export --db private/history.sqlite3 --private-names -o private/reports/local.html
+python -X utf8 -B -m vg.decoder_v2.history_db export --db private/history.sqlite3 --format zip -o private/reports/linked.zip
+python -X utf8 -B -m vg.decoder_v2.history_db export --db private/history.sqlite3 --format json -o private/reports/index.json
+```
+
+- 검색어를 생략하면 표준 입력 한 줄을 읽습니다. 한두 글자도 가능합니다. NFKC 정규화, 소문자 변환, 공백 정리 후 SQL 매개변수로 문자 그대로 검색합니다. `%`와 `_`는 와일드카드로 쓰지 않습니다. 검색 결과는 현재 내보내기의 경기·선수 번호, 팀과 관측 tick입니다.
+- HTML은 단독으로 열 수 있습니다. ZIP은 모두 풀고 `index.html`을 여세요. 검색 결과에서 선수를 고르면 해당 시점의 타임라인, 경기 흐름, 성장과 관측 아이템으로 이동합니다. JSON은 기존 `decoder_v2.match_history.v1` 형식을 따릅니다.
+- 내보내기는 형식에 맞는 새 파일에만 허용합니다. 기본 내보내기는 DB에 저장된 이름도 숨깁니다. 이미 보관된 이름을 지우지는 않습니다. 별칭만 저장한 녹화본에 이름을 추가하려면 같은 원본과 기존 대조 자료를 함께 다시 가져오세요.
+- DB, 보관 대기 폴더, 이미지 대조 자료와 모든 내보내기는 개인 보관용입니다. 파일은 암호화되지 않습니다. 보호된 로컬 디렉터리와 일반 파일을 사용하세요. 새 DB와 보고서를 만들 때 하드 링크를 지원하는 파일 시스템이 필요합니다. 공유·동기화 폴더와 앱 전용 캐시는 피하세요.
+
+## 원본 대조와 재시도
+
+```sh
+python -X utf8 -B -m vg.decoder_v2.history_db ingest --db private/review.sqlite3 --observations private/labels.json --screens private/screens replays
+python -X utf8 -B -m vg.decoder_v2.history_db ingest --db private/partial.sqlite3 --allow-partial replays
+```
+
+`ingest`에는 디렉터리 또는 하나 이상의 명시적인 `.0.vgr` 경로를 전달합니다.
+대조 자료는 [비교 도구의 관측 명세](COMPARE_MATCHES.md)에 맞춘 JSON과 이미지 폴더를 한 쌍으로 지정합니다.
+화면 자료로 검토한 그룹만 보고 싶다면 별도 DB를 사용하세요. 가져오기는 기존 소장 목록에 추가됩니다.
+기존 화면 근거를 비워서 덮어쓰지 않습니다. 같은 원본에 상충하는 검토를 적용하면 작업을 중단하므로,
+검토가 바뀌었다면 새 DB에서 다시 대조하세요. 대조 화면 파일만 빠진 경우 같은 명세와 이미지로 재시도할 수 있습니다.
+
+| 상황 | 동작 |
+| --- | --- |
+| 처음 가져오기 또는 새 위치의 복사본 | 조각 번호와 길이와 내용을 순서대로 해시합니다. 처음 본 스냅샷만 해석합니다. 위치별로 경로의 SHA-256 지문을 하나씩 남깁니다. |
+| 잘못된 조각, 빈 조각, 번호 중복·누락, 해석할 수 없는 입력 | 기본은 일괄 롤백하고 종료 코드 2와 입력 순번·사유를 돌려줍니다. |
+| 명시적 부분 가져오기 | `--allow-partial`은 개별 원본 오류만 건너뜁니다. 일부를 보관하면 코드 3, 모두 실패하면 2입니다. 원인을 고쳐 같은 명령을 다시 실행합니다. |
+| 입력 변경, DB 오류, 명세 충돌 | 최종 재검사나 트랜잭션에서 실패하면 부분 가져오기에서도 전체 롤백합니다. |
+| 구조는 읽히나 혼합 기록·종료 근거 부족·화면 불일치 | 제외 사유와 조각 명세를 남깁니다. 해당 값은 검색과 항목별 집계에 들어가지 않습니다. |
+| 일부 지표만 유효 | `partial`은 선택된 녹화본의 부분집합입니다. 지표 누락은 null로 두고 측정된 0은 유지합니다. |
+
+입력 단위 오류와 녹화본의 근거 부족은 구분합니다. 정상 처리 시 종료 코드는 0이며
+`summary`에서 `counts`, `reasons`, `screen_paired`, `decoder_only`, `coverage`를 확인합니다.
+완료된 파일에도 실제 경기 종료 화면이 없을 수 있습니다.
+
+## 식별과 집계
+
+- 영속 식별자는 `recordings.scope`의 번호 포함 전체 바이트 해시입니다. `sections`는 조각 번호, 바이트 수와 SHA-256만 저장합니다. 파일명, 경로와 선수명은 스냅샷을 식별하지 않습니다. `sightings`는 같은 내용의 다른 로컬 출처를 구분합니다. 경로 지문도 개인 정보로 취급하세요.
+- 선수 키는 해당 스냅샷의 내부 행과 로스터 순번 조합입니다. M·P 번호는 내보내기 안에서만 해석합니다. 같은 표시명과 다른 이름의 존재로 계정을 연결하지 않습니다.
+- 동일한 기록 변화, 확인한 동일 화면 또는 문서화한 동일 경기 참조는 기존 비교 도구의 중복·충돌 검사를 통과해야 합니다. 사본끼리 필드를 보충하지 않습니다. 같은 이미지에 반대 승리 진영이 붙으면 팀 번호로 변환하기 전에 보류합니다.
+- 조각을 추가하면 새로운 스냅샷이 됩니다. 첫 조각이 동일하거나 로컬 경로가 재사용되면 대조되지 않은 후보를 `unresolved_overlap`으로 분리합니다. 독립 화면이 있는 한쪽은 보존합니다. 서로 다른 검토본의 동일성 근거도 불확실하면 보류합니다.
+- 첫 조각과 위치가 모두 바뀐 편집본을 모두 판별할 수는 없습니다. 모든 분모는 선택된 녹화본 또는 그 안에서 기대되는 행 수입니다. `unique_match_count`는 미확정입니다. 개별 승률·서버 순위는 계산하지 않습니다.
+
+## 저장되는 근거
+
+`parsed_at`은 최초 파싱의 UTC 시각입니다. 경기 날짜 `match_date`와 패치, 서버 결과, 승리 팀, 정확한 종료 시간은 미확정입니다.
+화면에서 근거가 있는 승리 진영은 `screen_winner_team`으로만 구분합니다. 명시된 버전과 녹화본 모드도 별도 관측입니다.
+`observations`는 녹화본별 관측 경계에서 대상·항목·tick·값·출처·검증 단계를 기록합니다.
+
+| 단계 | 의미 |
+| --- | --- |
+| `recorded` | 원본에서 지원되는 기록. 누적 골드는 resource 7, 아이템은 관측 보유 상태입니다. 구매·판매나 화면 축약 금액을 뜻하지 않습니다. |
+| `screen_checked` | 화면에서 라벨을 읽어 기록과 비교한 개별 항목입니다. 슬롯 수 대조만으로 아이템 종류·수량을 검증하지 않습니다. |
+| `derived` | 구성원 합계, 시계 투영 등 계산값입니다. 팀 합계는 팀 단위의 독립 화면 검증으로 승격하지 않습니다. |
+| `documented` | 검토자가 명시한 관측 단계, 시각, 근거 있는 화면 진영 등입니다. |
+| `missing` | 근거가 없거나 안전하게 측정할 수 없는 값입니다. |
+
+기록 시간 `record_time`, 추정 경기 시간 `projected_game_time`, 화면 요청 시각 `requested_game_time`은 각각 초 단위입니다.
+중간 화면은 적용된 tick까지만 저장합니다. 공백 뒤에 새 관측이 없으면 과거 수치를 재사용하지 않습니다.
+`timelines`에는 가명 처리된 타임라인 JSON을 압축해 저장하며 원본 VGR이나 화면 바이트는 저장하지 않습니다.
+
+## 완료 파일을 별도로 보관하기
+
+```sh
+python -X utf8 -B -m vg.decoder_v2.history_db stage --spool private/queue --complete replays/example.0.vgr
+python -X utf8 -B -m vg.decoder_v2.history_db ingest --db private/history.sqlite3 --spool private/queue
+```
+
+사용자가 접근 권한을 가진 파일을 모두 내보낸 뒤, 원본이 사라지기 전에 직접 실행합니다.
+`--complete`는 파일 복사가 끝났다는 확인입니다. 마지막 조각이 애초에 누락됐는지는 독립 목록 없이는 알 수 없습니다.
+한 묶음은 256 MiB와 65,536개 조각까지 허용합니다. 비공개 전용 폴더에 각 조각과 봉인 목록을 기록하고 동기화한 뒤
+내용 해시 이름으로 게시합니다. 도중에 멈춘 `.pending-` 디렉터리는 자동 처리하지 않습니다.
+재시도 때 봉인과 실제 바이트를 대조합니다. 성공한 원본과 사본도 자동 삭제하지 않습니다.
+
+추후 수집기는 `history_sources.stage_sections(spool, sections, expected_scope=...)`를 호출할 수 있습니다.
+완료 확인을 거친 `(번호, bytes)`를 0부터 순서대로 전달하고, 별도로 계산한 `vg.core.stat_evidence.frame_scope`를 함께 넘깁니다.
+신규 게시 시 True, 이미 검증된 사본이면 False입니다. 실패 시 원본을 보존하고 같은 묶음을 다시 보냅니다.
+모바일 캐시 접근, 클라이언트 변경, 백그라운드 감시, 네트워크 업로드는 구현하지 않습니다.
+
+## DB 업그레이드와 확장 경계
+
+```sh
+python -X utf8 -B -m vg.decoder_v2.history_db init --db private/history.sqlite3
+```
+
+먼저 쓰기 작업을 마치고 개인 백업을 보관하세요. `init`과 `ingest`는 한 트랜잭션에서 이 도구의 스키마만 생성하거나 업그레이드합니다.
+v1의 녹화본과 압축 보기를 바탕으로 v2에서 로컬 선수·항목·출처를 색인합니다. v3는 기존 행을 보존하고
+시각·모드·명시 버전과 메타데이터 체크섬을 추가합니다. 읽기 명령은 이전 DB에 쓰지 않습니다.
+미래 버전, 다른 SQLite 앱과 기존 `vgr_database.py` 파일은 거부합니다.
+`verify`는 SQLite 상태, 조각 명세와 저장 항목, 체크섬, 관측 시점과 연결을 검사합니다.
+검증에는 원본의 진위나 화면 판정의 정확도를 새로 증명하는 기능이 없습니다.
+
+향후 기록 검사기는 이 스키마와 분리해 버전이 있는 테이블로 추가할 수 있습니다.
+
+| 확장 대상 | 연결과 경계 |
+| --- | --- |
+| 기록 | `recording_id`와 형식·판독기 버전, 조각 번호, 해당 조각의 순번으로 구분합니다. 바이트 오프셋, 길이, 기록 시각, opcode와 상태를 보존합니다. 동일 시각의 서로 다른 순번은 합치지 않습니다. |
+| 관측 | 원천 기록 참조, 해석 버전, 녹화본 안의 대상, 단위, 관측값과 신뢰 단계를 연결합니다. 추정 시각에는 별도 매핑 버전과 지원 상태를 둡니다. |
+| 이벤트와 상태 | 전후 관측 참조와 유효 구간, 독립 화면 근거, 불명·충돌 사유를 따로 둡니다. 카운터 동시 변화로 대상이나 원인을 단정하지 않습니다. |
+
+이 확장 테이블과 전체 레코드 해독은 현재 구현에 포함하지 않습니다. 추후 원문이 필요하면 권한이 있는 원본으로
+번호와 해시를 재검사한 뒤 읽습니다.
