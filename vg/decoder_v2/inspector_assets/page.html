@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-$js_hash'; style-src 'sha256-$css_hash'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VGR · 기록 탐색기</title>
+<style>$style</style>
+</head>
+<body>
+<header class="mast"><div class="wrap line">
+  <div class="logo"><svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
+    <path fill="#8de8cd" d="M1 6h7l10 19L28 6h7L18 36z"/><path fill="#fff" d="M12 6h12l-6 12z"/></svg>
+    <b>VGR</b><span>기록 탐색기</span></div>
+  <div class="line"><span class="local">로컬 분석</span><button id="about">판독 기준</button></div>
+</div></header>
+<main class="wrap">
+  <div id="loading" role="status">기록 색인을 여는 중입니다…</div>
+  <div id="app" hidden>
+    <section class="overview" aria-label="기록 범위">
+      <div class="line intro">
+        <h1>전체 기록 <b id="total"></b></h1>
+        <span id="scope"></span><span id="clock"></span>
+        <button id="audit" class="link">바이트 검산 ↗</button>
+      </div>
+      <p id="warning" class="warning" hidden></p>
+      <div class="legend line" id="legend" aria-label="분류별 기록 필터"></div>
+      <div class="track">
+        <svg id="density" aria-hidden="true" viewBox="0 0 1000 46" preserveAspectRatio="none"></svg>
+        <input id="scrub" type="range" min="0" value="0" aria-label="전체 기록 번호로 이동">
+      </div>
+      <div class="line scale"><span>시작 #0</span><span id="cursor"></span><span id="last"></span></div>
+      <div class="toolbar">
+        <div class="line arrows">
+          <button id="first" aria-label="첫 기록"><svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true"><path d="M3 1v12m10-12L6 7l7 6" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
+          <button id="prev" aria-label="이전 기록">←</button>
+          <button id="next" aria-label="다음 기록">→</button>
+          <button id="lastBtn" aria-label="마지막 기록"><svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true"><path d="M13 1v12M3 1l7 6-7 6" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
+        </div>
+        <form id="jump" class="line">
+          <select id="axis" aria-label="이동 기준">
+            <option value="seq">기록 번호</option><option value="tick">틱 번호</option>
+            <option value="offset">조각 / 오프셋</option><option value="time">기록 시각 (초)</option>
+            <option value="game">추정 시각 (초)</option>
+          </select>
+          <input id="where" size="13" aria-label="이동할 위치" autocomplete="off" placeholder="예: 1200">
+          <button class="primary" type="submit">이동</button>
+        </form>
+        <div class="line skip"><button id="tickFirst">틱 첫 기록</button><button id="tickLast">틱 끝 기록</button></div>
+      </div>
+      <p id="notice" role="status"></p>
+    </section>
+    <div id="empty" hidden>읽을 수 있는 기록이 없습니다. 바이트 검산에서 조각 상태를 확인하세요.</div>
+    <div class="columns" id="panels">
+      <section class="panel stream" aria-labelledby="records-title">
+        <div class="line space"><h2 id="records-title">기록 목록 <span id="matches"></span></h2>
+          <button class="link" id="clear">필터 초기화</button></div>
+        <div class="filters">
+          <select id="group" aria-label="분류">
+            <option value="">전체 분류</option><option value="typed">필드 판독</option>
+            <option value="opaque">필드 미판독</option><option value="residual">미판독 범위 포함</option>
+            <option value="state">선수 상태 관측</option><option value="unchanged">동일값 재관측</option>
+            <option value="xp">레벨 · XP 모델</option><option value="check">XP 대조 지점</option>
+            <option value="gap">공백 뒤 첫 기록</option>
+          </select>
+          <select id="variant" aria-label="코드와 길이"><option value="">모든 코드 · 길이</option></select>
+          <input id="ref" list="players" aria-label="참조 별칭" placeholder="별칭 P1" autocomplete="off">
+          <datalist id="players"></datalist>
+        </div>
+        <div class="more-filters">
+          <select id="family" aria-label="참고 분류"><option value="">전체 참고 분류</option></select>
+          <select id="metric" aria-label="선수 관측 지표"><option value="">모든 선수 지표</option></select>
+        </div>
+        <div class="line space pagination">
+          <div class="line"><button id="back" aria-label="이전 쪽">‹</button><span id="page"></span><button id="forward" aria-label="다음 쪽">›</button></div>
+          <button id="exportPage" class="link">이 쪽 JSONL ↓</button>
+        </div>
+        <div class="list-head entry"><span>번호</span><span>기록 초</span><span>코드 · 필드</span><span>참조</span></div>
+        <div id="list"></div>
+      </section>
+      <section class="panel detail" id="detail" aria-labelledby="selected" tabindex="-1">
+        <div class="line space">
+          <div class="line"><span class="seq" id="seq"></span><strong id="selected"></strong></div>
+          <button id="save" class="link">현재 JSON ↓</button>
+        </div>
+        <dl id="facts"></dl>
+        <div id="tabs" class="line" aria-label="기록 상세 보기">
+          <button data-tab="fields">필드</button><button data-tab="state">선수 상태</button>
+          <button data-tab="xp">레벨 · XP</button><button data-tab="raw" hidden>원시 바이트</button>
+        </div>
+        <div id="body"></div>
+      </section>
+    </div>
+  </div>
+</main>
+<footer class="wrap">기록 순서 기준 · 틱은 한 조각 안에서 시각이 같은 연속 기록입니다. 서버 틱과 영상 프레임은 확인되지 않았습니다.</footer>
+<dialog id="info" aria-labelledby="help-title">
+  <div class="line space"><h2 id="help-title">판독 기준</h2><button id="close">닫기</button></div>
+  <div id="help"></div>
+</dialog>
+<script id="dataset" type="application/json">$data</script>
+<script>$script</script>
+</body>
+</html>
