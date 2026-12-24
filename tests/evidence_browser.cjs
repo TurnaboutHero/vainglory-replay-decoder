@@ -14,8 +14,10 @@ function python(dir, code) {
 }
 const fixture = String.raw`
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import sys, struct, zlib
 from zipfile import ZipFile
+from tests.test_native_stats import packet
 from tests.test_screen_evidence import case, manifest
 from vg.decoder_v2.review_evidence import main
 
@@ -45,6 +47,18 @@ with ZipFile(out/'case.zip') as z:
         if name.endswith('.html'):
             (out/name).parent.mkdir(exist_ok=True)
             (out/name).write_bytes(z.read(name))
+
+with TemporaryDirectory() as folder:
+    root = Path(folder)
+    _, first = case(root, name='first')
+    _, other = case(root, name='other', reason=2)
+    first.update(winner_side='blue', winner_basis='documented_screen_side')
+    other.update(screen_sha256=first['screen_sha256'], winner_side='orange', winner_basis='documented_screen_side')
+    _, mid = case(root, 5, name='gap', tail=packet(25, 0xffff))
+    mid.update(stage='mid', at_game_time=11)
+    mid['review'].update(banner='in_play', display_seconds=11)
+    main([str(root), '--observations', str(manifest(root, first, other, mid)), '--screens', str(root/'screens'),
+          '-o', str(out/'excluded.html')])
 `;
 const compare = String.raw`
 from pathlib import Path
@@ -84,6 +98,13 @@ async function verify(browser, dir, width) {
     const fits = page => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
     await p.goto(local + 'empty.html');
     assert.ok(await $('#detail').isHidden());
+    await p.goto(local + 'excluded.html');
+    assert.ok(await $('#detail').isHidden());
+    await press($('#input-audit summary'));
+    const reasons = await $('#sources').textContent();
+    assert.equal(reasons.match(/관측 충돌/g)?.length, 2);
+    assert.match(reasons, /요청 시점 불명확/);
+    assert.ok(await fits(p));
     await p.goto(local + 'local.html');
     assert.equal(await $('.event a, #blank').count(), 0);
     await p.goto(local + 'index.html');

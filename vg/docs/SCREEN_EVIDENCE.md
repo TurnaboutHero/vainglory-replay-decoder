@@ -80,7 +80,9 @@ object. Omit unknown observations. Use null for an unreadable pair.
 - Final banners accept `victory`, `defeat` or `surrender`. A mid-game
   observation accepts only `in_play`, with any supplied clock equal to
   `at_game_time`. A mid-game request must select an inclusive, unambiguous
-  prefix. Subsequent counters and terminal information are excluded.
+  prefix. A request between ticks spanning more than five record seconds
+  is excluded as `ambiguous_time`. An exact observation at the left edge
+  remains eligible. Later counters and terminal information are excluded.
 - Pairs are ordered blue, orange. Team kills must agree with the sums of
   visible player kills. The outer icons store literal numbers with no
   assigned event type. Disagreement quarantines the header and its study
@@ -138,7 +140,11 @@ recording version or proves that an event occurred.
 - `evidence.json` contains coverage by eligible game, a separate count of
   submitted manual labels and agreement on comparable pairs. Repeated
   recordings use the comparison deduplication rules. An identical label is
-  counted once. Reusing a frame across distinct submissions or using the
+  counted once. Opposite documented winning sides for the same scoreboard
+  hash exclude the linked group even when both map to the same local team.
+  Check `inputs.csv` for exclusions. Only selected games contribute to
+  coverage, agreement, counter rows and linked pages.
+  Reusing a frame across distinct submissions or using the
   static scoreboard as an event frame puts those labels on hold. Different
   exports of the same victim or target at the same second, or competing
   ending labels, are contested. These checks cannot detect all re-encodings.

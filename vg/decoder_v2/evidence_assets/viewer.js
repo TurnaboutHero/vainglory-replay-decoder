@@ -10,6 +10,7 @@
     unavailable: '비교 불가', not_observed: '판정 보류', seek_excluded: '탐색 제외', insufficient: '자료 부족',
     included: '포함', partial: '일부 공백', excluded: '제외', duplicate: '중복', screen_mismatch: '화면 불일치',
     screen_conflict: '화면 근거 충돌', invalid_review: '라벨 모순', mixed_segments: '기록 혼합', missing_end: '종료 요청 없음',
+    ambiguous_time: '요청 시점 불명확 (기록 공백·시계 중첩 등)', unmapped_time: '경기 시각 환산 불가',
     ambiguous_end: '종료 요청 모호', missing_start: '시작 누락', not_reviewed: '대조 자료 없음', screen_missing: '화면 누락',
     replay_empty: '빈 조각', replay_gap: '조각 누락', replay_malformed: '형식 오류', unresolved_roster: '명단 미확인',
     same_recording: '동일 기록', same_observations: '동일 관측', same_match: '동일 경기', conflicting_observations: '관측 충돌',
