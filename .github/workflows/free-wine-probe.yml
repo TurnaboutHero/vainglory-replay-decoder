@@ -1,0 +1,91 @@
+name: Free runner Wine graphics smoke test
+on:
+  push:
+    branches: [experiment/free-wine-probe-20261225]
+permissions:
+  contents: read
+jobs:
+  wine-graphics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      WINEDEBUG: '-all'
+      WINEDLLOVERRIDES: 'mscoree,mshtml='
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - name: Install official Ubuntu Wine and display packages
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends wine wine64 wine32:i386 xvfb xauth x11-utils imagemagick mesa-utils gcc-mingw-w64-i686 libgl1-mesa-dri:i386 libglx-mesa0:i386
+      - name: Build synthetic 32-bit Windows OpenGL window
+        run: |
+          mkdir -p "$RUNNER_TEMP/wine-probe"
+          cd "$RUNNER_TEMP/wine-probe"
+          cat > probe.c <<'EOF'
+          #include <windows.h>
+          #include <GL/gl.h>
+          #include <stdio.h>
+          static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcA(h,m,w,l); }
+          int main(void) {
+            HINSTANCE inst=GetModuleHandleA(NULL);
+            WNDCLASSA wc={0}; wc.lpfnWndProc=proc; wc.hInstance=inst; wc.lpszClassName="FreeWineSyntheticProbe"; wc.style=CS_OWNDC;
+            if(!RegisterClassA(&wc)) return 2;
+            HWND hwnd=CreateWindowA(wc.lpszClassName,"Wine PE32 OpenGL probe",WS_OVERLAPPEDWINDOW|WS_VISIBLE,80,70,640,480,NULL,NULL,inst,NULL);
+            if(!hwnd) return 3;
+            HDC dc=GetDC(hwnd);
+            PIXELFORMATDESCRIPTOR p={0}; p.nSize=sizeof(p);p.nVersion=1;p.dwFlags=PFD_DRAW_TO_WINDOW|PFD_SUPPORT_OPENGL|PFD_DOUBLEBUFFER;p.iPixelType=PFD_TYPE_RGBA;p.cColorBits=24;p.cDepthBits=24;p.iLayerType=PFD_MAIN_PLANE;
+            int f=ChoosePixelFormat(dc,&p); if(!f||!SetPixelFormat(dc,f,&p)) return 4;
+            HGLRC rc=wglCreateContext(dc);if(!rc||!wglMakeCurrent(dc,rc)) return 5;
+            printf("WGL_OK renderer=%s version=%s\n",glGetString(GL_RENDERER),glGetString(GL_VERSION));fflush(stdout);
+            RECT rect; GetClientRect(hwnd,&rect);glViewport(0,0,rect.right,rect.bottom);
+            for(int i=0;i<120;i++) { MSG msg;while(PeekMessageA(&msg,NULL,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageA(&msg);} glClearColor(0.0f,0.35f,0.85f,1);glClear(GL_COLOR_BUFFER_BIT);glEnable(GL_SCISSOR_TEST);glScissor(40,40,180,150);glClearColor(0.95f,0.15f,0.10f,1);glClear(GL_COLOR_BUFFER_BIT);glDisable(GL_SCISSOR_TEST);SwapBuffers(dc);Sleep(200); }
+            wglMakeCurrent(NULL,NULL);wglDeleteContext(rc);ReleaseDC(hwnd,dc);DestroyWindow(hwnd);return 0;
+          }
+          EOF
+          i686-w64-mingw32-gcc -O2 -o probe.exe probe.c -lopengl32 -lgdi32 -luser32
+          file probe.exe | tee pe-format.txt
+      - name: Execute and capture Wine window
+        run: |
+          cd "$RUNNER_TEMP/wine-probe"
+          export WINEPREFIX="$RUNNER_TEMP/wine-prefix"
+          export WINEARCH=win64
+          Xvfb :99 -screen 0 1280x720x24 -nolisten tcp >xvfb.log 2>&1 &
+          xvfb_pid=$!
+          trap 'wineserver -k || true; kill "$xvfb_pid" 2>/dev/null || true' EXIT
+          export DISPLAY=:99
+          for i in $(seq 1 30); do if xdpyinfo >/dev/null 2>&1; then break; fi; sleep 1; done
+          xdpyinfo | grep -E 'dimensions:|depth of root window:'
+          wine --version
+          glxinfo -B | tee renderer.txt
+          timeout 100 wineboot -u >wineboot.log 2>&1
+          timeout 45 wine probe.exe >probe.log 2>&1 &
+          probe_pid=$!
+          for i in $(seq 1 20); do if grep -q WGL_OK probe.log && xwininfo -name 'Wine PE32 OpenGL probe' >window.txt 2>&1; then break; fi; sleep 1; done
+          cat probe.log
+          grep -q WGL_OK probe.log
+          wid=$(sed -n 's/.*Window id: \(0x[0-9a-fA-F]*\).*/\1/p' window.txt | head -1)
+          test -n "$wid"
+          import -window "$wid" capture.png
+          identify capture.png
+          python3 - <<'PY'
+          import subprocess
+          raw=subprocess.check_output(['convert','capture.png','-depth','8','rgb:-'])
+          pixels=list(zip(raw[0::3],raw[1::3],raw[2::3])); n=len(pixels)
+          blue=sum(r<70 and 45<g<150 and b>155 for r,g,b in pixels)
+          red=sum(r>180 and g<100 and b<90 for r,g,b in pixels)
+          print(f'Synthetic render color coverage: blue={blue}/{n}, red={red}/{n}')
+          assert blue>n*0.30 and red>n*0.03, 'Expected synthetic OpenGL colors absent'
+          PY
+          wait "$probe_pid"
+      - name: Keep synthetic diagnostics only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wine-synthetic-graphics-evidence
+          path: |
+            ${{ runner.temp }}/wine-probe/capture.png
+            ${{ runner.temp }}/wine-probe/*.log
+            ${{ runner.temp }}/wine-probe/*.txt
+          if-no-files-found: ignore
+          retention-days: 1
