@@ -111,7 +111,10 @@ support ordered state with no game-time projection. A fully framed prefix by
 itself cannot prove the recording is complete.
 
 **Freshness.** Each write is `[player, field, source, value, operation, relation]`.
-A fresh unchanged assignment touches only the written field. A record-time gap
+A fresh unchanged assignment touches only the written field. Relative updates
+with no resulting change and operations that leave the visible inventory equal
+remain accessible as wire records. They preserve the previous source and count
+as `nonrefreshing_operation` in the field audit. A record-time gap
 greater than five seconds invalidates carry. Relative operations alone cannot
 restore a missing baseline. A repeated snapshot can corroborate an equal native
 counter or gold field. Inventory requires an exact ordered comparison of all

@@ -27,7 +27,8 @@ struct.pack_into('>f', s, 10 + 298, 1)  # repeated snapshot agrees with the last
 bad = b'</script><script>alert("injected")</script>'
 p.write_bytes(anchor(0,0) + roster(7,b'PrivateName') + h + attribute(1, 0, mode=1)
               + attribute(1, 1) + resource(1,17,index=8) + delta() + s
-              + packet(2,0xffff,bad) * 2048 + packet(3,0x043f,struct.pack('>II26x',7,0xffffffff)))
+              + packet(2,0xffff,bad) * 2048 + packet(3,0x043f,struct.pack('>II26x',7,0xffffffff))
+              + attribute(3, 0))  # a zero delta is not a fresh measurement
 # Stamp the model operations and check at the same time, in the original order.
 p.write_bytes(p.read_bytes().replace(delta(), packet(1, 0x0434, delta()[10:]), 1)
               .replace(s, packet(1, 0x03f3, s[10:]), 1))
@@ -102,6 +103,11 @@ async function test(browser, dir, width) {
     assert.equal(await el('#list button').count(),2);
     await run('[data-tab="state"]');
     assert((await el('#body').textContent()).includes('동일값'));
+    await jump('seq',2057);
+    await at(2057);
+    assert((await el('#body table tbody tr:first-child').textContent()).includes('이전값'));
+    await jump('seq',3);
+    await at(3);
     await el('#ref').fill('missing');
     await page.waitForSelector('#detail',{state:'hidden'});
     assert((await el('#list').textContent()).includes('없습니다'));
@@ -117,6 +123,7 @@ async function test(browser, dir, width) {
     assert.equal(await el('[data-tab="raw"]').isVisible(),false);
     await run('#audit');
     assert((await el('#help').textContent()).includes('페이로드'));
+    assert((await el('#help').textContent()).includes('갱신하지 않은 연산 1건'));
     await run('#close');
     await go('private.html','#record=8');
     await at(8);

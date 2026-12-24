@@ -19,7 +19,7 @@ class InspectorCliTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name)
         self.path = self.base / 'private.0.vgr'
-        self.data = recording() + packet(1, 0xffff, b'OPAQUE') + attribute(2, 2) + attribute(2, 0)
+        self.data = recording() + packet(1, 0xffff, b'OPAQUE') + attribute(2, 2) + attribute(2, 3, mode=1)
         self.path.write_bytes(self.data)
 
     def run_cli(self, *args, error=False):
@@ -54,6 +54,15 @@ class InspectorCliTests(unittest.TestCase):
         self.assertEqual(self.run_cli('--group', 'opaque', '--payload-length', 6)['rows'][0]['seq'], 3)
         for arg, n in (('--record-time', 2), ('--projected-time', 102)):
             self.assertEqual(self.run_cli(arg, n)['rows'][0]['seq'], 5)
+
+    def test_zero_delta_is_searchable_without_refreshing_the_prior_assignment(self):
+        self.path.write_bytes(self.data + attribute(2, 0))
+        self.assertEqual([v['seq'] for v in self.run_cli('--index', 41)['rows']], [4, 5, 6])
+        self.assertEqual([v['seq'] for v in self.run_cli('--group', 'unchanged')['rows']], [5])
+        row = self.run_cli('--record', 6)['rows'][0]
+        self.assertEqual(row['after']['P1']['kills']['source'], 5)
+        self.assertFalse(row['after']['P1']['kills']['fresh'])
+        self.assertEqual(row['writes'], [])
 
     def test_partial_time_and_projection_reversals_abstain(self):
         self.path.write_bytes(anchor(0, 0) + packet(2, 1))

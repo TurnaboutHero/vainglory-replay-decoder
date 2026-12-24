@@ -28,7 +28,7 @@ class InspectionTests(unittest.TestCase):
 
     def test_fresh_same_time_updates_are_field_specific(self):
         x = self.load(recording() + attribute(1, 1, mode=1) + attribute(1, 1)
-                      + attribute(1, 2, mode=1) + resource(1, 0, 6) + packet(1, 0xeeee))
+                      + attribute(1, 2, mode=1) + resource(1, 25.5, 6, mode=1) + packet(1, 0xeeee))
         self.assertEqual(list(x.select(tick=1)), [3, 4, 5, 6, 7])
         self.assertEqual(list(x.select(group='unchanged')), [3, 5, 6])
         self.assertEqual(list(x.select(group='opaque')), [7])
@@ -44,6 +44,32 @@ class InspectionTests(unittest.TestCase):
         self.assertTrue(x.state.fields.seek(6)['P1']['gold_balance']['fresh'])
         self.assertFalse(x.state.fields.seek(7)['P1']['kills']['fresh'])
         self.assertEqual(x.state.fields.seek(7)['P1']['kills']['source'], 5)
+
+    def test_relative_no_ops_keep_the_prior_source_even_in_a_tie(self):
+        data = (recording(counters=(1, 2, 0, 4))
+                + attribute(1, 0) + resource(1, 0, 6) + resource(1, -1, 11)
+                + attribute(1, 1, mode=1) + attribute(1, 1))
+        x = self.load(data)
+        for seq, key in [(3, 'kills'), (4, 'gold_balance'), (5, 'assists')]:
+            row = x.row(seq, snapshot=True)
+            self.assertTrue(row['fields'])
+            self.assertFalse(row['writes'])
+            self.assertFalse(row['after']['P1'][key]['fresh'])
+            self.assertEqual(row['after']['P1'][key]['source'], 2)
+        self.assertEqual(list(x.select(group='unchanged')), [6])
+        self.assertTrue(x.state.fields.seek(6)['P1']['kills']['fresh'])
+        self.assertEqual(x.state.fields.seek(7)['P1']['kills']['value'], 2)
+        self.assertEqual(x.summary()['coverage']['state_fields']['nonrefreshing_operation'], 3)
+
+    def test_hidden_or_ignored_grants_do_not_measure_the_visible_inventory(self):
+        x = self.load(recording() + grant(1, 526) + grant(1, 458, 0xffffffff)
+                      + grant(1, 458, 2002) + stack(1, instance=2002, quantity=1))
+        self.assertEqual(list(x.select(opcodes=[0x043d])), [3, 4, 5])
+        for n, source in [(3, 2), (4, 2), (6, 5)]:
+            self.assertFalse(x.row(n)['writes'])
+            self.assertEqual(x.state.fields.seek(n)['P1']['items']['source'], source)
+        self.assertEqual(len(x.state.fields.seek(5)['P1']['items']['value']), 1)
+        self.assertEqual(list(x.select(group='unchanged', state_field='items')), [])
 
     def test_gap_withholds_carried_and_relative_updates_until_an_actual_base(self):
         x = self.load(recording() + packet(16, 0xeeee) + attribute(16, 0)

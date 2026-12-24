@@ -55,6 +55,13 @@ class FieldHistory:
             return
         relation = ('baseline' if prior is None else
                     'unchanged' if prior[2] == value else 'changed')
+        # A relative operation can round or clamp to the prior value. A grant
+        # can be ignored or only affect a hidden slot. Neither measures the
+        # displayed field again. Keep the operand on the wire and the earlier
+        # source in state. Only full assignments and checks refresh equal values.
+        if relation == 'unchanged' and op not in ('seed', 'set', 'checkpoint'):
+            self.counts['nonrefreshing_operation'] += 1
+            return
         row = [seq, seq, value, op, relation]
         if seq < first:
             self._pending[key, field] = row

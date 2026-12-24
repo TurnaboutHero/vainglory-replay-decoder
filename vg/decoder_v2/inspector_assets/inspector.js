@@ -180,6 +180,7 @@ function help(audit) {
     for (const [k, v] of [['전체 입력', cover.bytes], ['헤더와 코드', cover.header_and_opcode_bytes],
                          ['형식이 있는 필드', cover.typed_payload_bytes], ['남은 페이로드', cover.unparsed_payload_bytes],
                          ['경계를 읽지 못한 부분', cover.unframed]]) add(k, number(v));
+    text(p, '상태 근거를 갱신하지 않은 연산 ' + number(cover.state_fields.nonrefreshing_operation || 0) + '건');
     text(p, '시계 판정 ' + clock.status + ' · ' + clock.detail);
     text(p, '시간 공백 ' + gapSet.size + '개 · 추정 시각 역행 ' + (mapped ? clock.reversals + '회' : '미확인'));
     for (const n of gapSet) p.append(button('공백 뒤 #' + n, () => { $('info').close(); exact(n); }));
@@ -197,6 +198,7 @@ function help(audit) {
     text(p, '기록 번호와 틱 번호는 0부터 시작합니다. 방향키로 현재 필터의 이전·다음 기록을 선택하세요.');
     text(p, '막대는 전체 기록 순서에 따른 구성입니다. 한 기록이 겹치면 XP, 상태, 필드, 미판독 순서로 색을 정합니다. 필터 건수는 중복될 수 있습니다.');
     text(p, '틱은 같은 조각 안에서 기록 시각이 같은 묶음입니다. 초 단위 이동은 요청 시각까지 읽은 마지막 기록을 선택합니다. 공백과 모호한 경계는 보류합니다.');
+    text(p, '동일값 재관측은 직접 대입 또는 전체 항목 대조가 근거입니다. 값이 그대로인 상대 연산과 표시 보유 목록에 변화가 없는 연산은 이전 근거를 유지합니다.');
     text(p, 'P는 확인된 선수 연결, A는 기록 내부 주체 참조, I는 아이템, K는 조회 키입니다. 다른 녹화본의 같은 별칭은 같은 사람을 뜻하지 않습니다.');
     text(p, '기록 시각은 파일에 저장된 값입니다. 추정 경기 시각은 조각 기준점에 경과 기록 시간을 더한 값입니다. 승패·킬 대상·정확한 종료·버전은 자동 판정하지 않습니다.');
     text(p, '미판독 범위는 이 도구가 값을 붙이지 않은 페이로드입니다. 참고 클래스와 형식 판독만으로 실행 결과를 알 수 없습니다.');
