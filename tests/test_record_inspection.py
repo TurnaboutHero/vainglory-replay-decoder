@@ -117,6 +117,26 @@ class InspectionTests(unittest.TestCase):
                                         for k, row in actual.items() for f, v in row.items()})
         self.assertEqual(b''.join(bytes.fromhex(x.row(i, raw=True)['wire_hex']) for i in x.select()), raw)
 
+    def test_exact_buff_reference_words_link_only_to_strictly_prior_numeric_matches(self):
+        def buff(a, b, width=34):
+            return packet(0, 0x043f, struct.pack('>II', a, b) + bytes(width - 8))
+        x = self.load(anchor() + buff(7, 11) + roster(7, b'private') + state_snapshot()
+                      + buff(7, 0xffffffff) + buff(7, 11, 38) + packet(0, 0x043e, bytes(22)))
+        self.assertEqual(x.row(1)['kind'], 'buff_reference_words')
+        self.assertNotIn('prior_spawn', x.row(1)['fields'][0])
+        self.assertNotIn('prior_spawn', x.row(3)['fields'][1])
+        self.assertEqual(x.row(4)['fields'][0]['prior_spawn'], 3)
+        self.assertEqual(x.values(4), ['P1', 'sentinel'])
+        self.assertEqual(x.row(4)['unparsed'], [[8, 34]])
+        self.assertEqual(x.row(5)['fields'], [])
+        self.assertEqual(x.row(6)['fields'], [])
+        self.assertEqual(x.summary()['buff_references']['first_ref'],
+                         {'prior_spawn': 1, 'unresolved': 1})
+        mixed = self.load(recording(), anchor(1, 1) + buff(7, 11))
+        self.assertFalse(mixed.book.clock.valid)
+        self.assertNotIn('prior_spawn', mixed.row(4)['fields'][0])
+        self.assertIsNone(mixed.summary()['buff_references'])
+
     def test_privacy_determinism_and_source_mutation_guard(self):
         ident = 0xabcdef01
         raw = (anchor() + roster(ident, b'PRIVATE') + state_snapshot(actor=ident)

@@ -1,5 +1,6 @@
 """Public API joining the wire index, typed projections and sparse state."""
 
+from collections import Counter
 from dataclasses import asdict
 import hashlib
 from pathlib import Path
@@ -54,14 +55,29 @@ class Inspection:
         # aliases. A common number in different namespaces never links them.
         self._aliases = {k: {} for k in REFERENCES}
         refs = [[f for f in fields if f.encoding in REFERENCES] for fields in self.fields]
+        prior = {}
+        self.buff = {'first_ref': Counter(), 'second_ref': Counter()}
         for seq, variant in enumerate(self.book.codes):
             if refs[variant]:
                 wire = self.book.wire(seq)
                 for field in refs[variant]:
                     value = struct.unpack_from('>I', wire, 10 + field.offset)[0]
+                    if self.book.clock.valid and field.encoding == 'actor':
+                        form = self.book.forms[variant]
+                        if form[0] in (0x03f2, 0x03f3) and 0 < value < 0xffffffff:
+                            prior.setdefault(value, seq)
+                        if form == (0x043f, 34):
+                            reason = ('reserved' if value in (0, 0xffffffff) else
+                                      'prior_spawn' if value in prior else 'unresolved')
+                            self.buff[field.name][reason] += 1
                     group = self._aliases[field.encoding]
                     if value not in group:
                         group[value] = REFERENCES[field.encoding] + str(len(group) + 1)
+
+        self.spawns = {self._aliases['actor'][a]: n for a, n in prior.items()}
+        for actor, (_, key) in self.state.labels.items():
+            if actor in prior:
+                self.spawns[key] = prior[actor]
 
     def recheck(self):
         self.inputs.recheck()
@@ -106,6 +122,7 @@ class Inspection:
             framing_issues=book.issues, missing_sections=book.missing,
             clock=dict(status=book.clock.status, detail=book.clock.reason, projected=book.mapped,
                        reversals=book.reversals, gaps_before=list(book.gaps), gap_limit_seconds=MAX_GAP_SECONDS),
+            buff_references=self.buff if book.clock.valid else None,
             players=self.state.profiles, progression=self.state.xp.summary(), variants=variants,
             sections=[asdict(section) for section in book.sections.values()])
 
@@ -119,6 +136,11 @@ class Inspection:
                    fields=[dict(f, value=v) for f, v in zip(desc['fields'], self.values(seq), strict=True)],
                    unparsed=desc['unparsed'], writes=self.state.fields.at.get(seq, []),
                    progression=self.state.xp.trace.get(seq, []))
+        for field in row['fields']:
+            if field['encoding'] == 'actor':
+                prior = self.spawns.get(field['value'])
+                if prior is not None and prior < seq:
+                    field['prior_spawn'] = prior
         if snapshot:
             row.update(before=self.state.fields.seek(seq, before=True), after=self.state.fields.seek(seq))
         if raw:
