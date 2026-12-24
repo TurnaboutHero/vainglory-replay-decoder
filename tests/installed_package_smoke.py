@@ -46,10 +46,21 @@ with LocalServer() as server:
 """
 
 
+def check_installed_module(env_root: Path, imported: Path, expected: bytes) -> None:
+    # A runner's temporary path and Python's module location can use different
+    # spellings for the same directory. Resolve both, including the final file.
+    root = env_root.resolve(strict=True)
+    actual = imported.resolve(strict=True)
+    assert actual.is_relative_to(root), "Module was imported from outside the fresh environment"
+    assert actual.read_bytes() == expected, "Installed module differs from the wheel"
+
+
 def run(wheel: Path) -> None:
     # Inspect the exact wheel before installing it. Do not ship protected/private inputs.
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
+        modules = {name: archive.read(name.replace('.', '/') + '.py')
+                   for name in ('vg.decoder_v2.decode_match', 'vg.scoreboard.server')}
         assert "vg/core/native_inventory_definitions.json" in names
         assert "vg/core/native_roster_definitions.json" in names
         assert "vg/decoder_v2/timeline_assets/page.html" in names
@@ -64,7 +75,7 @@ def run(wheel: Path) -> None:
                        for name in names)
 
     with tempfile.TemporaryDirectory(prefix="vgr installed ") as tmp:
-        cwd = Path(tmp)
+        cwd = Path(tmp).resolve(strict=True)
         assert not cwd.is_relative_to(ROOT), "Smoke must run outside checkout"
         replay_root = cwd / "synthetic fixture"
         make_fixture(replay_root)
@@ -88,8 +99,9 @@ def run(wheel: Path) -> None:
             return result
 
         check(python, "-m", "pip", "install", "--no-index", "--no-deps", wheel)
-        import_path = check(python, "-c", "import vg.decoder_v2.decode_match as m; print(m.__file__)")
-        assert Path(import_path.stdout.strip()).is_relative_to(env_root)
+        for module, expected in modules.items():
+            result = check(python, "-c", f"import {module} as m; print(m.__file__)")
+            check_installed_module(env_root, Path(result.stdout.strip()), expected)
 
         def cli(name: str) -> Path:
             return scripts / (name + ".exe" if os.name == "nt" else name)
