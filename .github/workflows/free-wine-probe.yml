@@ -7,17 +7,36 @@ permissions:
 jobs:
   wine-graphics:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 60
     env:
       WINEDEBUG: '-all'
       WINEDLLOVERRIDES: 'mscoree,mshtml='
       LIBGL_ALWAYS_SOFTWARE: '1'
     steps:
+      - name: Verify runner supports local sockets and 32-bit x86
+        run: |
+          python3 - <<'PY'
+          import os, socket, tempfile
+          with tempfile.TemporaryDirectory() as d:
+              s=socket.socket(socket.AF_UNIX)
+              s.bind(os.path.join(d,'probe.sock'))
+              s.listen()
+              s.close()
+          print('Private UNIX socket OK')
+          PY
+          printf '.global _start\n_start:\n mov $1, %%eax\n xor %%ebx, %%ebx\n int $0x80\n' > "$RUNNER_TEMP/x86-test.s"
+          as --32 -o "$RUNNER_TEMP/x86-test.o" "$RUNNER_TEMP/x86-test.s"
+          ld -m elf_i386 -o "$RUNNER_TEMP/x86-test" "$RUNNER_TEMP/x86-test.o"
+          "$RUNNER_TEMP/x86-test"
+          echo 'Native 32-bit x86 OK'
       - name: Install official Ubuntu Wine and display packages
         run: |
           sudo dpkg --add-architecture i386
+          # The first run was canceled after 15 min while the Azure package mirror was still downloading.
+          # Use Ubuntu's primary official archive and an explicit bounded job timeout.
+          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends wine wine64 wine32:i386 xvfb xauth x11-utils imagemagick mesa-utils gcc-mingw-w64-i686 libgl1-mesa-dri:i386 libglx-mesa0:i386
+          sudo apt-get install -y --no-install-recommends wine wine64 wine32:i386 xvfb xauth x11-utils imagemagick mesa-utils gcc-mingw-w64-i686-posix libgl1-mesa-dri:i386 libglx-mesa0:i386
       - name: Build synthetic 32-bit Windows OpenGL window
         run: |
           mkdir -p "$RUNNER_TEMP/wine-probe"
@@ -43,7 +62,7 @@ jobs:
             wglMakeCurrent(NULL,NULL);wglDeleteContext(rc);ReleaseDC(hwnd,dc);DestroyWindow(hwnd);return 0;
           }
           EOF
-          i686-w64-mingw32-gcc -O2 -o probe.exe probe.c -lopengl32 -lgdi32 -luser32
+          i686-w64-mingw32-gcc-posix -O2 -o probe.exe probe.c -lopengl32 -lgdi32 -luser32
           file probe.exe | tee pe-format.txt
       - name: Execute and capture Wine window
         run: |
