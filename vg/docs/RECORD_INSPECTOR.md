@@ -1,0 +1,154 @@
+# Offline VGR record inspector
+
+Inspect one lawfully held, readable recording. Python 3.12 or newer and the
+standard library are sufficient. Use an existing private output directory.
+The inspector reads the source files without starting a game or a server.
+
+## 빠른 시작
+
+```sh
+python -X utf8 -B -m vg.decoder_v2.inspect_records "replays/match.0.vgr" --format html -o "reports/inspect.html"
+python -X utf8 -B -m vg.decoder_v2.inspect_records "replays/match.0.vgr" --record 0
+python -X utf8 -B -m vg.decoder_v2.inspect_records "replays/match.0.vgr" --section 0 --offset 0
+python -X utf8 -B -m vg.decoder_v2.inspect_records "replays/match.0.vgr" --tick 0 --snapshot
+```
+
+1. 생성한 HTML을 최신 브라우저에서 엽니다. 인터넷은 필요하지 않습니다.
+   압축을 해제하는 `DecompressionStream` 지원이 필요합니다.
+2. 기록 번호와 틱은 0부터 시작합니다. 기본 화면은 처음으로 선수 상태를
+   표시할 수 있는 기록에서 시작합니다. 그런 기록이 없으면 0번에서 시작합니다.
+   주소 끝에 `#record=0`을 붙여 특정 기록에서 열 수도 있습니다.
+3. 코드와 페이로드 길이, 참고 분류, 지표와 별칭으로 좁혀 봅니다.
+   좌우 방향키는 필터 안에서 한 건씩 이동합니다. 전체 막대와 번호 이동은
+   필터를 지웁니다. 조각 번호와 오프셋은 `0/120`처럼 입력합니다.
+4. **필드**의 반열린 구간은 페이로드 시작부터 센 바이트입니다.
+   **선수 상태**에서 기록 전후를 비교하고 근거 번호를 눌러 이동합니다.
+   **레벨 · XP**에서 계산에 쓰지 않은 후속 관측으로 이동합니다.
+5. 미판독 기록과 공백은 그대로 표시합니다. 바이트 검산에서 잘린 부분을
+   확인하세요. 실제 기록을 담은 결과는 개인용으로만 보관하세요.
+
+## Query and export
+
+With no selector the CLI prints the schema, coverage, variants, section ranges,
+clock audit and model counts. Selectors intersect. Global numbers always refer
+to the original sequence. A filtered view still uses the full state context.
+
+```sh
+python -m vg.decoder_v2.inspect_records game.0.vgr --record-time 60
+python -m vg.decoder_v2.inspect_records game.0.vgr --projected-time 600
+python -m vg.decoder_v2.inspect_records game.0.vgr --opcode 0x041d --index 8 --ref P1
+python -m vg.decoder_v2.inspect_records game.0.vgr --opcode 0x043f --payload-length 34
+python -m vg.decoder_v2.inspect_records game.0.vgr --state-field kills --group unchanged
+python -m vg.decoder_v2.inspect_records game.0.vgr --state-field items --group review
+python -m vg.decoder_v2.inspect_records game.0.vgr --group opaque --from-record 0 --limit 20
+python -m vg.decoder_v2.inspect_records game.0.vgr --format jsonl -o reports/all.jsonl.gz
+```
+
+- A single record, offset or time includes before and after state. Use
+  `--snapshot` to include both for each selected record in a page or stream.
+  JSON pages default to 100 rows and allow up to 1,000. Pass `next_record`
+  back as `--from-record`. The optional `--stop-before` is exclusive.
+- `--family` matches the exact reference family shown by the summary.
+  Reference class and family hints are separate from the inspector's typed
+  `kind`. Repeat `--opcode` to select several codes. `--index` applies to
+  attribute, resource and state-bit layouts. Qualify the opcode to distinguish
+  their namespaces. Use `--group review` for skipped relative operations and
+  checkpoint disagreements. With `--state-field` this filters the review notes.
+- `--format jsonl` requires a new output file and streams a summary, then
+  records in wire order. A complete export appends unframed suffix entries
+  keyed by section and offset. Filtered streams include whole-input coverage
+  in the summary and omit unselected suffixes. Use a `.gz` suffix to compress.
+- The HTML contains all record locations and loads the field values in
+  1,024-record pages with a two-page cache. Its save buttons export one row
+  or the current result page. Section numbers in browser exports are decimal
+  strings to preserve unsigned 64-bit indices.
+- The Python reader keeps a single recording in memory. Peak memory also
+  includes the native reader's audited records during construction. JSONL
+  streams output without creating an all-rows object. Process large families
+  individually. Files are staged in the destination directory and published
+  using a no-clobber hard link. Use a local filesystem that supports hard links.
+
+## Privacy
+
+The default report uses local aliases `P` for corroborated players, `A` for
+numeric actor references, `I` for item instances and `K` for lookup keys.
+A number match alone cannot establish account identity, lifetime or team.
+Even reduced match details can identify a recording. Keep reports private.
+
+Only use `--raw` with a **private local file**. This includes the numbered
+series digest and original bytes, potentially including identifying data.
+Never publish, commit or redistribute such output. No raw file is needed
+to use the default offline viewer. To reproduce one section locally, append
+the `wire_hex` bytes in ascending `index`, then its `tail_hex`, if present.
+Never concatenate different families or discard unknown records.
+
+## Data contract
+
+`decoder_v2.record_inspection.v1` is additive. It leaves existing timeline,
+history and database schemas unchanged. Python callers can use
+`Inspection(path)` in `vg.decoder_v2.record_inspection`, then
+`book.locate(section, offset)`, `book.tick_bounds(tick)`,
+`row(seq, snapshot=True)` and `state.fields.seek(seq, before=True)`.
+Use `book.scope` as the local immutable numbered-series key. The exported
+alias `R1` is local to one file and cannot join separate inputs.
+
+| Layer | Available evidence | Limits |
+| --- | --- | --- |
+| Order | Global `seq`, numeric section, zero-based local index and byte offset, original timestamp bits, opcode, payload and total byte count | No invented frame rate, packets, rendering or server clock |
+| Time | Adjacent equal record times within one section share a tick. `tie` starts at zero. A supported projection adds elapsed record seconds to the section's game anchor | As-of requests require one reachable prefix. The recording end and a queued end request cannot certify duration or winner |
+| Layout | The big-endian 8-byte header is followed by a 2-byte opcode. Content length is payload length plus 2. Field positions are half-open payload intervals | Unparsed intervals are the complement of this projection. Other readers may consume more. Typing a numeric field gives no success or causation claim |
+| State | One sparse checkpoint column per supported player and field. Use predecessor lookup or linear `steps()`. `source` identifies the write and `visible` its first admissible player association | Unsuitable identity or a late unsupported operation can suppress a field. Missing differs from measured zero or an empty inventory |
+| Diagnostics | The XP model and numeric references have their own checks and denominators | No matching build or visual confirmation is implied |
+
+**Coverage invariant.** Input bytes equal unframed bytes plus ten bytes per
+framed record plus typed payload bytes plus unparsed payload bytes. A record
+with zero payload still has an opcode. A non-finite field is null. A non-finite
+timestamp or invalid length stops that section at the first bad offset. No
+bytewise resynchronization is attempted. Subsequent sections remain inspectable.
+Empty sections and numeric gaps are reported. Ambiguous sibling indices fail.
+Mixed or invalid clocks disable derived state. Record-order-only clocks can
+support ordered state with no game-time projection. A fully framed prefix by
+itself cannot prove the recording is complete.
+
+**Freshness.** Each write is `[player, field, source, value, operation, relation]`.
+A fresh unchanged assignment touches only the written field. A record-time gap
+greater than five seconds invalidates carry. Relative operations alone cannot
+restore a missing baseline. A repeated snapshot can corroborate an equal native
+counter or gold field. Inventory requires an exact ordered comparison of all
+native entries, including hidden ones, instance and quantity. Mismatches never
+overwrite native state. Per-record `notes` distinguish a reorder from a change
+in the entries themselves. After a gap the first supported observation is a baseline.
+Gold is a recorded resource, and HUD-eligible item possession does not prove
+purchase, sale, use or on-screen order.
+
+## Narrow extensions and research boundaries
+
+- [XP evidence](re_dictionary/progression_rewards/XP_BASELINE_DELTA.md) and
+  [level actions](re_dictionary/progression_rewards/XP_HERO_LEVELS.md) define
+  a limited model. Start at a supported first `03f3` (746 or 750 bytes,
+  gate zero, loop one). Compare later 746-byte snapshots as float32 values
+  **before** any mutation. Never reseed to fit them. Apply resource 8, base
+  attributes 39/40 and a requested single level step below 12, subtracting
+  the old threshold once. No threshold curve is fitted. A gap, unsupported
+  layer, shape, lifetime or numeric domain stops that actor's calculation.
+  The trace records `[player, action, predicted_triple, detail]` in base level,
+  within-level progress and base requirement order. At checks, detail holds
+  three bitwise equality results. An internal match does not validate an
+  animated HUD bar, effective modifiers, patch balance or total earned XP.
+- The [buff wire note](re_dictionary/buff_status/README.md) supports examining
+  the first two big-endian reference words of the exact 34-byte `043f`
+  layout. `prior_spawn` points to the earliest strictly preceding supported
+  `03f2` or `03f3` carrying the same number, including ties. This is a
+  numeric cross-reference only. No source/target direction, active lifetime,
+  applied effect or duration is inferred. The 38-byte variant and 22-byte
+  `043e` remain opaque.
+- A death source can differ from a credited killer. An impact operand cannot
+  quantify applied damage or healing. A movement class cannot establish a
+  current position. Revivals, objectives and outcomes need independent
+  matching evidence. See the [reference atlas](EVENT_SEMANTICS_2026-10-04.md)
+  and [Korean research index](re_dictionary/INDEX.ko.md). The atlas candidate
+  union, historical observations and current recording have separate counts.
+
+Run `python -B -m unittest discover -s tests`. Optional browser checks use
+`node tests/record_browser.cjs` with Playwright, `CHROMIUM_PATH` and `PYTHON`.
+Only synthetic recordings are generated by the tests.
