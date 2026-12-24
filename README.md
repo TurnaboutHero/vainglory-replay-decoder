@@ -72,6 +72,16 @@ Keep the archive local. Recording-only input has no observed win rate.
 python -X utf8 -B -m vg.decoder_v2.compare_matches "replays" --format zip -o "reports/comparison.zip"
 ```
 
+For [offline match history and player search](vg/docs/MATCH_HISTORY.md), filter
+by team size, observation stage or documented screen side in a Korean viewer.
+Open a player's timeline, flow, growth or observed items at the selected tick.
+The default uses recording-local aliases. Use `--private-names` only for a
+private copy with searchable display names. Keep both kinds of report local.
+
+```sh
+python -X utf8 -B -m vg.decoder_v2.match_history "replays" -o "reports/history.html"
+```
+
 To check a collection offline, use a separate existing reports directory.
 
 ```sh
