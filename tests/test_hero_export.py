@@ -1,13 +1,18 @@
 """Offline, owner-only exports. No raw review metadata or paths in the UI."""
 
 from contextlib import redirect_stderr, redirect_stdout
+import base64
+import gzip
+import hashlib
 import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 from tests.test_history_data import fixture, labels
+from tests.test_timeline_view import Page
 from vg.decoder_v2.history_db import main
 from vg.decoder_v2.history_ingest import ingest
 
@@ -65,3 +70,43 @@ class HeroExportTests(unittest.TestCase):
             path.write_text(body)
             self.report(dest, '--patch-evidence', str(path), expected=2)
             self.assertFalse(dest.exists())
+
+    def check_view(self, raw, expected):
+        self.assertNotIn(self.hostile, raw)
+        page = Page(raw)
+        heroes, history, pages, script = page.scripts
+        obj = json.loads(heroes)
+        if isinstance(obj, str):
+            obj = json.loads(gzip.decompress(base64.b64decode(obj)))
+        self.assertEqual(dict(obj, history=json.loads(history)), expected)
+        self.assertNotIn('<', heroes + history + pages)
+        for bad in ('innerHTML', 'document.write', 'eval(', 'fetch(', 'localStorage', 'XMLHttpRequest'):
+            self.assertNotIn(bad, script)
+        for tag, attrs in page.tags:
+            self.assertNotIn('src', attrs)
+            self.assertNotIn(tag, ('base', 'img', 'form', 'iframe'))
+            self.assertTrue(attrs.get('href', '#').startswith('#'))
+            self.assertFalse(any(k.startswith('on') for k in attrs))
+        csp = next(a['content'] for t, a in page.tags if a.get('http-equiv') == 'Content-Security-Policy')
+        self.assertIn("default-src 'none'", csp)
+        self.assertIn("script-src 'sha256-" + base64.b64encode(hashlib.sha256(script.encode()).digest()).decode()
+                      + "'", csp)
+        self.assertNotIn('unsafe-', csp)
+
+    def test_three_exports_one_contract_and_only_eligible_timelines(self):
+        for fmt in ('json', 'html', 'zip'):
+            self.report(self.root / ('proof.' + fmt), '--private-names')
+        data = json.loads((self.root / 'proof.json').read_bytes())
+        self.check_view((self.root / 'proof.html').read_text(encoding='utf8'), data)
+        with ZipFile(self.root / 'proof.zip') as z:
+            self.assertEqual(z.namelist(), ['index.html', 'history.json', 'heroes.json', 'matches/M001.html',
+                                            'SHA256SUMS.txt'])
+            self.assertEqual(json.loads(z.read('heroes.json')), data)
+            self.assertEqual(json.loads(z.read('history.json')), data['history'])
+            self.check_view(z.read('index.html').decode(), data)
+            self.assertNotIn(self.hostile, z.read('matches/M001.html').decode())
+            checks = z.read('SHA256SUMS.txt').decode().splitlines()
+            self.assertEqual(len(checks), len(z.namelist()) - 1)
+            for line in checks:
+                digest, key = line.split('  ')
+                self.assertEqual(hashlib.sha256(z.read(key)).hexdigest(), digest)

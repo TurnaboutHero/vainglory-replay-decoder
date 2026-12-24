@@ -37,10 +37,9 @@ def _parser():
     batch.add_argument('--private-names', action='store_true', help='store supported owner-only display labels')
     heroes = command('heroes', 'compare hero observations within one cohort at a time')
     heroes.add_argument('--patch-evidence', type=Path, help='optional reviewed vg.history-patches.v1 file')
-    heroes.add_argument('--format', choices=('json',), default='json')
     out = command('export', 'create a new match history file, with aliases by default')
-    out.add_argument('--format', choices=('json', 'html', 'zip'), default='html')
     for report in (heroes, out):
+        report.add_argument('--format', choices=('json', 'html', 'zip'), default='html')
         report.add_argument('--private-names', action='store_true', help='include locally retained display labels')
         report.add_argument('-o', '--output', required=True, type=Path, help='a new file matching --format')
     stage = actions.add_parser('stage', help='seal a private copy of one completed family', allow_abbrev=False)
@@ -65,9 +64,14 @@ def _publish(db, args):
     validate_report_outputs(guard, (output,))
     if args.action == 'heroes':
         from .hero_store import analyze, patch_evidence
+        from .history_export import HistoryExport
 
         patches = patch_evidence(proof) if proof else None
-        payload = encode(analyze(db, patches=patches, private_names=args.private_names)) + '\n'
+        writer = HistoryExport(args.format)
+        report = analyze(db, patches=patches, private_names=args.private_names,
+                         on_match=None if args.format == 'json' else writer.add)
+        history = report.pop('history')
+        payload = writer.finish(history, heroes=report)
     else:
         payload = export(db, args.format, private_names=args.private_names)
     temporary = stage_payload(output, payload)
