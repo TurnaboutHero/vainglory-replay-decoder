@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.test_native_inventory import anchor, grant, packet
-from tests.test_native_roster import roster
+from tests.test_native_roster import roster, spawn
 from tests.test_native_stats import attribute, resource
 from tests.test_player_state_service import state_snapshot
 from vg.scoreboard import summary
@@ -89,6 +89,20 @@ class SummaryTests(unittest.TestCase):
         self.reject('ambiguous_time', section() + packet(3, 1), section(3, game=1) + packet(5, 1), seconds=2)
         for invalid in (False, 1.2, -1, 60000):
             self.reject('time', section(), seconds=invalid)
+
+    def test_file_membership_checks_include_the_unselected_tail(self):
+        first = section() + packet(1, 1)
+        for code in (0x03f2, 0x03f3):
+            with self.subTest(opcode=code):
+                # The roster alone is unchanged. A later conflicting definition for
+                # a roster actor makes the family suspect even at an earlier cutoff.
+                second = section(2) + spawn(100, 244, opcode=code, time=2)
+                self.reject('mixed', first, second, seconds=1)
+                self.reject('mixed', first, second)
+                invalid = section(2) + spawn(100, opcode=code, time=2, extra=1)
+                self.reject('roster', first, invalid, seconds=1)
+                other = section(2) + spawn(300, 244, opcode=code, time=2)
+                self.assertEqual(scoreboard([first, other], seconds=1)['record_seconds'], 1)
 
     def test_partial_or_ambiguous_request_does_not_certify_finish(self):
         self.assertEqual(scoreboard([section()])['ending'], 'missing')

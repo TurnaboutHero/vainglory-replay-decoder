@@ -4,7 +4,7 @@ import struct
 import unicodedata
 
 from vg.analysis.final_screen_checks import end_request_timeline
-from vg.core.native_inventory import read_native_inventory
+from vg.core.native_inventory import PAYLOAD_LENGTHS, read_native_inventory
 from vg.core.native_query import AuditedFrames, GameTime
 from vg.core.native_roster import read_native_roster
 from vg.core.native_stats import read_native_stats
@@ -47,6 +47,7 @@ def _preflight(parts):
         if not data:
             raise Refusal('malformed')
         here = set()
+        definitions = []
         anchors = []
         for rec in iter_records(data):
             total += 1
@@ -64,6 +65,9 @@ def _preflight(parts):
                 spawns += 1
                 if spawns > MAX_SPAWNS:
                     raise Refusal('complex')
+                if len(rec.payload) not in PAYLOAD_LENGTHS[rec.opcode]:
+                    raise Refusal('roster')
+                definitions.append(struct.unpack_from('>I4xI', rec.payload))
             elif rec.opcode == 0x03e9:
                 selections += 1
                 if selections > MAX_ROSTERS:
@@ -91,6 +95,11 @@ def _preflight(parts):
             raise Refusal('no_roster')
         if here != members.keys():
             raise Refusal('mixed')
+        # Spawns can precede their roster row. Check all source sections, but
+        # only observations inside the query can populate the scoreboard.
+        for definition, actor in definitions:
+            if actor in members and members[actor][0] != definition:
+                raise Refusal('mixed')
         if not anchors or len(anchors[0].payload) != 69:
             raise Refusal('clock')
         layouts.add(recorded_game_mode(anchors))
@@ -140,8 +149,6 @@ def _values(frames, members):
         team = {'left': 1, 'right': 2}.get(framed_group(p))
         if not team or p.actor_identity_status != 'corroborated':
             raise Refusal('roster')
-        if any(s.definition_index != p.definition_index for s in p.spawn_observations):
-            raise Refusal('mixed')
         rows[p.entity_id] = (team, p.name, p.hero_name)
     stats = read_native_stats(frames, rows, q.cutoff, allow_partial=True)
     accepted, _ = checked_reader_results(stats, rows, q.record_boundary)
