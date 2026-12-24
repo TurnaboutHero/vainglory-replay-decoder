@@ -63,6 +63,15 @@ python -X utf8 -B -m vg.decoder_v2.decode_match "replays/match.0.vgr" --format g
 python -X utf8 -B -m vg.decoder_v2.decode_match "replays/match.0.vgr" --format growth-json -o "reports/players.json"
 ```
 
+For [cross-recording comparisons](vg/docs/COMPARE_MATCHES.md), choose two heroes,
+recorded sides or directly labelled roles and positions. Extract the ZIP and
+open `index.html` to inspect supported measurements and jump to player ticks.
+Keep the archive local. Recording-only input has no observed win rate.
+
+```sh
+python -X utf8 -B -m vg.decoder_v2.compare_matches "replays" --format zip -o "reports/comparison.zip"
+```
+
 To check a collection offline, use a separate existing reports directory.
 
 ```sh
@@ -161,6 +170,7 @@ resume/terminal metadata limits and the synthetic-only transport validation scop
 | --- | --- | --- |
 | Inspect one recording | `vg.decoder_v2.decode_match` | `decoder_v2.player_state.v3`, field provenance and `replay_scope` |
 | Query a recorded moment | `decode_match --at-game-time SECONDS [--player-id ID]` | Common record boundary, requested/projected game time and native actor identity |
+| Compare rosters across games | `compare_matches --format zip` | [Separate cohorts, builds, coverage and source ticks](vg/docs/COMPARE_MATCHES.md) |
 | Compare teammates or opponents | `decode_match --format growth-html` or `growth-json` | [Player curves, interval gains and observed item changes](vg/docs/PLAYER_GROWTH.md) |
 | Find changes of leader | `decode_match --format flow-html` or `flow-json` | [Recorded team gaps](vg/docs/MATCH_FLOW.md) and seekable intervals |
 | Retain conservative final decisions | `decode_match --format safe-json` | Existing v2 decisions and final-index acceptance |
