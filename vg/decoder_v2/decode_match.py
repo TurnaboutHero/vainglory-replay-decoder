@@ -184,13 +184,15 @@ def decode_match_debug(replay_file: str, *, at_game_time: Optional[float] = None
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Decode native recorded player state, or request explicit final-safe/debug output.")
     parser.add_argument("replay_file", help="Path to .0.vgr replay file")
+    reports = ("timeline-json", "timeline-html", "flow-json", "flow-html", "growth-json", "growth-html")
     parser.add_argument(
         "--format",
-        choices=("state-json", "safe-json", "debug-json", "timeline-json", "timeline-html", "flow-json", "flow-html"),
+        choices=("state-json", "safe-json", "debug-json", *reports),
         default="state-json",
         help="state-json (default) reports native recorded state. safe-json retains conservative final "
              "decisions. timeline-json and timeline-html export changes for a whole recording. "
-             "flow-json and flow-html summarize sustained leads and changes in team gaps.",
+             "flow-json and flow-html summarize sustained leads and changes in team gaps. "
+             "growth-json and growth-html compare player curves and observed inventories.",
     )
     parser.add_argument("-o", "--output", help="Optional output file path")
     parser.add_argument("--display-evidence", help="Scoped terminal-display receipt; observations remain unverified.")
@@ -204,7 +206,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     for name, value in (("--at-game-time", args.at_game_time), ("--at-record-time", args.at_record_time)):
         if value is not None and (not math.isfinite(value) or value < 0):
             parser.error(f"{name} must be finite and non-negative")
-    timeline = args.format in ("timeline-json", "timeline-html", "flow-json", "flow-html")
+    timeline = args.format in reports
     if timeline and args.at_game_time is not None:
         parser.error("timeline formats require the whole recording. Use state-json for a timed capture.")
     if args.at_record_time is not None and args.format != "state-json":
@@ -240,6 +242,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.format == "flow-json":
             from .match_flow import decode_flow
             payload_obj = decode_flow(replay)
+        elif args.format == "growth-json":
+            from .player_growth import decode_growth
+            payload_obj = decode_growth(replay)
         elif timeline:
             from .match_timeline import decode_timeline
             payload_obj = decode_timeline(replay)
@@ -255,9 +260,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         if replay_sections(replay) != sections:
             raise ReplayOutputError(replay, 'Replay section set changed after preflight', 'input_changed')
         try:
-            if args.format in ("timeline-html", "flow-html"):
+            if args.format in ("timeline-html", "flow-html", "growth-html"):
                 from .timeline_view import render_timeline
-                payload = render_timeline(payload_obj, include_flow=args.format == "flow-html")
+                payload = render_timeline(payload_obj, include_flow=args.format == "flow-html",
+                                          include_growth=args.format == "growth-html")
             elif timeline:
                 payload = json.dumps(payload_obj, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
             else:

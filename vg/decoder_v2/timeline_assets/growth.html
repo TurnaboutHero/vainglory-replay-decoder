@@ -1,0 +1,120 @@
+    <section id="growth" class="panel" aria-labelledby="g-title">
+      <div class="plot-head">
+        <h2 id="g-title" data-en="Compare players">선수 비교</h2>
+        <div class="switch" id="g-scope" role="group" aria-labelledby="g-title">
+          <button type="button" data-scope="other" data-en="Opponents">상대 팀</button>
+          <button type="button" data-scope="same" data-en="Teammates">같은 팀</button>
+          <button type="button" data-scope="all" data-en="All">전체</button>
+        </div>
+      </div>
+      <p id="g-status" class="note" role="status"></p>
+      <div id="g-content">
+        <div class="g-pair">
+          <label class="ga"><b>A</b><select id="g-a"></select></label>
+          <button type="button" id="g-swap">⇄</button>
+          <label class="gb"><b>B</b><select id="g-b"></select></label>
+        </div>
+        <div class="g-layout">
+          <div class="g-plot">
+            <div class="plot-head">
+              <div class="switch" id="g-fields" role="group" aria-labelledby="g-title"></div>
+              <button type="button" id="g-zoom" data-en="3 min" aria-pressed="false">3분 확대</button>
+            </div>
+            <div id="g-legend">
+              <div class="ga"><span id="g-name-a"></span><strong id="g-value-a"></strong></div>
+              <span id="g-gap"></span>
+              <div class="gb"><span id="g-name-b"></span><strong id="g-value-b"></strong></div>
+            </div>
+            <svg id="g-chart" role="img" aria-labelledby="g-desc"></svg>
+            <p class="sr" id="g-desc" aria-live="polite"></p>
+            <input type="range" id="g-seek" aria-describedby="g-help">
+            <div id="g-clocks">
+              <span><span data-en="Record">기록</span> <b id="g-record"></b></span>
+              <span><span data-en="Projected game">추정 경기</span> <b id="g-projected"></b></span>
+              <span id="g-tick"></span>
+            </div>
+            <div class="g-pin-row">
+              <button type="button" id="g-pin" aria-pressed="false"></button>
+              <button type="button" id="g-anchor" hidden></button>
+              <small data-en="Pin, then seek to compare a range.">고정 후 이동하면 두 시점 사이의 증가량을 비교합니다.</small>
+            </div>
+            <div class="controls">
+              <div class="transport">
+                <button type="button" id="g-start" data-en="Start">처음</button>
+                <button type="button" id="g-back">−10s</button>
+                <button type="button" id="g-forward">+10s</button>
+                <button type="button" id="g-end" data-en="Last">마지막</button>
+              </div>
+              <form id="g-jump">
+                <select id="g-basis">
+                  <option value="1" data-en="Record">기록 시각</option>
+                  <option value="2" data-en="Projected">추정 경기</option>
+                </select>
+                <input id="g-target" type="text" autocomplete="off" maxlength="20" placeholder="10:00">
+                <button type="submit" data-en="Go">이동</button>
+              </form>
+            </div>
+            <p id="g-error" class="note" role="alert"></p>
+            <p id="g-request" class="note" role="status"></p>
+            <p id="g-help" class="note" data-en="The horizontal axis uses record time. Marks below the chart jump to sustained inventory differences. Drag the slider or use arrow keys.">가로축은 기록 시각입니다. 그래프 아래 A·B 표시를 누르면 유지된 아이템 변화로 이동합니다. 시간 막대는 방향키로도 조절할 수 있습니다.</p>
+          </div>
+          <div class="g-details">
+            <h3 id="g-current" data-en="At selection">선택 시점</h3>
+            <p id="g-interval" role="status"></p>
+            <table id="g-stats" aria-labelledby="g-current">
+              <thead><tr>
+                <th scope="col" data-en="Metric">항목</th><th scope="col" class="ga" id="g-col-a"></th>
+                <th scope="col" class="gb" id="g-col-b"></th><th scope="col">A − B</th>
+              </tr></thead>
+              <tbody id="g-body"></tbody>
+            </table>
+            <p id="g-coverage" class="note"></p>
+            <p id="g-rate" class="note"></p>
+            <div class="plot-head g-section">
+              <h3 id="g-peak-title" data-en="Largest gain">가장 많이 늘어난 구간</h3>
+              <div class="switch" id="g-peaks" role="group" aria-labelledby="g-peak-title">
+                <button type="button" data-peak="net_worth" data-en="Gold">골드</button>
+                <button type="button" data-peak="minion_kills">CS</button>
+              </div>
+            </div>
+            <div id="g-best"></div>
+            <p class="note" id="g-peak-note"></p>
+          </div>
+        </div>
+        <div class="g-layout g-section">
+          <div id="g-journal">
+            <div class="plot-head">
+              <h3 id="g-log-title" data-en="Browse changes">변화 탐색</h3>
+              <small id="g-count"></small>
+            </div>
+            <div class="g-filters">
+              <select id="g-filter">
+                <option value="build" data-en="Build changes">빌드 변화</option>
+                <option value="items" data-en="All item states">아이템 전체 관측</option>
+                <option value="combat" data-en="K/D/A changes">K/D/A 변화</option>
+                <option value="minion_kills" data-en="CS changes">CS 변화</option>
+                <option value="net_worth" data-en="Gold changes">골드 변화</option>
+              </select>
+              <select id="g-person"></select>
+              <input id="g-search" type="search" autocomplete="off" maxlength="80">
+              <button id="g-prev" type="button" data-en="← Previous">← 이전</button>
+              <button id="g-next" type="button" data-en="Next →">다음 →</button>
+            </div>
+            <ol id="g-list" aria-labelledby="g-log-title"></ol>
+            <p id="g-empty" class="note" role="status"></p>
+          </div>
+          <div>
+            <div class="plot-head">
+              <h3 id="g-build-title" data-en="Observed items">관측 아이템</h3>
+              <small id="g-build-time"></small>
+            </div>
+            <div id="g-holdings"></div>
+            <p class="note" id="g-inventory-note"></p>
+          </div>
+        </div>
+        <details id="g-notes">
+          <summary data-en="Sources, rates and gaps">관측 원천과 계산 기준</summary>
+          <ul id="g-method"></ul>
+        </details>
+      </div>
+    </section>

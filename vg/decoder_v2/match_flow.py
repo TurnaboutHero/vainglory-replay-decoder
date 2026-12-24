@@ -5,14 +5,12 @@ deficit, a lead or a change in the gap says nothing about the match result.
 """
 
 from dataclasses import dataclass
-import math
 
 from .match_timeline import decode_timeline
+from .timeline_checks import MAX_GAP_SECONDS, WINDOW_SECONDS, analysis_blocker, valid_number
 
 
 _HOLD = 20
-_WINDOW = 60
-_MAX_GAP = 5
 _LIMIT = 3
 # Per-team margins, absolute one-minute change, smaller remaining deficit.
 _THRESHOLDS = {
@@ -38,39 +36,6 @@ class _Point:
                     values=[self.first, self.second], gap=self.gap)
 
 
-def _valid_number(value):
-    return type(value) in (int, float) and math.isfinite(value) and value >= 0
-
-
-def _unavailable(timeline):
-    if timeline['schema_version'] != 'decoder_v2.match_timeline.v1':
-        return 'unsupported_timeline'
-    if timeline['support_status'] not in ('supported', 'partial'):
-        return 'unsupported_recording'
-    coverage = timeline['coverage']
-    if not coverage.get('starts_at_section_zero') or coverage.get('missing_section_ranges'):
-        return 'missing_sections'
-    if (timeline['team_status'] != 'supported' or timeline['team_size'] not in (3, 5)
-            or timeline['team_order'] != [1, 2]):
-        return 'unresolved_roster'
-    clock = timeline['clock']
-    ticks = clock['ticks']
-    if not ticks or clock['status'] not in ('accepted', 'record_order_only'):
-        return 'unsupported_clock'
-    previous = -1
-    for _, time, _ in ticks:
-        if not _valid_number(time) or time < previous:
-            return 'unsupported_clock'
-        previous = time
-    previous = -1
-    for row in timeline['team_series']:
-        index = row['tick']
-        if type(index) is not int or not previous < index < len(ticks):
-            return 'invalid_series'
-        previous = index
-    return None
-
-
 def _observations(timeline, metric):
     """Expand sparse totals only at observed instants, keeping equal-time writes atomic."""
     ticks = timeline['clock']['ticks']
@@ -85,7 +50,7 @@ def _observations(timeline, metric):
         # A record-time seek includes the last occurrence across adjacent sections.
         if i + 1 < len(ticks) and ticks[i + 1][1] == time:
             continue
-        if (not pair or len(pair) != 2 or not all(_valid_number(v) for v in pair)
+        if (not pair or len(pair) != 2 or not all(valid_number(v) for v in pair)
                 or (metric == 'kills' and not all(type(v) is int for v in pair))):
             yield None
         else:
@@ -129,7 +94,7 @@ class _Window:
 
     def summary(self):
         return dict(team=1 if self.change > 0 else 2, change=abs(self.change),
-                    start_cutoff=self.end.time - _WINDOW,
+                    start_cutoff=self.end.time - WINDOW_SECONDS,
                     start=self.start.snapshot(), end=self.end.snapshot())
 
 
@@ -139,7 +104,7 @@ def _windows(points, swing, recovery):
     # A recovery may end in a tie. It cannot pass through a tie or a reversal.
     sign_start = 0
     for right, end in enumerate(points):
-        cutoff = end.time - _WINDOW
+        cutoff = end.time - WINDOW_SECONDS
         while left < right and points[left + 1].time <= cutoff:
             left += 1
         start = points[left]
@@ -186,7 +151,7 @@ def _metric(timeline, name):
             missing += 1
             finish()
         else:
-            if points and point.time - points[-1].time > _MAX_GAP:
+            if points and point.time - points[-1].time > MAX_GAP_SECONDS:
                 finish()
             points.append(point)
     finish()
@@ -203,12 +168,12 @@ def analyze_flow(timeline: dict) -> dict:
     affected series. No data from a scoreboard or another recording is used.
     """
     clock = timeline['clock']
-    reason = _unavailable(timeline)
+    reason = analysis_blocker(timeline)
     metrics = {}
     gaps = None
     if reason is None:
         ticks = clock['ticks']
-        gaps = sum(b[1] - a[1] > _MAX_GAP for a, b in zip(ticks, ticks[1:]))
+        gaps = sum(b[1] - a[1] > MAX_GAP_SECONDS for a, b in zip(ticks, ticks[1:]))
         metrics = {key: _metric(timeline, key) for key in _THRESHOLDS}
         if not any(v['spans'] for v in metrics.values()):
             reason = 'no_comparable_totals'
@@ -224,8 +189,8 @@ def analyze_flow(timeline: dict) -> dict:
         'end_request_status': timeline['end_request']['status'],
         'clock': {'axis': 'record_time', 'status': clock['status'], 'long_gaps': gaps,
                   'projection_reversals': clock['projection_reversals']},
-        'rules': {'hold_seconds': _HOLD, 'window_seconds': _WINDOW,
-                  'max_gap_seconds': _MAX_GAP, 'max_windows_per_category': _LIMIT},
+        'rules': {'hold_seconds': _HOLD, 'window_seconds': WINDOW_SECONDS,
+                  'max_gap_seconds': MAX_GAP_SECONDS, 'max_windows_per_category': _LIMIT},
         'metrics': metrics,
         'winner': None,
         'duration_seconds': None,

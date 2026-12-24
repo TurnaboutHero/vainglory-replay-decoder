@@ -40,6 +40,13 @@ flow('unknown', recording())
 flow('unmapped', data, anchor(181, 400, b'*GameMode_HF_Ranked*'))
 flow('split', data + packet(250, 0xffff))
 flow('same', data + attribute(180, 1, entity=ids[0]), anchor(180, 179.5, b'*GameMode_HF_Ranked*') + attribute(180, 7, entity=ids[-1]))
+from tests.test_growth_export import recording as growth_sample
+for size in (3, 5):
+    start = root / f'pair{size}.0.vgr'
+    start.write_bytes(growth_sample(size)[0])
+    main([str(start), '--format', 'growth-html', '-o', str(root / f'pair{size}.html')])
+for source, name in [('partial', 'partial'), ('unmapped', 'raw'), ('split', 'gap'), ('mixed', 'mixed'), ('same', 'same')]:
+    main([str(root / (source + '.0.vgr')), '--format', 'growth-html', '-o', str(root / ('growth-' + name + '.html'))])
 `;
 
 async function open(browser, file, options = {}) {
@@ -195,6 +202,138 @@ async function checkLimits(browser, url) {
   await same.close();
 }
 
+async function checkGrowth(browser, file, mobile) {
+  const options = mobile ? {viewport: {width: 320, height: 740}, isMobile: true, hasTouch: true} : {};
+  const {page, find, text, close} = await open(browser, file, options);
+  const activate = selector => mobile ? find(selector).tap() : find(selector).click();
+  const tick = async expected => {
+    assert.equal(await text('#g-tick'), 'Tick ' + expected);
+    assert.equal(await text('#flow-tick'), 'Tick ' + expected);
+    assert.equal(await text('#record'), await text('#g-record'));
+    assert.equal(await text('#projected'), await text('#g-projected'));
+  };
+  const cell = field => text('#g-body [data-field=' + field + '] td.ga');
+  const fits = async () => assert.ok(await page.evaluate(() =>
+    document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+  await fits();
+  await tick(42);
+  assert.equal(await find('#g-b option').count(), mobile ? 5 : 3);
+  await activate('[data-scope=same]');
+  assert.equal(await find('#g-b option').count(), mobile ? 4 : 2);
+  await find('#g-b').selectOption('P3');
+  await activate('#g-swap');
+  assert.equal(await find('#g-a').inputValue(), 'P3');
+  assert.equal(await find('#g-b').inputValue(), 'P1');
+  await activate('[data-scope=all]');
+  assert.equal(await find('#g-b option').count(), mobile ? 9 : 5);
+  await find('#g-a').selectOption('P1');
+  assert.notEqual(await find('#g-b').inputValue(), 'P1');
+  await activate('[data-scope=other]');
+  await find('#g-b').selectOption(mobile ? 'P10' : 'P6');
+  await activate('#g-start');
+  await tick(0);
+  assert.equal(await cell('net_worth_rate'), '—');
+  await activate('#g-pin');
+  await activate('#g-best [data-tick="12"]');
+  await tick(12);
+  assert.equal(await cell('net_worth'), '5,000');
+  assert.equal(await cell('net_worth_rate'), '5,000');
+  await find('#g-seek').press('PageDown');
+  await tick(10);
+  assert.equal(await cell('net_worth_rate'), '—');
+  await activate('#g-pin');
+  await activate('#g-pin');
+  await find('#g-seek').press('Home');
+  await tick(0);
+  assert.equal(await cell('kills'), '32');
+  await activate('#g-anchor');
+  await tick(10);
+  assert.equal(await cell('kills'), '—');
+  await activate('#g-pin');
+  await activate('#g-zoom');
+  assert.equal(await find('#g-zoom').getAttribute('aria-pressed'), 'true');
+  await activate('#g-fields [data-field=kills]');
+  assert.equal(await text('#g-value-a'), '32');
+  await find('#g-basis').selectOption('2');
+  await find('#g-target').fill('1:02');
+  await find('#g-target').press('Enter');
+  await tick(12);
+  assert.match(await text('#g-request'), /1:02.*1:00/);
+  await find('#g-target').fill('8:00');
+  await find('#g-target').press('Enter');
+  assert.ok(await text('#g-error'));
+  await tick(12);
+  await find('#target').fill('0:20');
+  await find('#target').press('Enter');
+  await tick(4);
+  assert.equal(await find('#g-target').inputValue(), '0:20');
+  await find('#target').fill('invalid');
+  await find('#target').press('Enter');
+  assert.equal(await text('#g-error'), await text('#error'));
+  assert.equal(await text('#g-request'), '');
+  await tick(4);
+  await activate('#g-next');
+  await tick(37);
+  assert.match(await text('#g-holdings'), /Weapon Blade.*2칸/);
+  await activate('#g-next');
+  await tick(39);
+  assert.match(await text('#g-holdings'), /수량 0\/1/);
+  await find('#g-search').fill('none');
+  assert.equal(await find('#g-list li').count(), 0);
+  await find('#g-search').fill('wEapOn');
+  await find('#g-person').selectOption('0');
+  assert.equal(await find('#g-list li').count(), 3);
+  await find('#g-list button').first().press('Enter');
+  await tick(37);
+  await find('#g-filter').selectOption('combat');
+  assert.ok(await find('#g-search').isDisabled());
+  await activate('#g-prev');
+  await tick(6);
+  await activate('#locale');
+  await tick(6);
+  assert.equal(await text('#g-title'), 'Compare players');
+  assert.equal(await find('#g-filter').inputValue(), 'combat');
+  await fits();
+  await activate('[data-focus=g-build-title]');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'g-build-title');
+  await activate('#locale');
+  await find('#seek').press('End');
+  await tick(42);
+  await find('#flow-list [data-jump=start]').first().click();
+  assert.equal(await text('#g-tick'), await text('#flow-tick'));
+  await close();
+}
+
+async function checkGrowthLimits(browser, url) {
+  const partial = await open(browser, url('growth-partial'));
+  assert.equal(await partial.text('#g-value-a'), '—');
+  await partial.find('#g-fields [data-field=kills]').click();
+  assert.equal(await partial.text('#g-value-a'), '32');
+  await partial.close();
+  const mixed = await open(browser, url('growth-mixed'));
+  assert.ok(await mixed.find('#workspace').isHidden());
+  await mixed.close();
+  const gap = await open(browser, url('growth-gap'));
+  assert.equal(await gap.text('#g-value-a'), '—');
+  assert.match(await gap.text('#g-status'), /공백/);
+  await gap.find('#g-pin').click();
+  await gap.find('#g-start').click();
+  assert.equal(await gap.text('#g-body [data-field=net_worth] td.ga'), '—');
+  await gap.close();
+  const same = await open(browser, url('growth-same'));
+  await same.find('#category').selectOption('all');
+  await same.find('#prev').click();
+  assert.equal(await same.text('#g-tick'), 'Tick 36');
+  assert.equal(await same.text('#g-value-a'), '—');
+  assert.ok(await same.find('#g-pin').isDisabled());
+  assert.match(await same.text('#g-coverage'), /후속 기록/);
+  await same.close();
+  const raw = await open(browser, url('growth-raw'));
+  assert.ok(await raw.find('#g-basis option[value="2"]').isDisabled());
+  assert.equal(await raw.text('#g-projected'), '미확정');
+  await raw.close();
+}
+
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vgr-view-'));
   try {
@@ -207,10 +346,13 @@ async function checkLimits(browser, url) {
       await checkFlow(browser, url, false);
       await checkFlow(browser, url, true);
       await checkLimits(browser, url);
+      await checkGrowth(browser, url('pair3'), false);
+      await checkGrowth(browser, url('pair5'), true);
+      await checkGrowthLimits(browser, url);
     } finally {
       await browser.close();
     }
-    console.log('Offline timeline and match flow checks passed.');
+    console.log('Offline timeline, team flow and player growth checks passed.');
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }

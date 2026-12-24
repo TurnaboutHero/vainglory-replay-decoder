@@ -22,13 +22,13 @@ def _data(obj):
     return json.dumps(obj, allow_nan=False, separators=(',', ':')).replace('<', r'\u003c')
 
 
-def render_timeline(report: dict, *, include_flow: bool = False) -> str:
+def render_timeline(report: dict, *, include_flow: bool = False, include_growth: bool = False) -> str:
     """Keep every replay-derived string inside an inert JSON data block."""
     template = Template(_asset('page.html'))
     style = _asset('style.css')
     heading, heading_en = '경기 타임라인', 'Match timeline'
     nav = panel = block = init = update = ''
-    if include_flow:
+    if include_flow or include_growth:
         from .match_flow import analyze_flow
 
         heading, heading_en = '경기 흐름 분석', 'Match flow'
@@ -39,7 +39,19 @@ def render_timeline(report: dict, *, include_flow: bool = False) -> str:
         init = _asset('flow.js')
         update = '    updateFlow(totals);\n'
 
-    # Pack the optional panel inside the same private viewer scope. Empty
+    if include_growth:
+        from .player_growth import analyze_growth
+
+        heading, heading_en = '선수 성장 분석', 'Player growth'
+        nav = ('\n      <button type="button" data-focus="g-title" data-en="Pair">비교</button>'
+               '\n      <button type="button" data-focus="g-build-title" data-en="Items">빌드</button>' + nav)
+        panel = '\n' + _asset('growth.html').rstrip() + panel
+        block += '\n<script id="growth-data" type="application/json">' + _data(analyze_growth(report)) + '</script>'
+        style += _asset('growth.css')
+        init += _asset('growth_chart.js') + _asset('growth_journal.js') + _asset('growth.js')
+        update += '    updateGrowth();\n'
+
+    # Pack the optional panels inside the same private viewer scope. Empty
     # hooks leave ordinary timeline HTML (including its CSP hashes) unchanged.
     viewer = _asset('viewer.js')
     for marker, code in (('  // @flow:init\n', init), ('    // @flow:seek\n', update)):
