@@ -17,6 +17,21 @@ python -m pip install .
 vgr --help
 ```
 
+### Open a scoreboard in your browser
+
+```sh
+vgr-web
+```
+
+Select or drop **all** the `.vgr` parts of one match together. The Korean viewer opens
+on this device only, uses player aliases by default and offers a synthetic example.
+Choose the last recorded state or a supported game time. Scores describe observations.
+Winner and exact end time stay unconfirmed. Press Ctrl+C in the terminal to stop.
+See the [점수판 사용법 / local viewer guide](vg/docs/LOCAL_SCOREBOARD.md) for file limits,
+privacy and troubleshooting.
+
+### Save a report from the command line
+
 Keep the `.0.vgr` and all numbered siblings of a match together. Save results to a separate,
 existing directory:
 
