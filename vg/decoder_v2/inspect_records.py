@@ -1,0 +1,176 @@
+"""Read a single VGR family into a local inspector or streaming record export."""
+
+import argparse
+from contextlib import contextmanager
+import gzip
+from itertools import islice
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+from vg.core.replay_input import ReplayInputError
+from vg.core.replay_output import ReplayOutputError, validate_report_outputs
+from .record_inspection import Inspection, SCHEMA
+
+
+def _integer(value):
+    number = int(value, 16 if value.lower().startswith('0x') else 10)
+    if number < 0:
+        raise argparse.ArgumentTypeError('expected a nonnegative index')
+    return number
+
+
+def _parser():
+    p = argparse.ArgumentParser(description='Offline VGR record inspector. All indices start at zero.',
+                                allow_abbrev=False)
+    p.add_argument('start', type=Path, help='explicit match.0.vgr')
+    p.add_argument('--format', choices=('summary', 'json', 'jsonl', 'html'),
+                   help='summary by default, JSON for selectors, JSONL for streaming')
+    p.add_argument('-o', '--output', type=Path, help='new file, optional .jsonl.gz compression')
+    single = p.add_mutually_exclusive_group()
+    single.add_argument('--record', type=_integer, help='global record index')
+    single.add_argument('--offset', type=_integer, help='exact byte boundary within --section')
+    single.add_argument('--tick', type=_integer, help='all records in one section-local timestamp group')
+    single.add_argument('--record-time', type=float, help='last included record, in recorded seconds')
+    single.add_argument('--projected-time', type=float, help='last included record, in projected game seconds')
+    p.add_argument('--section', type=_integer)
+    p.add_argument('--from-record', type=_integer)
+    p.add_argument('--stop-before', type=_integer)
+    p.add_argument('--opcode', type=_integer, action='append', help='repeatable, e.g. 0x0434')
+    p.add_argument('--payload-length', type=_integer)
+    p.add_argument('--kind', help='wire layout name from summary')
+    p.add_argument('--group', choices=('opaque', 'typed', 'residual', 'state', 'xp', 'unchanged'))
+    p.add_argument('--ref', help='exact local alias such as P1, A4, I2')
+    p.add_argument('--limit', type=_integer, help='JSON defaults to 100, maximum 1000. JSONL defaults to all.')
+    p.add_argument('--snapshot', action='store_true', help='include state before and after each selected row')
+    p.add_argument('--raw', action='store_true',
+                   help='private local output only. Includes original bytes and scope. Never share.')
+    return p
+
+
+def _selection(x, args):
+    exact = args.record
+    if args.offset is not None:
+        if args.section is None:
+            raise ValueError('offset needs section')
+        exact = x.book.locate(args.section, args.offset)
+    if args.record_time is not None or args.projected_time is not None:
+        exact = x.book.as_of(args.projected_time if args.projected_time is not None else args.record_time,
+                             projected=args.projected_time is not None)
+    if exact is not None and (args.from_record is not None or args.stop_before is not None):
+        raise ValueError('single position conflicts with range')
+    options = dict(start=args.from_record or 0, stop=args.stop_before, section=args.section, tick=args.tick,
+                   opcodes=args.opcode or (), payload_length=args.payload_length, group=args.group,
+                   kind=args.kind, reference=args.ref)
+    if exact is not None:
+        options.update(start=exact, stop=exact + 1)
+    return x.select(**options), exact is not None
+
+
+def _dump(obj):
+    return json.dumps(obj, allow_nan=False, separators=(',', ':')) + '\n'
+
+
+def _chunks(x, a):
+    if a.format == 'html':
+        from .record_view import render
+        yield render(x, raw=a.raw)
+        return
+    if a.format == 'summary':
+        yield _dump(x.summary())
+        return
+    seqs, single = _selection(x, a)
+
+    def row(n):
+        return x.row(n, raw=a.raw, snapshot=a.snapshot or single)
+
+    if a.format == 'json':
+        limit = a.limit if a.limit is not None else 100
+        records = list(islice(seqs, limit + 1))
+        yield _dump(dict(schema_version=SCHEMA, clock=x.book.clock.status,
+                         requested_record_time=a.record_time, requested_projected_time=a.projected_time,
+                         rows=[row(n) for n in records[:limit]],
+                         next_record=records[limit] if len(records) > limit else None))
+        return
+    yield _dump(dict(type='summary', **x.summary(raw=a.raw)))
+    for n in islice(seqs, a.limit):
+        yield _dump(row(n))
+    # Tails are separate from the framed sequence. Never put unselected
+    # input bytes into a filtered export.
+    if not a.filtered and a.limit is None:
+        for issue in x.book.issues:
+            extra = {'tail_hex': x.book.tail(issue['section']).hex()} if a.raw else {}
+            yield _dump(dict(type='unframed', **issue, **extra))
+
+
+@contextmanager
+def _destination(x, output, compressed):
+    """Stage a stream privately. Hard-link publication is atomic, no clobber."""
+    validate_report_outputs(x.inputs, [output])
+    if output.exists() or output.suffix.lower() == '.vgr':
+        raise ValueError('new non-VGR file required')
+    staged = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as file:
+            staged = Path(file.name)
+            if compressed:
+                with gzip.GzipFile(filename='', fileobj=file, mode='wb', mtime=0, compresslevel=3) as stream:
+                    yield stream
+            else:
+                yield file
+            file.flush()
+            os.fsync(file.fileno())
+        x.recheck()
+        validate_report_outputs(x.inputs, [output])
+        os.link(staged, output)
+    finally:
+        if staged is not None:
+            staged.unlink(missing_ok=True)
+
+
+def main(argv=None):
+    p = _parser()
+    a = p.parse_args(argv)
+    a.filtered = any(getattr(a, name) is not None for name in (
+        'record', 'tick', 'section', 'offset', 'record_time', 'projected_time', 'from_record',
+        'stop_before', 'opcode', 'payload_length', 'kind', 'group', 'ref'))
+    selectors = a.filtered or a.limit is not None or a.snapshot
+    a.format = a.format or ('json' if selectors else 'summary')
+    if selectors and a.format in ('summary', 'html'):
+        p.error('filters apply to json or jsonl only')
+    if a.raw and (not a.output or a.format == 'summary'):
+        p.error('--raw needs a private file destination and json, jsonl or html')
+    if a.format == 'html' and not a.output:
+        p.error('HTML needs -o FILE')
+    if a.limit == 0 or (a.format == 'json' and a.limit and a.limit > 1000):
+        p.error('use a positive limit, at most 1000 for JSON')
+    if any(n > 0xffff for n in a.opcode or ()):
+        p.error('opcode is unsigned 16-bit')
+    compress = a.output and a.output.suffix.lower() == '.gz'
+    if compress and a.format != 'jsonl':
+        p.error('use .gz with --format jsonl')
+    if a.format == 'jsonl' and not a.output:
+        p.error('streaming export needs -o FILE')
+    try:
+        x = Inspection(a.start)
+        if a.output:
+            with _destination(x, a.output, compress) as file:
+                for chunk in _chunks(x, a):
+                    file.write(chunk.encode('utf-8'))
+        else:
+            result = next(_chunks(x, a))
+            x.recheck()
+            sys.stdout.write(result)
+        return 0
+    except (ReplayInputError, ReplayOutputError) as exc:
+        print('inspection failed:', exc.code, file=sys.stderr)
+    except (OSError, KeyError, IndexError, ValueError, OverflowError) as exc:
+        # Do not print input paths or exception text from a third-party file.
+        print('inspection failed:', type(exc).__name__, 'check the selection, clock and output', file=sys.stderr)
+    return 2
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

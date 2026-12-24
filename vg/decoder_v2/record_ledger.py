@@ -15,7 +15,7 @@ import struct
 from vg.core.native_query import AuditedFrames
 from vg.core.stat_evidence import frame_scope
 from vg.core.vgr_records import VGRRecord, VGRRecordError, iter_records
-from .timeline_checks import MAX_GAP_SECONDS
+from .timeline_checks import MAX_GAP_SECONDS, projection_cutoff, valid_number
 
 
 @dataclass(frozen=True, slots=True)
@@ -134,6 +134,20 @@ class Ledger:
             raise IndexError('tick out of range')
         stop = self._ticks[tick + 1] if tick + 1 < self.tick_count else len(self)
         return self._ticks[tick], stop
+
+    def as_of(self, seconds, *, projected=False):
+        """Last row in a supported inclusive prefix, never a nearest-time guess."""
+        if not self.clock.valid or not valid_number(seconds):
+            raise ValueError('unavailable clock')
+        ticks = []
+        for seq in self._ticks:
+            row = self.position(seq)
+            ticks.append((row.section, row.record_time, row.projected_time if projected else row.record_time))
+        status = self.clock.status if projected else 'accepted'
+        tick, error = projection_cutoff(dict(status=status, ticks=ticks), seconds)
+        if error:
+            raise ValueError(error)
+        return self.tick_bounds(tick)[1] - 1
 
     def locate(self, section: int, offset: int) -> int:
         part = self.sections[section]
