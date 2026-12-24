@@ -17,7 +17,7 @@ from .comparison_inputs import _annotation, _observations, _signature
 from .comparison_stats import SIDES, Withheld, build_game
 from .history_data import _game, _reviewed_view
 from .history_sources import SourceError, snapshot, starts
-from .history_storage import connect, encode, pack, project, validate_game
+from .history_storage import check_snapshot, connect, encode, pack, project, seal, validate_game
 from .match_timeline import _timeline_from_state
 from .player_state import _read_player_state, _StateHistory
 
@@ -97,6 +97,7 @@ def _snapshot_id(db, start, info, manifest, images, private):
         stamp = hashlib.sha256(json.dumps(review, sort_keys=True, allow_nan=False).encode()).hexdigest()
     if old:
         key, previous, names, reason, decoder = old
+        check_snapshot(db, key)
         if decoder != DECODER:
             raise ValueError('unsupported_decoder')
         if previous is not None and stamp not in (None, previous):
@@ -137,7 +138,8 @@ def _snapshot_id(db, start, info, manifest, images, private):
         db.executemany('INSERT INTO sections VALUES (?,?,?,?)', ((key, *s) for s in info.sections))
     if endpoint:
         db.execute('INSERT INTO timelines VALUES (?,?,?,?)', (key, *timeline))
-        project(db, key, endpoint)
+        project(db, key, endpoint, descriptor)
+    seal(db, key)
     return key, 'refreshed' if old else 'inserted'
 
 

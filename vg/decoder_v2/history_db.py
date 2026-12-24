@@ -98,6 +98,7 @@ def main(argv=None):
         safe = {'wrong_database', 'migration_required', 'unsupported_schema', 'unrecognized_schema',
                 'new_output_required', 'pair_observations_and_screens', 'review_conflict', 'empty_query',
                 'database_extension_required', 'unsafe_database_path', 'invalid_review_sources',
+                'snapshot_checksum', 'damaged_timeline', 'inconsistent_sections', 'inconsistent_projection',
                 'invalid_manifest', 'invalid_or_repeated_scope', 'duplicate_observation_key'}
         error = str(exc) if type(exc) is ValueError and str(exc) in safe else 'check_database_and_inputs'
         print(encode(dict(error=error)), file=sys.stderr)

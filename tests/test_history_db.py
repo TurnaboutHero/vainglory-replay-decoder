@@ -33,7 +33,7 @@ class CommandTests(unittest.TestCase):
         return json.loads(msg)
 
     def test_public_workflow_and_private_export_is_opt_in_twice(self):
-        self.assertEqual(self.invoke('init')['schema_version'], 2)
+        self.assertEqual(self.invoke('init')['schema_version'], 3)
         self.assertEqual(self.invoke('ingest', self.start)['inserted'], 1)
         self.assertNotIn('새벽'.encode(), self.db.read_bytes())
         self.assertEqual(len(self.invoke('search', 'P1')['hits']), 1)

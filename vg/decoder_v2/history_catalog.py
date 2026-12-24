@@ -7,7 +7,7 @@ import json
 from .comparison_inputs import _Candidate, _resolved
 from .history_contract import VERSION, validate_index
 from .history_export import HistoryExport
-from .history_storage import SCHEMA, normalized, projection, unpack, validate_game
+from .history_storage import SCHEMA, check_snapshot, normalized, projection, unpack, validate_game
 
 
 @dataclass
@@ -121,6 +121,8 @@ def _view(db, key, game):
 
 
 def index(db, *, private_names=False, on_match=None):
+    for key, in db.execute('SELECT id FROM recordings'):
+        check_snapshot(db, key)
     result = catalog(db)
     games = []
     for key, alias in result.selected.items():
@@ -170,7 +172,8 @@ def summary(db):
             metric['total'] += 1
             metric[grade] += 1
             metric['available'] += int(grade != 'missing')
-    return dict(schema_version=SCHEMA, unit='recording', counts=result.counts,
+    return dict(schema_version=SCHEMA, unit='recording', counts=result.counts, unique_match_count=None,
+                screen_paired=stages['final'] + stages['mid'], decoder_only=stages['recorded'],
                 sightings=db.execute('SELECT count(*) FROM sightings').fetchone()[0],
                 sections=db.execute('SELECT count(*) FROM sections').fetchone()[0],
                 reasons=Counter(r['reason'] for r in result.inputs if r['reason']),
@@ -181,7 +184,7 @@ def verify(db):
     """Check local consistency. No score or result is certified by a successful check."""
     if db.execute('PRAGMA quick_check').fetchall() != [('ok',)] or db.execute('PRAGMA foreign_key_check').fetchone():
         raise ValueError('integrity_failure')
-    for key, reason in db.execute('SELECT id,reason FROM recordings'):
+    for key, reason, descriptor in db.execute('SELECT id,reason,descriptor FROM recordings'):
         n, lo, hi = db.execute('SELECT count(*),min(number),max(number) FROM sections WHERE recording_id=?',
                                (key,)).fetchone()
         if not n or lo != 0 or hi != n - 1:
@@ -190,7 +193,7 @@ def verify(db):
         if reason is None:
             game = _endpoint(db, key, 'M001', True)
             _view(db, key, game)
-            expected = projection(key, game)
+            expected = projection(key, game, json.loads(descriptor))
         elif db.execute('SELECT 1 FROM timelines WHERE recording_id=?', (key,)).fetchone():
             raise ValueError('unexpected_timeline')
         for table, rows in zip(('participants', 'observations'), expected, strict=True):

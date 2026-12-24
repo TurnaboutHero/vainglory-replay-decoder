@@ -14,7 +14,7 @@ import zlib
 from .history_contract import VERSION, validate_index
 
 APPLICATION_ID = 0x56474853  # VGHS
-SCHEMA = 2
+SCHEMA = 3
 MAX_DOCUMENT = 128 * 1024 * 1024
 _V1 = (
     """CREATE TABLE recordings(
@@ -82,6 +82,15 @@ _V2 = (
 )
 
 
+_V3 = (
+    """CREATE TABLE snapshot_checks(
+        recording_id INTEGER PRIMARY KEY REFERENCES recordings(id),
+        digest TEXT NOT NULL CHECK(length(digest)=64)
+    ) STRICT""",
+)
+_NEW_FACTS = {'mode', 'labeled_version', 'tick', 'record_time', 'projected_game_time'}
+
+
 def normalized(text):
     """Match history.js: NFKC, lowercase, collapse whitespace, literal substring."""
     return ' '.join(unicodedata.normalize('NFKC', text).lower().split())
@@ -122,14 +131,21 @@ def validate_game(game, names):
                                     unselected_annotations=0), games=[dict(game, id='M001')]))
 
 
-def facts(game):
+def facts(game, descriptor):
     """One row per expected value, including unavailable values. Team totals are derived."""
+    values = descriptor.get('values', {})
+    yield 'game', 'mode', values.get('mode'), 'mode_anchor', 'recorded'
+    yield 'game', 'labeled_version', values.get('version'), 'explicit_label', 'documented'
     for field in ('size', 'stage', 'clock', 'gaps', 'at', 'requested_game_time', 'screen_winner_team',
                   'screen_winner_basis', 'match_date', 'patch', 'winner', 'duration_seconds', 'server_result'):
         documented = field in ('screen_winner_team', 'screen_winner_basis', 'requested_game_time') or (
             field == 'stage' and game['stage'] != 'recorded')
         yield 'game', field, game[field], ('screen_label' if documented else 'timeline'), (
             'documented' if documented else 'derived' if field in ('gaps', 'clock', 'at') else 'recorded')
+    for field, source, grade in (('tick', 'timeline_index', 'derived'),
+                                 ('record_time', 'record_clock', 'recorded'),
+                                 ('projected_game_time', 'clock_mapping', 'derived')):
+        yield 'game', field, game['at'][field], source, grade
     sources = {'kills': 'attribute_41', 'deaths': 'attribute_42', 'assists': 'resource_11',
                'minion_kills': 'resource_14_scoreboard_cs', 'net_worth': 'resource_7', 'slots': 'visible_inventory'}
     for row in game['players'] + game['teams']:
@@ -149,7 +165,7 @@ def facts(game):
             yield key, 'item_state', row['item_state'], 'inventory_timing', 'derived'
 
 
-def projection(recording_id, game):
+def projection(recording_id, game, descriptor):
     # Export labels are presentation only. A roster slot is local to the exact
     # numbered series and never joins another recording, even with the same name.
     players = [(recording_id, i, p['team'], p['display_name'], normalized(p['display_name'] or ''))
@@ -158,14 +174,34 @@ def projection(recording_id, game):
     slots.update(game=('game', 0), T1=('team', 1), T2=('team', 2))
     rows = [(recording_id, *slots[key], field, game['at']['tick'], None if value is None else encode(value),
              source if value is not None else 'unavailable', grade if value is not None else 'missing')
-            for key, field, value, source, grade in facts(game)]
+            for key, field, value, source, grade in facts(game, descriptor)]
     return players, rows
 
 
-def project(db, recording_id, game):
-    players, rows = projection(recording_id, game)
+def project(db, recording_id, game, descriptor):
+    players, rows = projection(recording_id, game, descriptor)
     db.executemany('INSERT INTO participants VALUES (?,?,?,?,?)', players)
     db.executemany('INSERT INTO observations VALUES (?,?,?,?,?,?,?,?)', rows)
+
+
+def _checksum(db, key):
+    """Detect accidental metadata changes without retaining source bytes."""
+    snapshot = db.execute('SELECT * FROM recordings WHERE id=?', (key,)).fetchone()
+    sections = db.execute('SELECT number,bytes,sha256 FROM sections WHERE recording_id=? ORDER BY number',
+                          (key,)).fetchall()
+    timeline = db.execute('SELECT sha256,size FROM timelines WHERE recording_id=?', (key,)).fetchone()
+    return hashlib.sha256(encode([snapshot, sections, timeline]).encode()).hexdigest()
+
+
+def seal(db, key):
+    db.execute('INSERT INTO snapshot_checks VALUES (?,?) ON CONFLICT(recording_id) DO UPDATE '
+               'SET digest=excluded.digest', (key, _checksum(db, key)))
+
+
+def check_snapshot(db, key):
+    row = db.execute('SELECT digest FROM snapshot_checks WHERE recording_id=?', (key,)).fetchone()
+    if row != (_checksum(db, key),):
+        raise ValueError('snapshot_checksum')
 
 
 def _schema(db, expected):
@@ -184,21 +220,34 @@ def _migrate(db, *, new, write):
     if db.execute('PRAGMA application_id').fetchone()[0] != APPLICATION_ID:
         raise ValueError('wrong_database')
     version = db.execute('PRAGMA user_version').fetchone()[0]
+    if version not in range(1, SCHEMA + 1):
+        raise ValueError('unsupported_schema')
+    _schema(db, (_V1, _V1 + _V2, _V1 + _V2 + _V3)[version - 1])
+    if version == SCHEMA:
+        return
+    if not write:
+        raise ValueError('migration_required')
     if version == 1:
-        _schema(db, _V1)
-        if not write:
-            raise ValueError('migration_required')
         for statement in _V2:
             db.execute(statement)
-        for key, endpoint, private in db.execute(
-                'SELECT id,endpoint,private_names FROM recordings WHERE endpoint IS NOT NULL'):
+    for statement in _V3:
+        db.execute(statement)
+    for key, endpoint, private, descriptor in db.execute(
+            'SELECT id,endpoint,private_names,descriptor FROM recordings'):
+        if endpoint is not None:
             game = json.loads(endpoint)
             validate_game(game, private)
-            project(db, key, game)
-        db.execute('PRAGMA user_version=2')
-    elif version != SCHEMA:
-        raise ValueError('unsupported_schema')
-    _schema(db, _V1 + _V2)
+            if version == 1:
+                project(db, key, game, json.loads(descriptor))
+            else:
+                # Preserve the v2 locations, roster and observations in place.
+                # Only the newly separated clock and metadata facts are missing.
+                _, rows = projection(key, game, json.loads(descriptor))
+                db.executemany('INSERT INTO observations VALUES (?,?,?,?,?,?,?,?)',
+                               (r for r in rows if r[1] == 'game' and r[3] in _NEW_FACTS))
+        seal(db, key)
+    db.execute(f'PRAGMA user_version={SCHEMA}')
+    _schema(db, _V1 + _V2 + _V3)
 
 
 def database_paths(path):

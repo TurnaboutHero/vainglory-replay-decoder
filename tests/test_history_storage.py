@@ -35,7 +35,7 @@ class StorageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'migration_required'), store.connect(self.path):
             pass
         with store.connect(self.path, write=True) as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 2)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], store.SCHEMA)
         with store.connect(self.path) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM participants WHERE normalized='a 별'").fetchone(), (2,))
             rows = {(s, i, k): (v, source, grade) for s, i, k, v, source, grade in db.execute(
@@ -45,6 +45,31 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(rows['team', 1, 'kills'][1:], ('sum_of_checked_players', 'derived'))
             with self.assertRaises(sqlite3.OperationalError):
                 db.execute('DELETE FROM participants')
+
+    def test_v2_upgrade_preserves_local_slots_sightings_and_old_facts(self):
+        from vg.decoder_v2.history_ingest import ingest
+        replay, _ = fixture(self.root)
+        ingest(self.path, [replay], private_names=True)
+        tables = ('recordings', 'sections', 'timelines', 'participants', 'sightings', 'observations')
+
+        def values(db):
+            return [sorted(db.execute(f'SELECT * FROM {table}')) for table in tables]
+
+        db = sqlite3.connect(self.path)
+        expected = values(db)
+        db.execute('DROP TABLE snapshot_checks')
+        db.executemany("DELETE FROM observations WHERE subject='game' AND field=?",
+                       [(k,) for k in store._NEW_FACTS])
+        db.execute('PRAGMA user_version=2')
+        db.commit()
+        db.close()
+        with self.assertRaisesRegex(ValueError, 'migration_required'), store.connect(self.path):
+            pass
+        with store.connect(self.path, write=True) as db:
+            self.assertEqual(values(db), expected)
+            store.check_snapshot(db, 1)
+        with store.connect(self.path) as db:
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone(), (store.SCHEMA,))
 
     def test_failed_migration_rolls_back_ddl_and_version(self):
         self.v1({})
@@ -66,7 +91,7 @@ class StorageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unsupported_schema'), store.connect(self.path, write=True):
             pass
         db = sqlite3.connect(self.path)
-        db.execute('PRAGMA user_version=2')
+        db.execute(f'PRAGMA user_version={store.SCHEMA}')
         db.execute('CREATE TRIGGER sqliteXtrick AFTER INSERT ON sections BEGIN DELETE FROM sections; END')
         db.close()
         with self.assertRaisesRegex(ValueError, 'unrecognized_schema'), store.connect(self.path):

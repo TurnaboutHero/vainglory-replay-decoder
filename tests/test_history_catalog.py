@@ -110,6 +110,11 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(coverage['player.kills']['screen_checked'], 16)
             self.assertEqual(coverage['player.net_worth']['recorded'], 16)
             self.assertEqual(coverage['game.winner']['missing'], 2)
+            self.assertEqual(coverage['game.mode']['recorded'], 2)
+            self.assertEqual(coverage['game.labeled_version']['missing'], 2)
+            self.assertEqual(coverage['game.record_time']['recorded'], 2)
+            self.assertEqual(coverage['game.projected_game_time']['derived'], 2)
+            self.assertEqual(coverage['game.requested_game_time']['missing'], 1)
 
     def test_literal_unicode_matches_stay_scoped_and_never_return_a_label(self):
         name = "Ｂ %_가  름'"
@@ -126,6 +131,8 @@ class CatalogTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 search(db, '   ')
             self.assertEqual(summary(db)['selected_by_stage'], {'recorded': 2})
+            self.assertEqual(summary(db)['decoder_only'], 2)
+            self.assertIsNone(summary(db)['unique_match_count'])
             self.assertNotIn('screen_checked', summary(db)['coverage']['player.kills'])
 
     def test_opposite_documented_sides_survive_separate_batches_and_local_remapping(self):
@@ -171,6 +178,28 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(summary(db)['coverage'], {})
             self.assertFalse(index(db)['games'])
             self.assertEqual(verify(db)['counts']['included'], 0)
+
+    def test_clock_without_projection_does_not_count_as_mapped(self):
+        a, _ = fixture(self.root)
+        (self.root / 'local.1.vgr').write_bytes(anchor(190, 400, b'*GameMode_HF_Ranked*'))
+        intake.ingest(self.db, [a])
+        with connect(self.db) as db:
+            coverage = summary(db)['coverage']
+            self.assertEqual(coverage['game.record_time']['available'], 1)
+            self.assertEqual(coverage['game.projected_game_time']['missing'], 1)
+            self.assertEqual(coverage['game.projected_game_time']['available'], 0)
+
+    def test_altered_section_metadata_fails_verification_retry_and_export(self):
+        a, _ = fixture(self.root)
+        intake.ingest(self.db, [a])
+        with connect(self.db, write=True) as db:
+            db.execute('UPDATE sections SET bytes=bytes+1')
+        with connect(self.db) as db:
+            for check in (verify, lambda con: export(con, 'json')):
+                with self.assertRaisesRegex(ValueError, 'snapshot_checksum'):
+                    check(db)
+        with self.assertRaisesRegex(ValueError, 'snapshot_checksum'):
+            intake.ingest(self.db, [a])
 
     def test_verification_checks_projection_and_cached_view(self):
         a, _ = fixture(self.root)
