@@ -431,4 +431,5 @@
   if (alias) $('query').placeholder = '선수 번호로 검색 (P1)';
   text('audit-note','입력 내역　'+data.counts.included+' / '+data.counts.total+'경기');
   refresh();
+  // @history:extension
 })();

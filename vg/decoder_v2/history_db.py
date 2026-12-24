@@ -35,10 +35,13 @@ def _parser():
     batch.add_argument('--screens', type=Path, help='paired local screen directory')
     batch.add_argument('--allow-partial', action='store_true', help='skip invalid sources and return exit code 3')
     batch.add_argument('--private-names', action='store_true', help='store supported owner-only display labels')
+    heroes = command('heroes', 'compare hero observations within one cohort at a time')
+    heroes.add_argument('--patch-evidence', type=Path, help='optional reviewed vg.history-patches.v1 file')
     out = command('export', 'create a new match history file, with aliases by default')
-    out.add_argument('--format', choices=('json', 'html', 'zip'), default='html')
-    out.add_argument('--private-names', action='store_true', help='include locally retained display labels')
-    out.add_argument('-o', '--output', required=True, type=Path, help='a new file matching --format')
+    for report in (heroes, out):
+        report.add_argument('--format', choices=('json', 'html', 'zip'), default='html')
+        report.add_argument('--private-names', action='store_true', help='include locally retained display labels')
+        report.add_argument('-o', '--output', required=True, type=Path, help='a new file matching --format')
     stage = actions.add_parser('stage', help='seal a private copy of one completed family', allow_abbrev=False)
     stage.add_argument('source', type=Path, help='one explicit .0.vgr start')
     stage.add_argument('--spool', type=Path, required=True)
@@ -51,9 +54,26 @@ def _publish(db, args):
     if output.suffix.lower() != '.' + args.format or output.exists() or output.is_symlink():
         raise ValueError('new_output_required')
     path, *reserved = database_paths(args.db)
-    guard = ReportInputs(files=(path,), reserved_files=reserved)
+    proof = getattr(args, 'patch_evidence', None)
+    files = [path]
+    if proof:
+        if proof.is_symlink() or proof.suffix.lower() != '.json' or not proof.is_file():
+            raise ValueError('invalid_patch_evidence')
+        files.append(proof)
+    guard = ReportInputs(files=files, reserved_files=reserved)
     validate_report_outputs(guard, (output,))
-    payload = export(db, args.format, private_names=args.private_names)
+    if args.action == 'heroes':
+        from .hero_store import analyze, patch_evidence
+        from .history_export import HistoryExport
+
+        patches = patch_evidence(proof) if proof else None
+        writer = HistoryExport(args.format)
+        report = analyze(db, patches=patches, private_names=args.private_names,
+                         on_match=None if args.format == 'json' else writer.add)
+        history = report.pop('history')
+        payload = writer.finish(history, heroes=report)
+    else:
+        payload = export(db, args.format, private_names=args.private_names)
     temporary = stage_payload(output, payload)
     try:
         validate_report_outputs(guard, (output,))
@@ -99,7 +119,7 @@ def main(argv=None):
                 'new_output_required', 'pair_observations_and_screens', 'review_conflict', 'empty_query',
                 'database_extension_required', 'unsafe_database_path', 'invalid_review_sources',
                 'snapshot_checksum', 'damaged_timeline', 'inconsistent_sections', 'inconsistent_projection',
-                'invalid_manifest', 'invalid_or_repeated_scope', 'duplicate_observation_key'}
+                'invalid_manifest', 'invalid_patch_evidence', 'invalid_or_repeated_scope', 'duplicate_observation_key'}
         error = str(exc) if type(exc) is ValueError and str(exc) in safe else 'check_database_and_inputs'
         print(encode(dict(error=error)), file=sys.stderr)
         return 2

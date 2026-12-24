@@ -18,11 +18,25 @@ def _asset(name):
     return (Path(__file__).with_name('history_assets') / name).read_text(encoding='utf-8')
 
 
-def _page(data, mode, packed=None, hashes=None, policy=None):
+def _page(data, mode, packed=None, hashes=None, policy=None, *, heroes=None):
     style = _asset('style.css')
     script = 'const digests = ' + _data(hashes or {}) + ';\n' + _asset('history.js')
+    title = '베인글로리 전적 검색 · VGR'
+    section = navigation = overview = panel = extension = ''
+    if heroes is not None:
+        from .hero_view import assets
+
+        navigation, overview, panel, css, extension = assets(heroes, mode)
+        section = ' data-section="heroes"'
+        style += css
+        title = '영웅 분석 · VGR'
+    marker = '  // @history:extension\n'
+    if script.count(marker) != 1:
+        raise ValueError('invalid history assets')
+    script = script.replace(marker, extension)
     inner_script, inner_style = policy or ('', '')
     return Template(_asset('page.html')).substitute(
+        title=title, section=section, navigation=navigation, overview=overview, panel=panel,
         art=_asset('arena.svg'), icons=_asset('icons.svg'), css=style, script=script, mode=mode,
         style_hash=_digest(style), script_hash=_digest(script), inner_script=inner_script, inner_style=inner_style,
         data=_data(data), packed=_data(packed or {}))
@@ -74,14 +88,20 @@ class HistoryExport:
         packed = gzip.compress(page[first:last].encode(), compresslevel=9, mtime=0)
         self.pages[key] = base64.b64encode(packed).decode('ascii')
 
-    def finish(self, data):
+    def finish(self, data, *, heroes=None):
         ids = validate_index(data)
+
+        def serialize(doc):
+            return json.dumps(doc, ensure_ascii=False, allow_nan=False, separators=(',', ':')) + '\n'
+
+        report = data if heroes is None else dict(heroes, history=data)
         if self.fmt == 'json':
-            return json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(',', ':')) + '\n'
+            return serialize(report)
         if set(self.pages) != ids:
             raise ValueError('missing or unselected match page')
         if self.fmt == 'html':
-            return _page(data, 'embedded', dict(shell=self.shell, pages=self.pages), self.hashes, self.policy)
+            return _page(data, 'embedded', dict(shell=self.shell, pages=self.pages), self.hashes, self.policy,
+                         heroes=heroes)
         output = io.BytesIO()
         with ZipFile(output, 'w') as z:
             manifest = []
@@ -90,8 +110,10 @@ class HistoryExport:
                 z.writestr(ZipInfo(name), body, compress_type=ZIP_DEFLATED)
                 manifest.append(hashlib.sha256(body).hexdigest() + '  ' + name + '\n')
 
-            put('index.html', _page(data, 'linked').encode())
-            put('history.json', (json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(',', ':')) + '\n').encode())
+            put('index.html', _page(data, 'linked', heroes=heroes).encode())
+            put('history.json', serialize(data).encode())
+            if heroes is not None:
+                put('heroes.json', serialize(report).encode())
             for key, body in sorted(self.pages.items()):
                 put('matches/' + key + '.html', body)
             put('SHA256SUMS.txt', ''.join(manifest).encode())

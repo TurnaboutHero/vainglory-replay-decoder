@@ -1,0 +1,71 @@
+<main class="wrap" id="hh-app">
+  <div id="hh-filters" class="hh-filters" aria-label="비교할 표본 선택" role="group">
+    <div id="hh-sizes" class="hh-group" role="group" aria-label="팀 인원"></div>
+    <label>관측 시점<select id="hh-stage"></select></label>
+    <label>기록 모드<select id="hh-mode"></select></label>
+    <label>패치 근거<select id="hh-patch"></select></label>
+    <button id="hh-guide" type="button"><svg class="icon"><use href="#i-info"/></svg>집계 기준</button>
+  </div>
+  <p id="hh-scope"></p>
+  <div id="hh-blank" hidden><h2>비교할 녹화본이 없습니다</h2><p>입력 내역에서 보류·제외 사유를 확인하세요.</p></div>
+  <div id="hh-board">
+    <aside id="hh-library" aria-labelledby="hh-list-title">
+      <div class="hh-picker">
+        <div class="bar"><h2 id="hh-list-title">영웅 <span id="hh-count"></span></h2><span>등장 녹화본</span></div>
+        <label class="hh-search"><svg class="icon"><use href="#i-search"/></svg>
+          <input id="hh-query" type="search" placeholder="영웅 검색" aria-label="영웅 한글명 또는 영문명" spellcheck="false" maxlength="100" autocomplete="off">
+        </label>
+        <select id="hh-pick" aria-label="영웅 선택"></select>
+      </div>
+      <div id="hh-list" role="group" aria-label="영웅 검색 결과"></div>
+    </aside>
+    <div class="hh-card" id="hh-none" hidden>
+      <h2 id="hh-none-title"></h2><p id="hh-none-note"></p><button id="hh-clear">검색 초기화</button>
+    </div>
+    <div id="hh-analysis">
+      <article class="hh-card" aria-labelledby="hh-title">
+        <div class="hh-heading">
+          <div id="hh-emblem"></div>
+          <div><h2 id="hh-title" tabindex="-1"></h2><p id="hh-occurs"></p></div>
+          <label>같은 표본에서 비교<select id="hh-compare"></select></label>
+        </div>
+        <div id="hh-tabs" role="group" aria-label="분석 항목">
+          <button data-pane="summary" aria-pressed="true"><svg class="icon"><use href="#i-timeline"/></svg>관측 수치</button>
+          <button data-pane="items" aria-pressed="false"><svg class="icon"><use href="#i-items"/></svg>보유 조합</button>
+          <button data-pane="growth" aria-pressed="false"><svg class="icon"><use href="#i-growth"/></svg>성장과 격차</button>
+        </div>
+        <div class="hh-tools">
+          <h3 id="hh-question"></h3>
+          <div id="hh-options">
+            <select id="hh-when" aria-label="보유 관측 시각" hidden></select>
+            <select id="hh-bags" aria-label="보유 집계 단위" hidden>
+              <option value="items">아이템별</option><option value="pairs">동시 보유 2종</option><option value="bags">전체 구성</option>
+            </select>
+            <select id="hh-measure" aria-label="기록 시각별 지표" hidden></select>
+            <select id="hh-center" aria-label="요약 방식"><option value="mean">평균</option><option value="median">중앙값</option></select>
+          </div>
+        </div>
+        <div id="hh-plot"></div>
+        <p id="hh-method"></p>
+      </article>
+      <section class="hh-card" id="hh-proof" aria-labelledby="hh-proof-title">
+        <div class="hh-tools">
+          <h3 id="hh-proof-title" tabindex="-1">개별 관측</h3>
+          <div id="hh-pool" class="hh-group" role="group" aria-label="근거를 볼 영웅"></div>
+        </div>
+        <div class="hh-lookup">
+          <label class="hh-search"><svg class="icon"><use href="#i-search"/></svg>
+            <input id="hh-person" type="search" aria-label="관측 행에서 검색" placeholder="선수 표시명 또는 경기 번호" autocomplete="off" spellcheck="false" maxlength="120">
+          </label>
+          <button id="hh-remove" hidden></button>
+          <span id="hh-found"></span>
+        </div>
+        <div id="hh-track" hidden></div>
+        <div id="hh-rows"></div>
+        <p class="hh-note" id="hh-how"></p>
+      </section>
+      <footer class="hh-note">한 경기의 선수·팀 관측은 서로 연관됩니다. 작은 표본으로 영웅의 우열이나 승률을 판단할 수 없습니다. 포지션·경기 날짜·정확한 종료 시각·서버 결과는 미확정입니다.</footer>
+    </div>
+  </div>
+  <div id="hh-live" class="sr" aria-live="polite"></div>
+</main>

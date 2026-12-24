@@ -44,7 +44,7 @@ def _unresolved(db, candidates):
     return pending
 
 
-def catalog(db):
+def catalog(db, *, stable_ties=False):
     audit, candidates = [], {}
     disputed = {r[0] for r in db.execute(
         'SELECT screen FROM annotations GROUP BY screen HAVING count(DISTINCT side)>1')}
@@ -58,6 +58,11 @@ def catalog(db):
             game = dict(id=row['id'], **data['values'])
             candidates[key] = _Candidate(row, game, bytes.fromhex(data['signature']), evidence, None,
                                          evidence.get('screen_sha256') in disputed)
+    if stable_ties:
+        # The analytics view must not change its representative with import
+        # order. Keep the original history numbering for navigation.
+        order = db.execute('SELECT id FROM recordings ORDER BY scope')
+        candidates = {k: candidates[k] for k, in order if k in candidates}
     pending = _unresolved(db, candidates)
     # Apply the same transitive deduplication and conflict gate as comparison.
     # Run it before filtering, so even a pending row can withhold a disputed side.
@@ -77,6 +82,8 @@ def catalog(db):
         chosen = list(_resolved(eligible))
     selected_ids = {c.game['id'] for c in chosen}
     selected = {key: c.game['id'] for key, c in candidates.items() if c.game['id'] in selected_ids}
+    if stable_ties:
+        selected = dict(sorted(selected.items()))
     statuses = Counter(row['status'] for row in audit)
     unused = db.execute('SELECT count(*) FROM annotations a WHERE NOT EXISTS '
                         '(SELECT 1 FROM recordings r WHERE r.scope=a.scope)').fetchone()[0]

@@ -82,6 +82,15 @@ private copy with searchable display names. Keep both kinds of report local.
 python -X utf8 -B -m vg.decoder_v2.match_history "replays" -o "reports/history.html"
 ```
 
+From an existing [local history store](vg/docs/HISTORY_STORE.md), compare
+[hero observations and inventory](vg/docs/HERO_OBSERVATIONS.md) within one
+mode, stage and version group. Follow a sample to its exact timeline tick.
+Inventory snapshots do not establish purchases, item effects or match outcomes.
+
+```sh
+python -X utf8 -B -m vg.decoder_v2.history_db heroes --db private/history.sqlite3 -o private/heroes.html
+```
+
 To check a collection offline, use a separate existing reports directory.
 
 ```sh

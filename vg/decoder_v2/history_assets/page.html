@@ -5,21 +5,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-$style_hash' $inner_style; script-src 'sha256-$script_hash' $inner_script; frame-src blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
-<title>베인글로리 전적 검색 · VGR</title>
+<title>$title</title>
 <style>$css</style>
 </head>
-<body data-mode="$mode">
+<body data-mode="$mode"$section>
 $icons
 <a class="skip" href="#results">경기 목록으로 이동</a>
 <header class="mast">
   <div class="wrap top">
     <div class="brand"><svg width="36" height="31" viewBox="0 0 36 31" aria-hidden="true">
       <path fill="#37e2c2" d="M0 2h9l9 16 9-16h9L18 31z"/>
-      <path fill="#ebfff9" d="M12 0h12l-6 10z"/></svg>VGR<span>리플레이 보관함</span></div>
+      <path fill="#ebfff9" d="M12 0h12l-6 10z"/></svg>VGR<span>리플레이 보관함</span></div>$navigation
     <div class="tools"><span id="privacy"></span><button type="button" id="help"><svg class="icon"><use href="#i-help"/></svg>근거 안내</button></div>
   </div>
   <div class="hero wrap">
-    $art
+    $art$overview
     <div class="intro">
       <h1>베인글로리 전적 검색</h1>
       <div class="search" role="search">
@@ -33,7 +33,7 @@ $icons
   </div>
 </header>
 <noscript>이 파일은 오프라인 JavaScript로 동작합니다. 브라우저에서 열어 주세요.</noscript>
-<main class="wrap layout">
+${panel}<main class="wrap layout">
   <aside id="library" aria-labelledby="library-title">
     <div class="filter">
       <div class="bar"><h2 id="library-title">경기 목록 <span id="count"></span></h2>
