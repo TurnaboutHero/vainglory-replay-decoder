@@ -341,6 +341,7 @@
     moveMarker(totals);
     updateTables(totals);
     feed();
+    // @flow:seek
   }
   function shift(seconds) {
     let target = atRecord(record(cursor) + seconds);
@@ -500,5 +501,6 @@
     });
     new ResizeObserver(plot).observe($('plot'));
   }
+  // @flow:init
   render();
 })();

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-$script_hash'; style-src 'sha256-$style_hash'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VGR · 경기 타임라인</title>
+<title>VGR · $heading</title>
 <style>$style</style>
 </head>
 <body>
@@ -17,7 +17,7 @@
       </svg>
       <b>VGR</b>
     </div>
-    <h1 data-en="Match timeline">경기 타임라인</h1>
+    <h1 data-en="$heading_en">$heading</h1>
     <span id="mode" class="chip"></span>
     <button id="locale" type="button" lang="en">English</button>
   </div>
@@ -27,11 +27,11 @@
     This offline viewer needs JavaScript. Use timeline-json for the data.</noscript>
   <div id="notice" role="status"></div>
   <div id="workspace" hidden>
-    <nav class="compact">
+    <nav class="compact">$flow_nav
       <button type="button" data-focus="chart-title" data-en="Timeline">흐름</button>
       <button type="button" data-focus="feed-title" data-en="Changes">변화 기록</button>
       <button type="button" data-focus="table-title" data-en="Players">선수 표</button>
-    </nav>
+    </nav>$flow_panel
     <section class="plot panel" aria-labelledby="chart-title">
       <div class="plot-head">
         <h2 id="chart-title" data-en="Team comparison">팀별 흐름</h2>
@@ -119,7 +119,7 @@
     </details>
   </footer>
 </main>
-<script id="timeline" type="application/json">$data</script>
+<script id="timeline" type="application/json">$data</script>$flow_data
 <script>$viewer</script>
 </body>
 </html>

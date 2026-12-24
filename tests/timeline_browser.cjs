@@ -11,7 +11,9 @@ const fixture = String.raw`
 from pathlib import Path
 import sys
 from tests.test_native_inventory import anchor, grant, packet
-from tests.test_native_stats import attribute
+from tests.test_flow_export import sample
+from tests.test_player_state_service import recording
+from tests.test_native_stats import attribute, resource
 from tests.test_player_state_actor_evidence import create_recording
 from vg.decoder_v2.decode_match import main
 
@@ -22,11 +24,27 @@ tail = anchor(2, 1.5, b'*GameMode_5v5_Ranked*') + attribute(2, 2, entity=ids[0])
 (root / 'sample.0.vgr').write_bytes(data)
 (root / 'sample.1.vgr').write_bytes(tail)
 main([str(root), '--format', 'timeline-html', '-o', str(root / 'view.html')])
+
+def flow(name, data, tail=b''):
+    start = root / (name + '.0.vgr')
+    start.write_bytes(data)
+    if tail:
+        (root / (name + '.1.vgr')).write_bytes(tail)
+    main([str(start), '--format', 'flow-html', '-o', str(root / (name + '.html'))])
+
+data, ids = sample()
+flow('normal', data)
+flow('partial', data + resource(181, float('nan'), 7, entity=ids[0]))
+flow('mixed', data, data)
+flow('unknown', recording())
+flow('unmapped', data, anchor(181, 400, b'*GameMode_HF_Ranked*'))
+flow('split', data + packet(250, 0xffff))
+flow('same', data + attribute(180, 1, entity=ids[0]), anchor(180, 179.5, b'*GameMode_HF_Ranked*') + attribute(180, 7, entity=ids[-1]))
 `;
 
-async function check(browser, file) {
+async function open(browser, file, options = {}) {
   const errors = [];
-  const context = await browser.newContext({offline: true, serviceWorkers: 'block'});
+  const context = await browser.newContext({...options, offline: true, serviceWorkers: 'block'});
   await context.route('**/*', route => {
     if (route.request().url() === file) return route.continue();
     errors.push('unexpected resource request');
@@ -47,6 +65,14 @@ async function check(browser, file) {
     await find('#target').press('Enter');
   };
 
+  return {page, find, text, jump, close: async () => {
+    await context.close();
+    assert.deepEqual(errors, []);
+  }};
+}
+
+async function check(browser, file) {
+  const {page, find, text, jump, close} = await open(browser, file);
   assert.equal(await text('#record'), '0:04.00');
   await jump('2', '1.75');
   assert.ok(await text('#error'));
@@ -78,7 +104,95 @@ async function check(browser, file) {
   await find('[data-focus="table-title"]').click();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'table-title');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  assert.deepEqual(errors, []);
+  await close();
+}
+
+async function checkFlow(browser, url, mobile) {
+  const options = mobile ? {viewport: {width: 320, height: 740}, isMobile: true, hasTouch: true} : {};
+  const {page, find, text, close} = await open(browser, url('normal'), options);
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  assert.ok(await fits());
+  assert.equal(await find('#flow-list li').count(), 1);
+  assert.equal(await find('#flow-chart [data-lead]').count(), 2);
+  assert.match(await text('#flow-rule'), /500.*20/);
+  for (const [name, second, tick] of [['start', '0:30.00', 6], ['confirmed', '0:50.00', 10], ['end', '3:00.00', 36]]) {
+    const target = find('#flow-list [data-jump=' + name + ']');
+    if (mobile) await target.tap();
+    else await target.press('Enter');
+    assert.equal(await text('#record'), second);
+    assert.equal(await text('#flow-record'), second);
+    assert.equal(await text('#flow-game'), await text('#projected'));
+    assert.equal(await text('#score1'), await text('#flow-one'));
+    assert.equal(await text('#flow-tick'), 'Tick ' + tick);
+    assert.ok((await text('#table-time')).includes(second));
+    assert.equal(await target.getAttribute('aria-current'), 'time');
+  }
+  await find('[data-flow-metric=kills]').click();
+  assert.equal(await find('[data-metric=kills]').getAttribute('aria-pressed'), 'true');
+  await find('#flow-kinds [data-kind=recoveries]').click();
+  assert.match(await text('#flow-list'), /추격/);
+  await find('#flow-list [data-jump=start]').first().click();
+  assert.equal(await text('#flow-record'), '0:35.00');
+  await find('#locale').click();
+  assert.ok(await fits());
+  assert.match(await text('#flow-list'), /closed by 4/);
+  await find('[data-metric=gold_balance]').click();
+  assert.equal(await find('[data-flow-metric=kills]').getAttribute('aria-pressed'), 'true');
+  await find('#flow-list [data-jump=end]').first().click();
+  assert.equal(await text('#record'), '1:35.00');
+  assert.equal(await text('#flow-one'), await text('#score1'));
+  await find('#seek').press('Home');
+  assert.equal(await text('#flow-record'), '0:00.00');
+  await find('#flow-chart').click({position: {x: 20, y: 90}});
+  assert.equal(await text('#record'), '0:00.00');
+  await find('[data-metric=net_worth]').click();
+  await find('[data-kind=swings]').click();
+  await find('#flow-list [data-jump=end]').first().click();
+  assert.equal(await text('#flow-record'), '1:00.00');
+  assert.ok(await fits());
+  if (mobile) {
+    await find('[data-focus=flow-title]').tap();
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'flow-title');
+  }
+  await close();
+}
+
+async function checkLimits(browser, url) {
+  const partial = await open(browser, url('partial'));
+  assert.ok(await partial.find('[data-flow-metric=net_worth]').isDisabled());
+  assert.equal(await partial.find('[data-flow-metric=kills]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await partial.find('[data-metric=kills]').getAttribute('aria-pressed'), 'true');
+  await partial.find('#flow-list [data-jump=confirmed]').first().click();
+  assert.equal(await partial.text('#score1'), await partial.text('#flow-one'));
+  await partial.close();
+  const mixed = await open(browser, url('mixed'));
+  assert.match(await mixed.text('#notice'), /mixed_segments/);
+  assert.ok(await mixed.find('#workspace').isHidden());
+  await mixed.close();
+  const unknown = await open(browser, url('unknown'));
+  assert.ok(await unknown.find('#flow-grid').isHidden());
+  assert.match(await unknown.text('#flow-status'), /unresolved_roster/);
+  await unknown.close();
+  const raw = await open(browser, url('unmapped'));
+  assert.ok(await raw.find('#basis option[value="2"]').isDisabled());
+  assert.equal(await raw.text('#flow-game'), '미확정');
+  await raw.close();
+  const split = await open(browser, url('split'));
+  const chart = split.find('#flow-chart');
+  await chart.click({position: {x: (await chart.boundingBox()).width * .9, y: 90}});
+  assert.equal(await split.text('#record'), '4:10.00');
+  assert.match(await split.text('#flow-request'), /비교할 수 없는/);
+  await split.close();
+  const same = await open(browser, url('same'));
+  await same.find('#flow-list [data-jump=end]').first().click();
+  assert.equal(await same.text('#flow-tick'), 'Tick 37');
+  assert.equal(await same.text('#flow-game'), '2:59.50');
+  await same.find('#category').selectOption('all');
+  await same.find('#prev').click();
+  assert.equal(await same.text('#flow-record'), await same.text('#record'));
+  assert.equal(await same.text('#flow-tick'), 'Tick 36');
+  assert.match(await same.text('#flow-request'), /후속 기록/);
+  await same.close();
 }
 
 (async () => {
@@ -88,11 +202,15 @@ async function check(browser, file) {
       {cwd: path.resolve(__dirname, '..')});
     const browser = await chromium.launch({executablePath: process.env.CHROMIUM_PATH});
     try {
-      await check(browser, pathToFileURL(path.join(dir, 'view.html')).href);
+      const url = name => pathToFileURL(path.join(dir, name + '.html')).href;
+      await check(browser, url('view'));
+      await checkFlow(browser, url, false);
+      await checkFlow(browser, url, true);
+      await checkLimits(browser, url);
     } finally {
       await browser.close();
     }
-    console.log('Offline timeline viewer passed.');
+    console.log('Offline timeline and match flow checks passed.');
   } finally {
     fs.rmSync(dir, {recursive: true, force: true});
   }
