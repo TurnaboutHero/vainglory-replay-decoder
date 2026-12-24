@@ -1,5 +1,6 @@
 """Single-file streaming publication with optimistic destination conflict checks."""
 from dataclasses import dataclass
+import hashlib
 import os
 from pathlib import Path
 import stat
@@ -57,11 +58,12 @@ def publish_timeline(output: Path, expected: OutputSnapshot,
     temporary = None
     temporary_identity = None
     staged_stat = None
+    staged_digest = None
     published = False
     try:
         check_destination()
         validate_report_outputs(inputs, (output,))
-        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', newline='\n',
+        with tempfile.NamedTemporaryFile(mode='w+', encoding='utf-8', newline='\n',
                 dir=expected.parent, prefix=f'.{output.name}.', suffix='.tmp', delete=False) as stream:
             temporary = Path(stream.name)
             info = os.fstat(stream.fileno())
@@ -70,6 +72,20 @@ def publish_timeline(output: Path, expected: OutputSnapshot,
             stream.flush()
             os.fsync(stream.fileno())
             staged_stat = os.fstat(stream.fileno())
+            stream.buffer.seek(0)
+            staged_digest = hashlib.file_digest(stream.buffer, 'sha256').hexdigest()
+        # Windows can delay the last-write timestamp until all write handles
+        # close. Seal the final pathname snapshot only after close, verifying
+        # the same file identity, size, and exact bytes from the open handle.
+        # This does not accept a foreign replacement or an altered stage.
+        closed_stat = temporary.lstat()
+        if (not stat.S_ISREG(closed_stat.st_mode)
+                or (closed_stat.st_dev, closed_stat.st_ino) != temporary_identity
+                or closed_stat.st_size != staged_stat.st_size
+                or file_identity(temporary).digest != staged_digest):
+            raise ReplayOutputError(output, 'Staging file changed during publication',
+                                    'publication_conflict')
+        staged_stat = closed_stat
         # Input hashing may be lengthy. Check destination and stage ownership
         # only after it finishes, immediately before the publication syscall.
         validate_report_outputs(inputs, (output,))
@@ -82,7 +98,18 @@ def publish_timeline(output: Path, expected: OutputSnapshot,
         if (not stat.S_ISREG(current_stage.st_mode)
                 or (current_stage.st_dev, current_stage.st_ino) != temporary_identity
                 or (current_stage.st_size, current_stage.st_mtime_ns, current_stage.st_ctime_ns)
-                != (staged_stat.st_size, staged_stat.st_mtime_ns, staged_stat.st_ctime_ns)):
+                != (staged_stat.st_size, staged_stat.st_mtime_ns, staged_stat.st_ctime_ns)
+                or file_identity(temporary).digest != staged_digest):
+            raise ReplayOutputError(output, 'Staging file changed during publication',
+                                    'publication_conflict')
+        # Stage digesting may take time too. Recheck the destination
+        # afterward, and ensure the sealed stage metadata is still current.
+        check_destination()
+        final_stage = temporary.lstat()
+        if (final_stage.st_dev, final_stage.st_ino, final_stage.st_size,
+                final_stage.st_mtime_ns, final_stage.st_ctime_ns) != (
+                staged_stat.st_dev, staged_stat.st_ino, staged_stat.st_size,
+                staged_stat.st_mtime_ns, staged_stat.st_ctime_ns):
             raise ReplayOutputError(output, 'Staging file changed during publication',
                                     'publication_conflict')
         if expected.identity is None:
@@ -108,5 +135,7 @@ def publish_timeline(output: Path, expected: OutputSnapshot,
                         and (info.st_dev, info.st_ino) == temporary_identity
                         and (published or staged_stat is None
                              or (info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-                             == (staged_stat.st_size, staged_stat.st_mtime_ns, staged_stat.st_ctime_ns))):
+                             == (staged_stat.st_size, staged_stat.st_mtime_ns, staged_stat.st_ctime_ns))
+                        and (published or staged_digest is None
+                             or file_identity(temporary).digest == staged_digest)):
                     temporary.unlink()

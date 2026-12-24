@@ -1,0 +1,3 @@
+# Recorded evidence hashes refer to exact Git blob bytes. Never autocrlf
+# source, evidence or fixture files when checking out across platforms.
+* -text

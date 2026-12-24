@@ -16,6 +16,7 @@ from pathlib import Path
 from datetime import datetime
 from dataclasses import dataclass, asdict, field
 from typing import List, Dict, Any, Optional, Tuple
+from vg.core.cli_encoding import configure_cli_encoding
 from vg.core.batch_result import PartialBatchError, batch_report
 from vg.core.legacy_inputs import prepare_legacy_batch, prepare_legacy_inputs, truth_candidates
 from vg.core.replay_input import discover_replay_files, replay_input_id, replay_sections, select_replay
@@ -770,6 +771,7 @@ def scan_replay_folders(base_path: str, detect_heroes: bool = False, debug_event
 
 
 def main(argv=None) -> int:
+    configure_cli_encoding()
     parser = argparse.ArgumentParser(
         description='VGR Replay Parser - Extract data from Vainglory replay files'
     )

@@ -1,0 +1,9 @@
+# Source distributions contain installable source, not local/private replay data
+# or the historical research archive; checkout remains the research workspace.
+include README.md LICENSE pyproject.toml
+prune vg/docs
+prune vg/output
+prune vg/data
+prune vg/research
+prune tests
+global-exclude *.vgr *.exe *.dll *.png *.db *.sqlite *.pyc
