@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-$style_hash' $inner_style; script-src 'sha256-$script_hash' $inner_script; frame-src blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>베인글로리 전적 검색 · VGR</title>
+<style>$css</style>
+</head>
+<body data-mode="$mode">
+$icons
+<a class="skip" href="#results">경기 목록으로 이동</a>
+<header class="mast">
+  <div class="wrap top">
+    <div class="brand"><svg width="36" height="31" viewBox="0 0 36 31" aria-hidden="true">
+      <path fill="#37e2c2" d="M0 2h9l9 16 9-16h9L18 31z"/>
+      <path fill="#ebfff9" d="M12 0h12l-6 10z"/></svg>VGR<span>리플레이 보관함</span></div>
+    <div class="tools"><span id="privacy"></span><button type="button" id="help"><svg class="icon"><use href="#i-help"/></svg>근거 안내</button></div>
+  </div>
+  <div class="hero wrap">
+    $art
+    <div class="intro">
+      <h1>베인글로리 전적 검색</h1>
+      <div class="search" role="search">
+        <svg class="icon"><use href="#i-search"/></svg>
+        <input id="query" type="search" aria-label="선수 표시명 검색" aria-describedby="search-help" placeholder="선수 표시명을 입력하세요" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120" enterkeyhint="search">
+        <button type="button" id="clear" aria-label="검색어 지우기" hidden><svg class="icon"><use href="#i-x"/></svg></button>
+        <kbd id="slash">/</kbd>
+      </div>
+      <p id="search-help"></p>
+    </div>
+  </div>
+</header>
+<noscript>이 파일은 오프라인 JavaScript로 동작합니다. 브라우저에서 열어 주세요.</noscript>
+<main class="wrap layout">
+  <aside id="library" aria-labelledby="library-title">
+    <div class="filter">
+      <div class="bar"><h2 id="library-title">경기 목록 <span id="count"></span></h2>
+        <button type="button" id="reset"><svg class="icon"><use href="#i-reset"/></svg>초기화</button></div>
+      <div class="modes" role="group" aria-label="경기 인원">
+        <button data-size="" aria-pressed="true">전체</button><button data-size="5" aria-pressed="false">5v5</button><button data-size="3" aria-pressed="false">3v3</button>
+      </div>
+      <div class="selects">
+        <select id="stage" aria-label="관측 단계"><option value="">모든 시점</option><option value="final">최종 화면</option><option value="mid">중간 화면</option><option value="recorded">기록 끝</option></select>
+        <select id="evidence" aria-label="화면 승리 진영 근거"><option value="">승리 진영 전체</option><option value="known">화면 진영 확인</option><option value="unknown">승리 미확정</option></select>
+      </div>
+    </div>
+    <div id="results" role="group" aria-label="검색한 경기" tabindex="-1"></div>
+    <button type="button" id="audit"><span id="audit-note"></span><svg class="icon"><use href="#i-next"/></svg></button>
+  </aside>
+  <section id="empty" hidden><svg class="icon"><use href="#i-search"/></svg>
+    <h2 id="empty-title"></h2><p id="empty-note"></p><button id="again">검색 조건 초기화</button></section>
+  <article id="detail" aria-labelledby="match-title" hidden>
+    <button id="back" type="button"><svg class="icon"><use href="#i-prev"/></svg>경기 목록</button>
+    <div class="sheet">
+      <div class="match-head">
+        <div class="match-label"><h2 tabindex="-1" id="match-title"></h2><span id="stage-label"></span><span id="partial" hidden>일부 누락</span></div>
+        <button id="basis" type="button" aria-haspopup="dialog"><span id="certainty"></span><svg class="icon"><use href="#i-info"/></svg></button>
+      </div>
+      <div id="score"></div>
+    <section id="explorer" aria-labelledby="explore-title">
+      <h2 id="explore-title" class="sr">기록 탐색</h2><span id="who"></span>
+      <label class="mark-label"><span class="sr">이동 시점</span><select id="moment" aria-label="분석 이동 시점"></select></label>
+      <div class="actions" id="actions"></div>
+      <div id="stamp"></div>
+      <small id="point-note" hidden>선택한 시점으로 분석을 엽니다. 선수 표는 관측 시점 기준입니다.</small>
+    </section>
+      <div id="table"></div>
+    </div>
+    <p class="footnote">K/D/A는 킬·데스·어시스트입니다. 골드는 기록된 누적 자원이고 아이템은 관측 당시의 보유 상태입니다. <b>—</b>는 확인할 수 없는 값입니다.</p>
+  </article>
+</main>
+<div class="sr" aria-live="polite" id="live"></div>
+<dialog id="notes" aria-labelledby="notes-title">
+  <div class="dialog-head"><h2 id="notes-title"></h2><button class="close" aria-label="닫기" autofocus><svg class="icon"><use href="#i-x"/></svg></button></div>
+  <div class="dialog-body" id="notes-body"></div>
+</dialog>
+<dialog id="viewer" aria-labelledby="viewer-title">
+  <div class="dialog-head"><h2 id="viewer-title"></h2><button class="close" aria-label="분석 닫기" autofocus><svg class="icon"><use href="#i-x"/></svg></button></div>
+  <p id="loading" role="status"></p>
+  <div id="frame"></div>
+</dialog>
+<script id="history-data" type="application/json">$data</script>
+<script id="history-pages" type="application/json">$packed</script>
+<script>$script</script>
+</body></html>
