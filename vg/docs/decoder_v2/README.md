@@ -16,7 +16,7 @@ Batch and index outputs retain ordered results with scoped path `input_id`, `sta
 
 ## Command capability matrix
 
-There are **40 documented v2 command modules**: the three decode/batch/index entry points and 37 research/report commands. Invoke a row with `python -B -m vg.decoder_v2.MODULE --help`. All accept `-o`/`--output`; omitting output prints a report without writing one. Paths below identify consumed inputs, not merely filenames mentioned by metadata.
+The **41 documented v2 command modules** include four entry points for decoding, batches, comparison and indexing, plus 37 research and report commands. Invoke a row with `python -B -m vg.decoder_v2.MODULE --help`. All accept `-o` or `--output`. Omit the path for text on stdout. A comparison ZIP requires a file destination. Paths below identify consumed inputs.
 
 - **R**: one selected numbered replay family, including its read sections.
 - **T**: supplied truth JSON normalized and validated for the fields the command uses. Locally referenced replay paths resolve relative to that document. Legacy parser Markdown support is separate; these research truth commands use JSON.
@@ -62,6 +62,7 @@ For T-based analytical rows, R includes selected truth matches and any compariso
 | `vg.decoder_v2.truth_source_priority` | T + root family/image/manifest inventory metadata | `--truth` `--base` | No screenshot/image or manifest-content decoding. |
 | `vg.decoder_v2.truth_labeling_queue` | T + root-selected uncovered R + associated M | `--truth` `--base` | Uncovered families stay separately identified. |
 | `vg.decoder_v2.truth_capture_pack` | T + root-selected uncovered R + associated M | `--truth` `--base` `--limit` | Capture requirements follow actual accepted/withheld decisions. |
+| `vg.decoder_v2.compare_matches` | R files or recursive roots, optional local observation JSON and screen directory | `--format` `--observations` `--screens` | [Offline multi-recording statistics and linked views](../COMPARE_MATCHES.md) with separate evidence and coverage. |
 | `vg.decoder_v2.batch_decode` | R; positional recursive root | — | Per-input statuses and safe match payloads. |
 | `vg.decoder_v2.completeness_audit` | R from explicit root | `--base` | All discovered families, including comparison baselines. |
 | `vg.decoder_v2.completeness_outlier_compare` | R from explicit root | `--base` `--replay-name` | Selected replay plus comparison baselines. |

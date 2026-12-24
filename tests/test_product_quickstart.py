@@ -161,11 +161,12 @@ class ProductQuickstartTests(unittest.TestCase):
         # Then the assertions pass without changing any input bytes.
         self.assertEqual(self.source_hashes(), before)
 
-    def test_quickstart_happy_all_forty_module_help(self):
+    def test_quickstart_happy_all_documented_module_help(self):
         # Given the machine-executable module and option names in the capability table.
         rows = re.findall(r'^\| `(vg\.decoder_v2\.\w+)` \|[^\n]+$', MATRIX.read_text(encoding='utf-8'), re.MULTILINE)
-        self.assertEqual(len(rows), 40)
-        self.assertEqual(len(set(rows)), 40)
+        self.assertEqual(len(rows), 41)
+        self.assertEqual(len(set(rows)), 41)
+        self.assertIn('vg.decoder_v2.compare_matches', rows)
         # When every documented module is imported through its actual CLI help.
         for module in rows:
             result = self.run_command(['python', '-B', '-m', module, '--help'])
