@@ -38,3 +38,26 @@ def analysis_blocker(timeline):
             return 'invalid_series'
         previous = index
     return None
+
+
+def projection_cutoff(clock, target):
+    """Find a single inclusive, reachable prefix even with reversals away from the cut."""
+    if clock['status'] != 'accepted':
+        return None, 'unmapped'
+    ticks = clock['ticks']
+    times = [t[2] for t in ticks]
+    if not times or not all(valid_number(t) for t in times):
+        return None, 'unmapped'
+    if not times[0] <= target <= times[-1]:
+        return None, 'outside'
+    count = sum(t <= target for t in times)
+    if any(t > target for t in times[:count]):
+        return None, 'ambiguous'
+    i = count - 1
+    if count < len(ticks):
+        interval = ticks[count][1] - ticks[i][1]
+        if interval <= 0:
+            return None, 'ambiguous'
+        if times[i] != target and interval > MAX_GAP_SECONDS:
+            return None, 'gap'
+    return i, None

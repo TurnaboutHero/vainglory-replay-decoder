@@ -8,10 +8,10 @@ from vg.core.recorded_mode import nominal_layout
 
 from .comparison_inputs import _unique
 from .hero_stats import Entry, summarize_heroes
-from .hero_windows import CHECKPOINTS, sample_windows
+from .hero_windows import CHECKPOINTS, GAME_TARGETS, game_windows, sample_windows
 from .history_catalog import _endpoint, _view, catalog, verify
 from .history_contract import VERSION, validate_index
-from .player_growth import _HOLD
+from .player_growth import _HOLD, analyze_growth
 from .timeline_checks import MAX_GAP_SECONDS, WINDOW_SECONDS
 
 
@@ -58,7 +58,7 @@ def analyze(db, *, private_names=False, patches=None, on_match=None):
     verify(db)  # Includes projection grades, local slots, sections and compressed timeline integrity.
     result = catalog(db, stable_ties=True)
     remaining = dict(patches or {})
-    games, entries, windows = [], [], {}
+    games, entries, windows, mapped = [], [], {}, {}
     for key, alias in result.selected.items():
         game = _endpoint(db, key, alias, private_names)
         doc = _view(db, key, game)
@@ -66,8 +66,11 @@ def analyze(db, *, private_names=False, patches=None, on_match=None):
         mode, version, patch = _labels(db, key, game, remaining)
         if nominal_layout(mode)[0] != game['size']:
             raise ValueError('inconsistent_projection')
-        windows[alias] = sample_windows(doc)
-        entries.append(Entry(key, game, mode, version, patch, windows[alias]))
+        growth = analyze_growth(doc)
+        windows[alias] = sample_windows(doc, growth=growth)
+        mapped[alias] = game_windows(doc, growth=growth)
+        del growth
+        entries.append(Entry(key, game, mode, version, patch, windows[alias], mapped[alias]))
         if on_match is not None:
             on_match(alias, doc)
         del doc
@@ -82,6 +85,7 @@ def analyze(db, *, private_names=False, patches=None, on_match=None):
                 unit='selected_recording', unique_match_count=None, account_count=None,
                 rules=dict(axis='record_time', targets=list(CHECKPOINTS), window_seconds=WINDOW_SECONDS,
                            max_gap_seconds=MAX_GAP_SECONDS, hold_seconds=_HOLD,
+                           item_axis='projected_game_time', item_targets=list(GAME_TARGETS),
                            gold_source='resource_7', patch_source='reviewed_paired_screen_only',
                            team_unit='recording_team', row_unit='recording_roster_slot'),
-                cohorts=summarize_heroes(entries), windows=windows)
+                cohorts=summarize_heroes(entries), windows=windows, mapped=mapped)

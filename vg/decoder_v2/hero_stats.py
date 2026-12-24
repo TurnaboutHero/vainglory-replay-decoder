@@ -7,7 +7,7 @@ from itertools import combinations
 from vg.core.vgr_catalog import KOREAN_NAMES
 
 from .comparison_stats import FIELDS, _metric
-from .hero_windows import CHECKPOINTS, RATES
+from .hero_windows import CHECKPOINTS, GAME_TARGETS, RATES
 
 
 @dataclass(frozen=True)
@@ -18,6 +18,7 @@ class Entry:
     version: str | None
     patch: str | None
     windows: list
+    mapped: list
 
 
 def _summary(values, checked=0):
@@ -83,6 +84,22 @@ def _window(members, pos, target):
     return dict(target=target, **fields, **margins)
 
 
+def _mapped(members, pos, target):
+    rows, known = [], set()
+    unavailable = Counter()
+    for entry, p in members:
+        sample = entry.mapped[pos]
+        if sample['target'] != target:
+            raise ValueError('inconsistent_checkpoints')
+        if sample['at'] is None:
+            unavailable[sample['reason']] += 1
+        else:
+            known.add(entry.recording)
+            rows.append(next(x for x in sample['players'] if x['key'] == p['key']))
+    return dict(target=target, mapped_rows=len(rows), mapped_recordings=len(known),
+                unavailable=dict(sorted(unavailable.items())), inventory=holdings(rows))
+
+
 def _hero(hero, members, total, incomplete):
     teams = defaultdict(set)
     for entry, player in members:
@@ -100,6 +117,7 @@ def _hero(hero, members, total, incomplete):
                 mirrors=sum(len(s) == 2 for s in teams.values()), repeated_team_rows=len(rows) - sides,
                 metrics=metrics, inventory=holdings(rows),
                 windows=[_window(members, i, t) for i, t in enumerate(CHECKPOINTS)],
+                mapped=[_mapped(members, i, t) for i, t in enumerate(GAME_TARGETS)],
                 members=[[e.game['id'], p['key']] for e, p in members])
 
 

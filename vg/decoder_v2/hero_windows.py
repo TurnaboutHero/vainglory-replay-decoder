@@ -4,9 +4,10 @@ from bisect import bisect_right
 
 from .comparison_stats import _point, _span, _stamp
 from .player_growth import analyze_growth
-from .timeline_checks import MAX_GAP_SECONDS, WINDOW_SECONDS
+from .timeline_checks import MAX_GAP_SECONDS, WINDOW_SECONDS, projection_cutoff
 
-CHECKPOINTS = (120, 300, 600, 900, 1200)
+GAME_TARGETS = (300, 600, 900, 1200)
+CHECKPOINTS = (120, *GAME_TARGETS)
 RATES = {'net_worth': 'gold_per_minute', 'minion_kills': 'cs_per_minute'}
 
 
@@ -49,9 +50,9 @@ def _teams(series, i, players):
     return teams
 
 
-def sample_windows(doc, targets=CHECKPOINTS):
+def sample_windows(doc, targets=CHECKPOINTS, *, growth=None):
     """Use the same supported spans, resets and seek semantics as the growth viewer."""
-    growth = analyze_growth(doc)
+    growth = growth or analyze_growth(doc)
     if growth['status'] == 'unavailable':
         raise ValueError('unavailable_growth')
     ticks = doc['clock']['ticks']
@@ -69,4 +70,39 @@ def sample_windows(doc, targets=CHECKPOINTS):
             sample['seconds'] = ticks[i][1] - ticks[first][1]
         rows = [_player(p, ticks, i, first, sample['seconds']) for p in growth['players']]
         sample.update(players=rows, teams=_teams(doc['team_series'], i, rows))
+    return samples
+
+
+def _loadout(profile, ticks, i):
+    state = _point(profile, ticks, i)
+    states = profile['builds']['states']
+    row = dict(key=profile['key'], items=state['items'], item_state=None, since=None,
+               net_worth=state['net_worth'], minion_kills=state['minion_kills'])
+    if state['items'] is not None:
+        j = bisect_right(states, i, key=lambda s: s['start']['tick']) - 1
+        bag = states[j]
+        row['since'] = bag['start']
+        # Later observations may confirm a hold in the full growth report.
+        # A checkpoint may only use what was already sustained at its tick.
+        confirmed = bag['held_by'] and bag['held_by']['tick'] <= i
+        row['item_state'] = bag['kind'] if confirmed else 'edge'
+    return row
+
+
+def game_windows(doc, targets=GAME_TARGETS, *, growth=None):
+    """Holdings at projected game times. No fallback to a record-clock sample."""
+    growth = growth or analyze_growth(doc)
+    if growth['status'] == 'unavailable':
+        raise ValueError('unavailable_growth')
+    ticks = doc['clock']['ticks']
+    samples = []
+    for target in targets:
+        i, reason = projection_cutoff(doc['clock'], target)
+        # A jump in the projected clock may skip the target even where the
+        # record clock was continuous. Do not compare a stale projected state.
+        if i is not None and ticks[i][2] != target and ticks[i + 1][2] - ticks[i][2] > MAX_GAP_SECONDS:
+            i, reason = None, 'gap'
+        at = _stamp(ticks, i) if i is not None else None
+        players = [_loadout(p, ticks, i) for p in growth['players']] if at else []
+        samples.append(dict(target=target, at=at, reason=reason, players=players))
     return samples

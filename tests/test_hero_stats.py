@@ -4,7 +4,7 @@ from copy import deepcopy
 import unittest
 
 from vg.decoder_v2.hero_stats import Entry, summarize_heroes, holdings
-from vg.decoder_v2.hero_windows import CHECKPOINTS
+from vg.decoder_v2.hero_windows import CHECKPOINTS, GAME_TARGETS
 
 
 def item(number, *quantities, name='Gear'):
@@ -31,7 +31,8 @@ def example(i=1, *, size=3, stage='final', version=None, patch=None, mode='A'):
                                     minion_kills=2, net_worth=200) for p in players],
                       teams=[dict(team=1, gold_gap=200, kill_gap=1),
                              dict(team=2, gold_gap=-200, kill_gap=-1)])
-    return Entry(i, game, mode, version, patch, windows)
+    return Entry(i, game, mode, version, patch, windows,
+                 [dict(target=t, at=None, reason='outside', players=[]) for t in GAME_TARGETS])
 
 
 class HeroStatsTests(unittest.TestCase):

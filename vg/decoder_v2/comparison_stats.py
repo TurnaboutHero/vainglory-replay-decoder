@@ -11,7 +11,7 @@ import re
 from statistics import fmean, median
 
 from .player_growth import analyze_growth
-from .timeline_checks import MAX_GAP_SECONDS, WINDOW_SECONDS, analysis_blocker, valid_number
+from .timeline_checks import WINDOW_SECONDS, analysis_blocker, projection_cutoff, valid_number
 
 
 FIELDS = ('kills', 'deaths', 'assists', 'minion_kills', 'net_worth')
@@ -52,17 +52,9 @@ def _prefix(doc, obs):
     # Retrospective filters and peaks must not use post-screen ticks.
     target = obs.get('at_game_time')
     _check(valid_number(target))
-    _check(doc['clock']['status'] == 'accepted', 'unmapped_time')
-    times = [t[2] for t in ticks]
-    _check(all(valid_number(t) for t in times) and times[0] <= target <= times[-1], 'unmapped_time')
-    count = sum(t <= target for t in times)
-    _check(all(t <= target for t in times[:count]), 'ambiguous_time')
-    if count < len(ticks):
-        # Check both neighbors before clipping hides the gap. An exact observation
-        # at the left edge needs no evidence from the other side of the break.
-        interval = ticks[count][1] - ticks[count - 1][1]
-        _check(interval > 0, 'ambiguous_time')
-        _check(times[count - 1] == target or interval <= MAX_GAP_SECONDS, 'ambiguous_time')
+    last, reason = projection_cutoff(doc['clock'], target)
+    _check(last is not None, 'unmapped_time' if reason in ('outside', 'unmapped') else 'ambiguous_time')
+    count = last + 1
     return dict(doc, clock=dict(doc['clock'], ticks=ticks[:count]),
                 changes=[c for c in doc['changes'] if c['tick'] < count],
                 team_series=[r for r in doc['team_series'] if r['tick'] < count],
