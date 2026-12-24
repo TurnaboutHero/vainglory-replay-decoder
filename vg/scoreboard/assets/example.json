@@ -1,0 +1,178 @@
+{
+  "schema": "vgr.scoreboard.v1",
+  "team_size": 3,
+  "sections": 1,
+  "tick": 1,
+  "record_seconds": 852.0,
+  "game_seconds": 842.0,
+  "requested_seconds": null,
+  "gap": false,
+  "ending": "request",
+  "teams": [
+    {
+      "team": 1,
+      "players": [
+        {
+          "key": "P1",
+          "name": null,
+          "hero": "Ringo",
+          "kills": 8,
+          "deaths": 2,
+          "assists": 4,
+          "cs": 136,
+          "items": [
+            {
+              "name": "Sorrowblade",
+              "quantity": 1
+            },
+            {
+              "name": "Tyrant's Monocle",
+              "quantity": 1
+            },
+            {
+              "name": "Travel Boots",
+              "quantity": 1
+            },
+            {
+              "name": "Bonesaw",
+              "quantity": 1
+            }
+          ]
+        },
+        {
+          "key": "P2",
+          "name": null,
+          "hero": "Koshka",
+          "kills": 4,
+          "deaths": 4,
+          "assists": 9,
+          "cs": 68,
+          "items": [
+            {
+              "name": "Shatterglass",
+              "quantity": 1
+            },
+            {
+              "name": "Aftershock",
+              "quantity": 1
+            },
+            {
+              "name": "Halcyon Chargers",
+              "quantity": 1
+            }
+          ]
+        },
+        {
+          "key": "P3",
+          "name": null,
+          "hero": "Catherine",
+          "kills": 2,
+          "deaths": 3,
+          "assists": 12,
+          "cs": 17,
+          "items": [
+            {
+              "name": "Shiversteel",
+              "quantity": 1
+            },
+            {
+              "name": "Light Shield",
+              "quantity": 1
+            },
+            {
+              "name": "Travel Boots",
+              "quantity": 1
+            },
+            {
+              "name": "Chronograph",
+              "quantity": 1
+            }
+          ]
+        }
+      ],
+      "kills": 14
+    },
+    {
+      "team": 2,
+      "players": [
+        {
+          "key": "P4",
+          "name": null,
+          "hero": "Vox",
+          "kills": 5,
+          "deaths": 5,
+          "assists": 2,
+          "cs": 129,
+          "items": [
+            {
+              "name": "Shatterglass",
+              "quantity": 1
+            },
+            {
+              "name": "Aftershock",
+              "quantity": 1
+            },
+            {
+              "name": "Halcyon Chargers",
+              "quantity": 1
+            },
+            {
+              "name": "Eclipse Prism",
+              "quantity": 1
+            }
+          ]
+        },
+        {
+          "key": "P5",
+          "name": null,
+          "hero": "Glaive",
+          "kills": 3,
+          "deaths": 4,
+          "assists": 3,
+          "cs": 81,
+          "items": [
+            {
+              "name": "Sorrowblade",
+              "quantity": 1
+            },
+            {
+              "name": "Travel Boots",
+              "quantity": 1
+            },
+            {
+              "name": "Barbed Needle",
+              "quantity": 1
+            }
+          ]
+        },
+        {
+          "key": "P6",
+          "name": null,
+          "hero": "Adagio",
+          "kills": 1,
+          "deaths": 5,
+          "assists": 7,
+          "cs": 19,
+          "items": [
+            {
+              "name": "Shiversteel",
+              "quantity": 1
+            },
+            {
+              "name": "Halcyon Chargers",
+              "quantity": 1
+            },
+            {
+              "name": "Chronograph",
+              "quantity": 1
+            }
+          ]
+        }
+      ],
+      "kills": 9
+    }
+  ],
+  "winner": null,
+  "duration_seconds": null,
+  "numbered": true
+}

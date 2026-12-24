@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ko" translate="no">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="vgr-session" content="__SESSION__">
+  <title>VGR · 리플레이 점수판</title>
+  <link rel="stylesheet" href="/board.css">
+  <script defer src="/board.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="shell">
+      <div class="brand">
+        <svg width="35" height="34" viewBox="0 0 36 34" aria-hidden="true">
+          <path fill="#5362e3" d="M0 3h10l9 16 4-7h9L19 34z"/>
+          <path fill="#157975" d="M25 1h10l-5 8H20z"/>
+          <path fill="#1a2346" d="M13 3h8l-4 7z"/>
+        </svg>
+        <strong>VGR</strong><span>리플레이 점수판</span>
+      </div>
+      <span class="local">
+        <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
+          <path d="M12 2 3.5 5v6c0 5.4 3 8.2 8.5 11 5.5-2.8 8.5-5.6 8.5-11V5L12 2Zm-4 9 3 3 5-5"/>
+        </svg>이 기기에서만 분석
+      </span>
+    </div>
+  </header>
+  <main class="shell">
+    <noscript>점수판을 열려면 이 로컬 페이지에서 자바스크립트를 허용하세요.</noscript>
+    <p id="live" class="sr" aria-live="polite" aria-atomic="true"></p>
+    <section id="start" aria-labelledby="heading">
+      <div class="heading">
+        <div>
+          <h1 id="heading" tabindex="-1">경기 기록 열기</h1>
+          <p>한 경기의 리플레이를 불러와 두 팀의 점수와 선수별 기록을 확인하세요.</p>
+        </div>
+        <button class="quiet" id="demo" type="button">
+          예시 점수판 보기
+          <svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h15m-6-6 6 6-6 6"/></svg>
+        </button>
+      </div>
+      <form id="setup" novalidate autocomplete="off">
+        <div id="drop">
+          <svg class="art" viewBox="0 0 300 162" width="300" height="162" aria-hidden="true">
+            <defs>
+              <linearGradient id="b" x2=".8" y2="1"><stop stop-color="#bcb9ff"/><stop offset="1" stop-color="#6469d9"/></linearGradient>
+              <linearGradient id="g" x2=".9" y2="1"><stop stop-color="#abf3f2"/><stop offset="1" stop-color="#3689aa"/></linearGradient>
+              <linearGradient id="p" x2=".1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#dadfff"/></linearGradient>
+            </defs>
+            <ellipse cx="150" cy="132" rx="118" ry="22" fill="none" stroke="#707bd4" opacity=".28"/>
+            <ellipse cx="150" cy="132" rx="78" ry="16" fill="#111832" stroke="#808dff" opacity=".52"/>
+            <path d="m43 81 4 4-4 4-4-4zM238 40l5 5-5 5-5-5z" fill="#8debe5"/>
+            <path d="m205 8 2 6 6 2-6 2-2 6-2-6-6-2 6-2zM71 20l2 7 7 2-7 2-2 7-2-7-7-2 7-2z" fill="#bdc4ff"/>
+            <g transform="rotate(-17 119 111)">
+              <rect x="78" y="36" width="77" height="95" rx="10" fill="url(#b)" stroke="#d8d9ff"/>
+              <path d="M91 61h48M91 73h47M91 85h30" stroke="#6665b8" fill="none" stroke-width="5" stroke-linecap="round"/>
+            </g>
+            <g transform="rotate(17 181 111)">
+              <rect x="145" y="36" width="77" height="95" rx="10" fill="url(#g)" stroke="#c4ffff"/>
+              <path d="M165 61h43m-42 12h42m-42 12h23" stroke="#3b95a7" fill="none" stroke-width="5" stroke-linecap="round"/>
+            </g>
+            <path d="M111 142V32q0-10 10-10h43l27 27v85q0 9-10 9z" fill="#1c254e" opacity=".28"/>
+            <path d="M105 126V28q0-10 10-10h47l26 26v82q0 10-10 10h-63q-10 0-10-10Z" fill="url(#p)" stroke="#fff"/>
+            <path d="M162 18v18q0 8 8 8h18Z" fill="#b6bdf7"/>
+            <path d="M125 61h11l11 20 11-20h11l-22 39Z" fill="#505be3"/>
+            <path d="M142 61h10l-5 9Z" fill="#137b80"/>
+            <text x="147" y="119" text-anchor="middle" font-family="sans-serif" fill="#303669" font-size="13" font-weight="bold" letter-spacing="2">VGR</text>
+            <circle cx="193" cy="115" r="22" fill="#1f305a" stroke="#80e5e7" stroke-width="2"/>
+            <path d="M193 125v-20m-8 8 8-8 8 8" fill="none" stroke="#99f9ec" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <h2 id="selection" tabindex="-1">VGR 파일을 여기에 놓으세요</h2>
+          <p id="hint">조각이 여러 개라면 한 번에 모두 선택하세요.</p>
+          <div class="choose">
+            <input type="file" id="files" accept=".vgr" multiple hidden>
+            <button type="button" id="browse">
+              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v3M3 9h17a2 2 0 0 1 2 2l-2 8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1L2 11a2 2 0 0 1 1-2Z"/></svg>
+              <span>파일 선택</span>
+            </button>
+            <button id="remove" type="button" hidden>선택 취소</button>
+          </div>
+          <div class="limits">한 경기 · 최대 256개 · 합계 32 MiB</div>
+        </div>
+        <div id="options">
+          <fieldset>
+            <legend>어느 시점을 볼까요?</legend>
+            <div class="toggle">
+              <label><input name="when" id="last" type="radio" checked><span>마지막 기록</span></label>
+              <label><input name="when" id="at" type="radio"><span>시각 지정</span></label>
+            </div>
+            <div id="timeBox" hidden>
+              <label for="time">경기 시각 <small>분:초</small></label>
+              <input type="text" id="time" placeholder="10:00" maxlength="6" spellcheck="false" dir="ltr">
+            </div>
+            <p id="timing">기록이 끝난 지점의 수치를 보여 줍니다. 실제 경기 종료 시각과 다를 수 있어요.</p>
+          </fieldset>
+          <label class="permission">
+            <input type="checkbox" id="names">
+            <span><b>선수 표시명 보기</b><small>기본으로 P1, P2 같은 경기별 별칭을 씁니다.</small></span>
+          </label>
+          <button id="submit" class="primary" type="submit" disabled>
+            점수판 보기
+            <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h15m-6-6 6 6-6 6"/></svg>
+          </button>
+        </div>
+      </form>
+      <div id="error" role="alert" tabindex="-1" hidden></div>
+      <div id="waiting" tabindex="-1" role="status" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <div><strong id="activity">기록을 확인하고 있어요</strong>
+          <p>조각 순서와 명단을 확인한 뒤 점수를 읽습니다. 큰 경기는 조금 더 걸릴 수 있어요.</p>
+        </div>
+      </div>
+      <aside class="guide">
+        <details>
+          <summary>어떤 파일을 선택하면 되나요?</summary>
+          <p>하나로 저장된 <code>.vgr</code> 파일이나, 이름 앞부분이 같고 번호가 0부터 이어지는 조각을 선택하세요.
+            예를 들어 <code>경기.0.vgr</code>, <code>경기.1.vgr</code>, <code>경기.2.vgr</code>을 함께 열면 됩니다.
+            순서는 자동으로 맞춥니다. ZIP은 먼저 내 기기에서 풀어 주세요.</p>
+          <p>같은 경기의 원래 파일만 사용하세요. 누락된 마지막 조각이나 같은 명단의 다른 녹화본을 항상 구별할 수는 없어요.</p>
+        </details>
+        <details>
+          <summary>무엇을 확인할 수 있나요?</summary>
+          <p>명단과 팀 구성을 확인할 수 있는 3대3, 5대5 녹화본을 지원합니다. 선수별 킬·데스·도움, CS와 관측된 아이템을 표시합니다.
+            확인할 수 없는 값은 대시(—)로 남깁니다. 승패, 정확한 종료 시각, 골드, 킬 대상은 판단하지 않습니다.</p>
+        </details>
+      </aside>
+    </section>
+
+    <section id="result" aria-labelledby="title" hidden>
+      <div class="heading">
+        <div>
+          <span id="sample" hidden>합성 데이터 · 예시</span>
+          <h1 id="title" tabindex="-1">경기 점수판</h1>
+          <p id="position"></p>
+        </div>
+        <div class="actions">
+          <button type="button" id="change">시점 바꾸기</button>
+          <button type="button" id="reset" class="primary">다른 경기 열기</button>
+        </div>
+      </div>
+      <div class="scores" aria-label="팀별 킬 합계">
+        <div class="team1"><span>팀 1</span><strong id="left"></strong></div>
+        <div class="mode"><b id="mode"></b><span>팀 킬</span></div>
+        <div class="team2"><strong id="right"></strong><span>팀 2</span></div>
+      </div>
+      <div id="warnings" hidden></div>
+      <div class="legend"><b>승패 미확인</b><span>킬 / 데스 / 도움</span><span>CS · 크립 처치 수</span><span>— 미확인</span></div>
+      <div id="tables"></div>
+      <p class="note">아이템은 해당 시점에 보유한 것으로 기록된 항목입니다. 구매 시점과 화면의 슬롯 순서는 확인할 수 없습니다.</p>
+      <details id="evidence">
+        <summary>기록 위치와 판독 기준</summary>
+        <dl id="facts"></dl>
+        <p id="ending"></p>
+        <p>팀 1과 팀 2는 파일 속 팀 번호입니다. 팀 킬은 선수별 킬을 모두 확인한 경우에만 합산합니다.
+          영웅과 아이템의 영문 이름은 디코더의 지원 목록에 따릅니다. 패치와 계정은 확인하지 않습니다.</p>
+        <p>경기 시각은 파일의 시계 기준점으로 환산합니다. 승패, 정확한 종료 시각, 골드, 킬 대상은 이 점수판에서 판단하지 않습니다.</p>
+      </details>
+    </section>
+    <footer><span>개인용 오프라인 뷰어</span><span>원본은 변경하지 않으며 분석용 파일을 저장하지 않습니다.</span></footer>
+  </main>
+</body>
+</html>
