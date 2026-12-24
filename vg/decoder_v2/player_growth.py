@@ -30,6 +30,10 @@ class _Axis:
     def instant(self, tick):
         return self.last_at[self.times[tick]]
 
+    def before(self, tick):
+        """Last reachable tick strictly before this entire record-time group."""
+        return bisect_left(self.times, self.times[tick], 0, tick + 1) - 1
+
     def stamp(self, tick):
         return dict(tick=tick, record_time=self.times[tick], projected_game_time=self.projections[tick])
 
@@ -40,7 +44,7 @@ class _Axis:
             value = normalize(updates.get(tick))
             if points and (value is None or tick in self.breaks or
                            (cumulative and value < points[-1][1])):
-                yield points, tick - 1
+                yield points, self.before(tick)
                 points = []
             if value is not None and (not points or points[-1][1] != value):
                 points.append((tick, value))
@@ -135,7 +139,7 @@ def _builds(axis, updates):
         previous = None
         for i, (tick, items) in enumerate(run):
             final = i + 1 == len(run)
-            end = last if final else run[i + 1][0] - 1
+            end = last if final else axis.before(run[i + 1][0])
             held = bisect_left(axis.times, _HOLD, tick, end + 1, key=lambda t: t - axis.times[tick])
             difference, held_by = [], None
             if held > end:

@@ -52,6 +52,19 @@ class PlayerGrowthTests(unittest.TestCase):
         self.assertEqual(series['net_worth']['largest_gain']['gain'], 250)
         self.assertEqual(series['minion_kills']['largest_gain']['per_minute'], 7)
 
+    def test_correction_on_repeated_boundary_cannot_complete_an_earlier_window(self):
+        for reset in (20, None):
+            d = sample([*range(0, 61, 5), 60, 63])
+            for tick in d['clock']['ticks'][13:]:
+                tick[0] = 1
+            write(d, 1, net_worth=400)
+            write(d, 13, net_worth=reset)
+            series = metric(d)
+            self.assertIsNone(series['largest_gain'])
+            self.assertFalse(series['window_ready'])
+            self.assertEqual(series['spans'][0]['last_tick'], 11)
+            self.assertTrue(metric(d, 'minion_kills')['window_ready'])
+
     def test_first_complete_window_even_if_no_change_at_its_end(self):
         d = sample(mapped=False, size=5)
         write(d, 4, net_worth=421.75)
@@ -238,6 +251,18 @@ class BuildTests(unittest.TestCase):
         self.assertIsNone(a['held_by'])
         self.assertEqual(b['kind'], 'baseline')
         self.assertEqual(b['held_by']['tick'], 3)
+
+    def test_repeated_time_replacement_never_confirms_an_earlier_build(self):
+        d = sample([0, 1.99, 2, 2, 2, 4, 4])
+        for i in (3, 4, 5, 6):
+            d['clock']['ticks'][i][0] = i - 2
+        write(d, 3, items=[item(3)])
+        a, b = builds(d)['states']
+        self.assertIsNone(a['held_by'])
+        self.assertEqual((a['kind'], a['through']['tick']), ('brief', 1))
+        self.assertEqual((b['kind'], b['start']['tick']), ('baseline', 4))
+        self.assertFalse(b['difference'])
+        self.assertEqual(b['held_by']['tick'], 6)
 
     def test_unavailable_inventory_is_not_an_observed_empty_inventory(self):
         d = sample()
