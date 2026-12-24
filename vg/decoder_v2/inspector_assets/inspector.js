@@ -17,6 +17,7 @@ function filterMatches(n, group) {
     case 'xp': return flags[n] & MODEL;
     case 'check': return flags[n] & CHECK;
     case 'gap': return gapSet.has(n);
+    case 'review': return notes.has(n);
     default: return true;
   }
 }
@@ -34,7 +35,9 @@ function applyFilters(keep = false) {
     if (refId >= 0) for (let n = 0; n < total; n++) {
       if (variantId && codeAt(n) !== Number(variantId)) continue;
       if (family && variant(n).reference_family !== family) continue;
-      if (metric && !((group === 'unchanged' ? same[n] : touched[n]) & metric)) continue;
+      if (metric && group === 'review') {
+        if (!notes.get(n)?.some(([f]) => f === key)) continue;
+      } else if (metric && !((group === 'unchanged' ? same[n] : touched[n]) & metric)) continue;
       if (refId && refAt(n) !== refId && refAt(n, 1) !== refId) continue;
       if (filterMatches(n, group)) {
         if (keep && n === cursor) index = found;

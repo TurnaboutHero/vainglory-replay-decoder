@@ -31,6 +31,11 @@ class FieldHistory:
         self.counts = Counter()
         self.at = defaultdict(list)
         self._pending = {}
+        self.notes = defaultdict(list)
+
+    def note(self, seq, field, reason):
+        self.notes[seq].append([field, reason])
+        self.counts[reason] += 1
 
     def _floor(self, seq):
         gaps = self.ledger.gaps
@@ -46,7 +51,7 @@ class FieldHistory:
         if prior and prior[1] < floor:
             prior = None
         if prior is None and op not in ('seed', 'set', 'checkpoint'):
-            self.counts['unbased_operation'] += 1
+            self.note(seq, field, 'unbased_operation')
             return
         relation = ('baseline' if prior is None else
                     'unchanged' if prior[2] == value else 'changed')
@@ -123,15 +128,16 @@ def _inventory_op(row, record):
     # full quantity. Visible counts or definition IDs alone cannot suffice.
     p = record.payload
     if len(p) not in (746, 750) or struct.unpack_from('>I', p, 326)[0]:
-        return None
+        return 'inventory_gate'
     count = struct.unpack_from('>I', p, 350)[0]
     if count > 10 or count != len(row.after):
-        return None
-    for i, item in enumerate(row.after):
-        seen = tuple(struct.unpack_from('>I', p, j + 4 * i)[0] for j in (354, 394, 434))
-        if seen != (item.definition_id, item.instance_id, item.quantity):
-            return None
-    return 'checkpoint'
+        return 'inventory_count'
+    seen = [tuple(struct.unpack_from('>I', p, j + 4 * i)[0] for j in (354, 394, 434))
+            for i in range(count)]
+    held = [(item.definition_id, item.instance_id, item.quantity) for item in row.after]
+    if seen == held:
+        return 'checkpoint'
+    return 'inventory_order' if sorted(seen) == sorted(held) else 'inventory_entries'
 
 
 def _snapshot(fields, seq, values, record, key, first, seeded):
@@ -148,7 +154,7 @@ def _snapshot(fields, seq, values, record, key, first, seeded):
             # corroborate a specific unchanged value, including after a gap.
             fields.write(seq, key, name, value, 'checkpoint', first)
         else:
-            fields.counts['checkpoint_disagreement'] += 1
+            fields.note(seq, name, 'checkpoint_disagreement')
 
 
 class StateIndex:
@@ -205,12 +211,12 @@ class StateIndex:
                 row = held[seq]
                 start, key = self.labels[row.entity_id]
                 op = _inventory_op(row, record)
-                if op:
+                if not op.startswith('inventory_'):
                     items = [dict(definition_id=i.definition_id, name=i.name, quantity=i.quantity)
                              for i in row.after if not i.hud_hidden]
                     self.fields.write(seq, key, 'items', items, op, start)
                 else:
-                    self.fields.counts['inventory_not_corroborated'] += 1
+                    self.fields.note(seq, 'items', op)
             if record.opcode not in (0x03f3, 0x041c, 0x041d):
                 continue
             p = record.payload

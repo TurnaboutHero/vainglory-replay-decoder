@@ -77,6 +77,17 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(observed['value'][0]['quantity'], 1)
         self.assertNotIn('instance_id', str(observed))
 
+    def test_review_marks_order_only_separately_from_different_item_entries(self):
+        items = [(458, 222, 1), (458, 444, 1)]
+        x = self.load(recording(items=items) + state_snapshot(1, items=items[::-1])
+                      + state_snapshot(2, items=items[:1] + [(458, 444, 0)]))
+        self.assertEqual(list(x.select(group='review')), [3, 4])
+        self.assertEqual(list(x.select(group='review', state_field='items')), [3, 4])
+        self.assertEqual(list(x.select(group='review', state_field='kills')), [])
+        self.assertEqual(x.row(3)['notes'], [['items', 'inventory_order']])
+        self.assertEqual(x.row(4)['notes'], [['items', 'inventory_entries']])
+        self.assertEqual(x.state.fields.seek(4)['P1']['items']['source'], 2)
+
     def test_late_invalid_field_never_leaks_provisional_player_state(self):
         x = self.load(recording() + attribute(1, 2) + attribute(2, 3, layer=3))
         for i, state in x.state.fields.steps():

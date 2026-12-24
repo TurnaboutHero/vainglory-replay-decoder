@@ -46,6 +46,7 @@ def package(x, *, raw=False):
             values.append([row, wire.hex()] if raw else row)
         pages.append(_encode(values))
     return dict(meta=meta, page_size=PAGE, refs=list(names), directory=_encode(bytes(directory)),
+                notes=_encode(list(x.state.fields.notes.items())),
                 spawns=_encode(x.spawns), columns=_encode(x.state.fields.columns), xp=_encode(list(x.state.xp.trace.items())),
                 pages=pages, tails={str(i['section']): _encode(book.tail(i['section']).hex())
                                     for i in book.issues if raw and i['length']})

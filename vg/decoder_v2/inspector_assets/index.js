@@ -57,7 +57,7 @@ function loadPage(id) {
   }
   return cache.get(id);
 }
-let dir, columns, model, xpRows, spawns;
+let dir, columns, model, xpRows, spawns, notes;
 const ticks = [], part = new Uint32Array(total), offsets = new Float64Array(total);
 const tickOf = new Uint32Array(total), flags = new Uint8Array(total);
 const STATE = 1, SAME = 2, MODEL = 4, CHECK = 8;
@@ -97,6 +97,8 @@ async function makeIndex() {
     if (offset !== s.framed) throw Error('offset');
   }
   if (ticks.length !== cover.ticks) throw Error('ticks');
+  notes = new Map(await unpack(data.notes));
+  delete data.notes;
   spawns = await unpack(data.spawns);
   delete data.spawns;
   columns = await unpack(data.columns);
@@ -155,7 +157,7 @@ async function record(n) {
     opcode: v.opcode, payload_length: v.payload_length, timestamp_bits: dir.getUint32(n * 16 + 4, true),
     record_time: timeAt(n), tick, tie: n - ticks[tick], projected_time: projected(n),
     variant: codeAt(n), kind: v.kind, fields, unparsed: v.unparsed, writes,
-    progression: model.get(n) || [], before: stateAt(n, true), after};
+    notes: notes.get(n) || [], progression: model.get(n) || [], before: stateAt(n, true), after};
   if (meta.private_bytes) result.wire_hex = packed[1];
   return result;
 }

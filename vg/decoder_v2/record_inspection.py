@@ -118,7 +118,8 @@ class Inspection:
                           header_and_opcode_bytes=10 * len(book), typed_records=typed,
                           opaque_records=len(book) - typed, typed_payload_bytes=typed_bytes,
                           unparsed_payload_bytes=book.framed_bytes - 10 * len(book) - typed_bytes,
-                          state_records=len(self.state.fields.at), state_fields=dict(self.state.fields.counts)),
+                          state_records=len(self.state.fields.at), review_records=len(self.state.fields.notes),
+                          state_fields=dict(self.state.fields.counts)),
             framing_issues=book.issues, missing_sections=book.missing,
             clock=dict(status=book.clock.status, detail=book.clock.reason, projected=book.mapped,
                        reversals=book.reversals, gaps_before=list(book.gaps), gap_limit_seconds=MAX_GAP_SECONDS),
@@ -135,7 +136,7 @@ class Inspection:
                    **asdict(position), variant=variant, kind=desc['kind'],
                    fields=[dict(f, value=v) for f, v in zip(desc['fields'], self.values(seq), strict=True)],
                    unparsed=desc['unparsed'], writes=self.state.fields.at.get(seq, []),
-                   progression=self.state.xp.trace.get(seq, []))
+                   notes=self.state.fields.notes.get(seq, []), progression=self.state.xp.trace.get(seq, []))
         for field in row['fields']:
             if field['encoding'] == 'actor':
                 prior = self.spawns.get(field['value'])
@@ -160,7 +161,7 @@ class Inspection:
         if tick is not None:
             a, b = self.book.tick_bounds(tick)
             start, stop = max(start, a), min(stop, b)
-        if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged'):
+        if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review'):
             raise ValueError('unknown group')
         valid = {i for i, desc in enumerate(self.layouts)
                  if (not opcodes or desc['opcode'] in opcodes)
@@ -175,15 +176,20 @@ class Inspection:
                 continue
             if group == 'state' and seq not in self.state.fields.at:
                 continue
+            if group == 'review' and seq not in self.state.fields.notes:
+                continue
             if group == 'xp' and seq not in self.state.xp.trace:
                 continue
             if group == 'unchanged' and not any(w[-1] == 'unchanged' for w in self.state.fields.at.get(seq, ())):
                 continue
-            if state_field and not any(w[1] == state_field and
-                                       (group != 'unchanged' or w[-1] == 'unchanged') and
-                                       (not reference or w[0] == reference)
-                                       for w in self.state.fields.at.get(seq, ())):
-                continue
+            if state_field:
+                if group == 'review':
+                    if not any(f == state_field for f, _ in self.state.fields.notes[seq]):
+                        continue
+                elif not any(w[1] == state_field and (group != 'unchanged' or w[-1] == 'unchanged')
+                             and (not reference or w[0] == reference)
+                             for w in self.state.fields.at.get(seq, ())):
+                    continue
             if index is not None:
                 desc = self.layouts[self.book.codes[seq]]
                 if desc['kind'] not in ('attribute_operand', 'resource_operand', 'state_bits'):

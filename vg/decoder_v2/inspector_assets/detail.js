@@ -179,6 +179,11 @@ function drawDetail(row) {
   parent.replaceChildren();
   for (const t of document.querySelectorAll('[data-tab]')) t.setAttribute('aria-pressed', t.dataset.tab === tab);
   if (gapSet.has(row.seq)) text(parent, '공백 이후 첫 기록입니다. 이전 상태를 이어 붙이지 않았습니다.', 'warning');
+  const reasons = {inventory_gate:'보유 상태의 복원 조건 미충족', inventory_order:'같은 보유 항목의 순서 차이',
+    inventory_count:'보유 항목 수 차이 또는 범위 초과', inventory_entries:'아이템 종류·인스턴스·수량 중 차이',
+    unbased_operation:'연산 기준값 미확인', checkpoint_disagreement:'반복 관측과 기존 상태의 값 차이'};
+  for (const [field, reason] of row.notes)
+    text(parent, (names[field] || field) + ' · ' + reasons[reason] + ' · 새 기준값으로 사용하지 않았습니다.', 'warning');
   if (tab === 'fields') showFields(row, parent);
   if (tab === 'state') showState(row, parent);
   if (tab === 'xp') showModel(row, parent);

@@ -41,7 +41,7 @@ def _parser():
     p.add_argument('--opcode', type=_integer, action='append', help='repeatable, e.g. 0x0434')
     p.add_argument('--payload-length', type=_integer)
     p.add_argument('--kind', help='wire layout name from summary')
-    p.add_argument('--group', choices=('opaque', 'typed', 'residual', 'state', 'xp', 'unchanged'))
+    p.add_argument('--group', choices=('opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review'))
     p.add_argument('--ref', help='exact local alias such as P1, A4, I2')
     p.add_argument('--family', help='exact atlas reference_family, including unparsed layouts')
     p.add_argument('--index', type=_integer, help='wire index for attribute, resource or state bits')
