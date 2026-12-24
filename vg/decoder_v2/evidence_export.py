@@ -22,6 +22,13 @@ def _page(data, linked):
         data=_data(data), linked='yes' if linked else 'no')
 
 
+def label_page():
+    """A blank transcription aid with no report data, storage or network access."""
+    css, script = _asset('style.css') + _asset('label.css'), _asset('label.js')
+    return Template(_asset('label.html')).substitute(
+        css=css, script=script, style_hash=_digest(css), script_hash=_digest(script))
+
+
 def detail_page(doc, obs):
     """Link to the reviewed tick without exposing changes beyond a mid-game observation."""
     prefix = _prefix(doc, obs)
@@ -99,6 +106,7 @@ def render_review(data, fmt, pages=None):
             sums.append(hashlib.sha256(raw).hexdigest() + '  ' + name + '\n')
 
         add('index.html', _page(data, True))
+        add('labels.html', label_page())
         add('evidence.json', render_review(data, 'json'))
         add('screens.csv', _csv(data))
         add('counters.csv', _table(['match', 'tick', 'record_seconds', 'projected_game_seconds',

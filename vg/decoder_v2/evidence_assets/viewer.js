@@ -11,6 +11,7 @@
     included: '포함', partial: '일부 공백', excluded: '제외', duplicate: '중복', screen_mismatch: '화면 불일치',
     screen_conflict: '화면 근거 충돌', invalid_review: '라벨 모순', mixed_segments: '기록 혼합', missing_end: '종료 요청 없음',
     ambiguous_end: '종료 요청 모호', missing_start: '시작 누락', not_reviewed: '대조 자료 없음', screen_missing: '화면 누락',
+    replay_empty: '빈 조각', replay_gap: '조각 누락', replay_malformed: '형식 오류', unresolved_roster: '명단 미확인',
     same_recording: '동일 기록', same_observations: '동일 관측', same_match: '동일 경기', conflicting_observations: '관측 충돌',
     unbound_clip: '명단 또는 시계 미확인', outside_prefix: '중간 범위 밖', mode_or_transition: '모드·변화 불일치',
     missing_frames: '전후 화면 누락', frame_conflict: '화면 재사용', label_conflict: '라벨 충돌', roster_conflict: '명단 충돌',
@@ -304,6 +305,8 @@
     if ($('guide').open) $('guide').scrollIntoView({block:'nearest'});
   });
   document.querySelector('a[href="#guide"]').onclick = () => { $('guide').open = true; };
+  if (linked) $('blank').hidden = false;
+  else $('blank').remove();
   overview();
   filter();
 })();
