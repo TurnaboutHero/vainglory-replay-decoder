@@ -53,22 +53,30 @@ _V1 = (
 _V2 = (
     """CREATE TABLE participants(
         recording_id INTEGER NOT NULL REFERENCES recordings(id),
-        player TEXT NOT NULL,
+        roster_ordinal INTEGER NOT NULL CHECK(roster_ordinal>0),
         team INTEGER NOT NULL CHECK(team IN (1,2)),
         display_name TEXT,
         normalized TEXT NOT NULL,
-        PRIMARY KEY(recording_id,player)
+        PRIMARY KEY(recording_id,roster_ordinal)
     ) STRICT""",
+    """CREATE TABLE sightings(
+        recording_id INTEGER NOT NULL REFERENCES recordings(id),
+        locator_sha256 TEXT NOT NULL CHECK(length(locator_sha256)=64),
+        source_kind TEXT NOT NULL CHECK(source_kind IN ('file','spool')),
+        PRIMARY KEY(recording_id,locator_sha256)
+    ) STRICT""",
+    'CREATE INDEX by_locator ON sightings(locator_sha256,recording_id)',
     """CREATE TABLE observations(
         recording_id INTEGER NOT NULL REFERENCES recordings(id),
-        subject TEXT NOT NULL,
+        subject TEXT NOT NULL CHECK(subject IN ('game','player','team')),
+        ordinal INTEGER NOT NULL CHECK(ordinal>=0),
         field TEXT NOT NULL,
         tick INTEGER NOT NULL,
         value_json TEXT,
         source TEXT NOT NULL,
         grade TEXT NOT NULL CHECK(grade IN ('missing','recorded','derived','screen_checked','documented')),
         CHECK((grade='missing') = (value_json IS NULL)),
-        PRIMARY KEY(recording_id,subject,field)
+        PRIMARY KEY(recording_id,subject,ordinal,field)
     ) STRICT""",
     'CREATE INDEX by_field ON observations(field,grade,recording_id)',
 )
@@ -142,9 +150,13 @@ def facts(game):
 
 
 def projection(recording_id, game):
-    players = [(recording_id, p['key'], p['team'], p['display_name'],
-                normalized(p['display_name'] or p['key'])) for p in game['players']]
-    rows = [(recording_id, key, field, game['at']['tick'], None if value is None else encode(value),
+    # Export labels are presentation only. A roster slot is local to the exact
+    # numbered series and never joins another recording, even with the same name.
+    players = [(recording_id, i, p['team'], p['display_name'], normalized(p['display_name'] or ''))
+               for i, p in enumerate(game['players'], 1)]
+    slots = {p['key']: ('player', i) for i, p in enumerate(game['players'], 1)}
+    slots.update(game=('game', 0), T1=('team', 1), T2=('team', 2))
+    rows = [(recording_id, *slots[key], field, game['at']['tick'], None if value is None else encode(value),
              source if value is not None else 'unavailable', grade if value is not None else 'missing')
             for key, field, value, source, grade in facts(game)]
     return players, rows
@@ -153,7 +165,7 @@ def projection(recording_id, game):
 def project(db, recording_id, game):
     players, rows = projection(recording_id, game)
     db.executemany('INSERT INTO participants VALUES (?,?,?,?,?)', players)
-    db.executemany('INSERT INTO observations VALUES (?,?,?,?,?,?,?)', rows)
+    db.executemany('INSERT INTO observations VALUES (?,?,?,?,?,?,?,?)', rows)
 
 
 def _schema(db, expected):

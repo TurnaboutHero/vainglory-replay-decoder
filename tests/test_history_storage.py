@@ -38,11 +38,11 @@ class StorageTests(unittest.TestCase):
             self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 2)
         with store.connect(self.path) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM participants WHERE normalized='a 별'").fetchone(), (2,))
-            rows = {(s, k): (v, source, grade) for s, k, v, source, grade in db.execute(
-                'SELECT subject,field,value_json,source,grade FROM observations')}
-            self.assertEqual(rows['game', 'match_date'], (None, 'unavailable', 'missing'))
-            self.assertEqual(rows['P1', 'assists'], ('0', 'resource_11', 'screen_checked'))
-            self.assertEqual(rows['T1', 'kills'][1:], ('sum_of_checked_players', 'derived'))
+            rows = {(s, i, k): (v, source, grade) for s, i, k, v, source, grade in db.execute(
+                'SELECT subject,ordinal,field,value_json,source,grade FROM observations')}
+            self.assertEqual(rows['game', 0, 'match_date'], (None, 'unavailable', 'missing'))
+            self.assertEqual(rows['player', 1, 'assists'], ('0', 'resource_11', 'screen_checked'))
+            self.assertEqual(rows['team', 1, 'kills'][1:], ('sum_of_checked_players', 'derived'))
             with self.assertRaises(sqlite3.OperationalError):
                 db.execute('DELETE FROM participants')
 
