@@ -12,7 +12,7 @@ def digest(token):
 
 
 def clip(kind='kill', second=4, tag='a'):
-    return dict(kind=kind, status='observed', continuous=True, both_rosters_checked=True, clock_basis='screen_seconds',
+    return dict(kind=kind, team_size=3, status='observed', continuous=True, both_rosters_checked=True, clock_basis='screen_seconds',
                 frames=[digest(tag + n) for n in '123'], seconds=[second - 2, second, second + 2])
 
 
@@ -63,7 +63,7 @@ class EventTests(unittest.TestCase):
         self.assertNotIn('victim', row)
 
     def test_group_last_reachable_tick_and_quarantine_correction(self):
-        self.doc['clock']['ticks'][5] = [1, 104, 4.1]
+        self.doc['clock']['ticks'][5] = [1, 104, 4.0]
         self.doc['changes'].extend([write(5, 'P1', kills=1), write(5, 'P1', kills=3)])
         row, = CounterIndex(self.doc, 10).windows
         self.assertEqual(row['tick'], 5)
@@ -138,14 +138,14 @@ class EventTests(unittest.TestCase):
     def test_objective_action_and_team_are_explicit_and_mode_scoped(self):
         self.assertEqual(self.review(objective('blackclaw'))['events'][0]['reason'], 'mode_or_transition')
         self.game.update(size=5, mode='GameMode_5v5_Ranked')
-        row, = self.review(objective('blackclaw', credited_side=None))['events']
+        row, = self.review(objective('blackclaw', team_size=5, credited_side=None))['events']
         self.assertEqual(row['status'], 'observed')
         self.assertIsNone(row['credited_team'])
         self.assertIsNone(row['prediction'])
         self.assertEqual(self.review(objective())['events'][0]['status'], 'ambiguous')
         for t in ('turret', 'vain_crystal', 'armory'):
-            self.assertEqual(self.review(objective(t, transition='destroyed'))['events'][0]['credited_team'], 2)
-        self.assertEqual(self.review(objective('ghostwing', transition='defeated'))['events'][0]['status'], 'observed')
+            self.assertEqual(self.review(objective(t, transition='destroyed', team_size=5))['events'][0]['credited_team'], 2)
+        self.assertEqual(self.review(objective('ghostwing', transition='defeated', team_size=5))['events'][0]['status'], 'observed')
         self.game.update(size=3, mode='GameMode_Blitz')
         self.assertEqual(self.review(objective())['events'][0]['status'], 'ambiguous')
 
@@ -187,4 +187,17 @@ class EventTests(unittest.TestCase):
         self.doc['clock']['ticks'][4][2] = 5
         self.assertEqual(self.review(kill())['events'][0]['alignment'], 'missing_second')
         self.doc['clock']['ticks'][4] = [1, 103, 4]
+        self.assertEqual(self.review(kill())['events'][0]['alignment'], 'ambiguous_clock')
+
+    def test_review_cannot_borrow_a_clip_with_aliases_in_another_layout(self):
+        for size in (None, 5, True, 3.0):
+            r, = self.review(kill(team_size=size))['events']
+            self.assertEqual(r['status'], 'ambiguous')
+            self.assertNotIn('killer', r)
+
+    def test_disagreeing_game_clocks_at_a_shared_record_cutoff_withhold_projection(self):
+        self.doc['clock']['ticks'][5] = [1, 104, 5.]
+        point, = CounterIndex(self.doc, 10).windows
+        self.assertEqual((point['tick'], point['record_time']), (5, 104.))
+        self.assertIsNone(point['projected_game_time'])
         self.assertEqual(self.review(kill())['events'][0]['alignment'], 'ambiguous_clock')

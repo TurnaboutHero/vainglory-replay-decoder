@@ -32,6 +32,8 @@ class CounterIndex:
         self.mapped = doc['clock']['status'] == 'accepted'
         self.gaps = {i for i, t in enumerate(self.ticks) if i and
                      t[1] - self.ticks[i - 1][1] > MAX_GAP_SECONDS}
+        self.split_times = {a[1] for a, b in zip(self.ticks, self.ticks[1:])
+                            if a[1] == b[1] and a[2] != b[2]}
         self.windows = list(self._changes(doc['changes']))
 
     def _changes(self, changes):
@@ -68,7 +70,7 @@ class CounterIndex:
                                     before=old, after=new, status=status))
             if entries:
                 _, t, p = self.ticks[i]
-                yield dict(tick=i, record_time=t, projected_game_time=p if self.mapped else None,
+                yield dict(tick=i, record_time=t, projected_game_time=p if self.mapped and t not in self.split_times else None,
                            increments=sum(c['status'] == 'unit' for c in entries), changes=entries)
 
     def bracket(self, seconds):
@@ -92,6 +94,8 @@ class CounterIndex:
             marks.append(a)
         end = b
         start = marks[0]
+        if any(t[1] in self.split_times for t in self.ticks[start:end + 1]):
+            return 'ambiguous_clock', []
         for i in range(start + 1, end + 1):
             if i in self.gaps or clock[i] - clock[i - 1] > MAX_GAP_SECONDS:
                 return 'gap', []
@@ -103,7 +107,8 @@ class CounterIndex:
         """Check both adjacent counters and the displayed second. No victim attribution."""
         lo, mid, hi = event['seconds']
         changes = [(int(r['projected_game_time']), c) for r in self.windows
-                   if lo <= r['projected_game_time'] < hi + 1 for c in r['changes']]
+                   if r['projected_game_time'] is not None and lo <= r['projected_game_time'] < hi + 1
+                   for c in r['changes']]
         if any(s in (lo, hi) or c['status'] != 'unit' for s, c in changes) or len(changes) > 2:
             return 'ambiguous'
         if len(changes) < 2:
@@ -178,6 +183,8 @@ def _review(index, game, sides, event, images, conflicts):
         return dict(kind=kind, status=event['status'], reason='manual_status', prediction=None)
     if event.get('status') != 'observed' or event.get('continuous') is not True:
         return _invalid(kind, 'discontinuous')
+    if type(event.get('team_size')) is not int or event['team_size'] != game['size']:
+        return _invalid(kind, 'layout_conflict')
     if event.get('both_rosters_checked') is not True or event.get('clock_basis') != 'screen_seconds':
         return _invalid(kind, 'unbound_clip')
     frames, seconds = event.get('frames'), event.get('seconds')

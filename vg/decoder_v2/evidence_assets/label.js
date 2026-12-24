@@ -121,6 +121,7 @@
     const e = {kind: $('kind').value, status: $('status').value};
     if (e.status !== 'observed') return e;
     requireField($('size').value, '실제 모드를 선택하세요.');
+    e.team_size = Number($('size').value);
     e.frames = frames.map(k => hashes.get(k));
     requireField(e.frames.every(Boolean) && new Set(e.frames).size === 3, '서로 다른 세 장의 이미지를 확인하세요.');
     e.seconds = frames.map(k => {

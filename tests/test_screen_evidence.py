@@ -57,7 +57,7 @@ def manifest(root, *observations):
 
 
 def add_clip(root, obs):
-    e = kill(killer_side='blue', victim_side='orange', before=[0, 1], after=[1, 2],
+    e = kill(team_size=len(obs['rows']) // 2, killer_side='blue', victim_side='orange', before=[0, 1], after=[1, 2],
              victim='P' + str(len(obs['rows']) // 2 + 1))
     for i, x in enumerate('123'):
         (root / 'screens' / (x + '.jpg')).write_bytes(('a' + x).encode())

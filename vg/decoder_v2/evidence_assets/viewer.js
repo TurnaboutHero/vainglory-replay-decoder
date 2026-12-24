@@ -13,7 +13,7 @@
     ambiguous_end: '종료 요청 모호', missing_start: '시작 누락', not_reviewed: '대조 자료 없음', screen_missing: '화면 누락',
     replay_empty: '빈 조각', replay_gap: '조각 누락', replay_malformed: '형식 오류', unresolved_roster: '명단 미확인',
     same_recording: '동일 기록', same_observations: '동일 관측', same_match: '동일 경기', conflicting_observations: '관측 충돌',
-    unbound_clip: '명단 또는 시계 미확인', outside_prefix: '중간 범위 밖', mode_or_transition: '모드·변화 불일치',
+    layout_conflict: '경기 인원 불일치', unbound_clip: '명단 또는 시계 미확인', outside_prefix: '중간 범위 밖', mode_or_transition: '모드·변화 불일치',
     missing_frames: '전후 화면 누락', frame_conflict: '화면 재사용', label_conflict: '라벨 충돌', roster_conflict: '명단 충돌',
     frame_order: '순서 오류', manual_status: '직접 분류', discontinuous: '연속성 미확인', missing_end_cue: '종료 근거 부족',
     missing_objective_cue: '대상 표기 부족', missing_feed_or_counters: '알림·카운터 부족',
