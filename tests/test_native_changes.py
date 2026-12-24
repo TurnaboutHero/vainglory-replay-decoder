@@ -28,6 +28,37 @@ class NativeChangeTests(unittest.TestCase):
             (0, len(first), 4), (0, len(first + base + noop), 2), (1, len(second), 3)])
         self.assertEqual(rows[-1][2], result.players[0])
 
+    def test_counter_observations_are_direct_per_field_and_keep_native_changes_intact(self):
+        first = (anchor(0, 0) + snapshot(0) + attribute(1, 0) + resource(2, 1)
+                 + snapshot(3, (6, 99, 3, 100)) + snapshot(4, flag=1)
+                 + attribute(5, 2, index=42, mode=1) + attribute(6, 0, mode=1))
+        second = (anchor(6, 6) + snapshot(6, (0, 2, 4, 100), extra=4)
+                  + attribute(7, 0, mode=1))
+        frames = [(0, first), (1, second)]
+        seen, changes = [], []
+        result = read_native_stats(frames, [7], RecordTime(6),
+                                   on_change=lambda s, o, p: changes.append(p),
+                                   on_counter_observation=lambda *row: seen.append(row))
+        self.assertEqual(result, read_native_stats(frames, [7], RecordTime(6)))
+        self.assertEqual([(p.kills, p.deaths, p.assists) for p in changes], [(6, 2, 3), (6, 2, 4), (0, 2, 4)])
+        self.assertEqual(seen, [(0, 0, 7, 'kills', 6), (0, 0, 7, 'deaths', 2),
+                                (0, 3, 7, 'kills', 6), (0, 5, 7, 'deaths', 2),
+                                (0, 6, 7, 'kills', 0), (1, 6, 7, 'kills', 0),
+                                (1, 6, 7, 'deaths', 2)])
+
+    def test_counter_observations_require_supported_counts_and_propagate_errors(self):
+        def fail(section, time, *args):
+            if time:
+                raise ValueError('observer failed')
+
+        base = anchor(0, 0) + snapshot(0)
+        for tail in (snapshot(1, (float('nan'), -1, 0, 0)), attribute(1, layer=3) + snapshot(2)):
+            frames = [(0, base + tail)]
+            self.assertEqual(read_native_stats(frames, [7], on_counter_observation=fail),
+                             read_native_stats(frames, [7]))
+        with self.assertRaisesRegex(ValueError, 'observer failed'):
+            read_native_stats([(0, base + snapshot(1))], [7], on_counter_observation=fail)
+
     def test_balance_only_debit_and_float32_rounding_are_visible(self):
         data = (anchor(0, 0) + gold_baseline(0, 8, 2**24) + gold_update(1, -2)
                 + gold_update(2, 1) + gold_update(2, 0) + gold_update(3, 4, index=7))

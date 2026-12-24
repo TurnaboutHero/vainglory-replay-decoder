@@ -72,6 +72,14 @@ Keep the archive local. Recording-only input has no observed win rate.
 python -X utf8 -B -m vg.decoder_v2.compare_matches "replays" --format zip -o "reports/comparison.zip"
 ```
 
+For [independent screen review](vg/docs/SCREEN_EVIDENCE.md), label the
+visual cues first. The private ZIP separates recorded counter changes from
+observed events and links to the reviewed ticks. Keep the archive local.
+
+```sh
+python -X utf8 -B -m vg.decoder_v2.review_evidence "replays" --observations "private.json" --screens "screens" --format zip -o "reports/review.zip"
+```
+
 To check a collection offline, use a separate existing reports directory.
 
 ```sh
@@ -171,6 +179,7 @@ resume/terminal metadata limits and the synthetic-only transport validation scop
 | Inspect one recording | `vg.decoder_v2.decode_match` | `decoder_v2.player_state.v3`, field provenance and `replay_scope` |
 | Query a recorded moment | `decode_match --at-game-time SECONDS [--player-id ID]` | Common record boundary, requested/projected game time and native actor identity |
 | Compare rosters across games | `compare_matches --format zip` | [Separate cohorts, builds, coverage and source ticks](vg/docs/COMPARE_MATCHES.md) |
+| Review observed events and clocks | `review_evidence --format zip` | [Local worksheet, counter windows and field coverage](vg/docs/SCREEN_EVIDENCE.md) |
 | Compare teammates or opponents | `decode_match --format growth-html` or `growth-json` | [Player curves, interval gains and observed item changes](vg/docs/PLAYER_GROWTH.md) |
 | Find changes of leader | `decode_match --format flow-html` or `flow-json` | [Recorded team gaps](vg/docs/MATCH_FLOW.md) and seekable intervals |
 | Retain conservative final decisions | `decode_match --format safe-json` | Existing v2 decisions and final-index acceptance |

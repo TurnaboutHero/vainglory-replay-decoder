@@ -99,7 +99,9 @@ python -B -m vg.analysis.final_screen_comparison ".quickstart/replays/demo.0.vgr
 ```
 <!-- offline-commands:end -->
 
-The [v2 capability matrix](decoder_v2/README.md#command-capability-matrix) lists all 41 supported command modules and their actual input kinds. Supply your own root/truth paths instead of relying on historical machine-local defaults. Foundation validation's `--base` is optional and controls additional inventory only; its truth-linked replays are still required for decoding.
+For paired images and clips, use the [offline evidence review](SCREEN_EVIDENCE.md). It reports visual coverage separately from counter agreement and withholds exact duration, server results and inferred kill targets.
+
+The [v2 capability matrix](decoder_v2/README.md#command-capability-matrix) lists all 42 supported command modules and their actual input kinds. Supply your own root/truth paths instead of relying on historical machine-local defaults. Foundation validation's `--base` is optional and controls additional inventory only; its truth-linked replays are still required for decoding.
 
 The synthetic comparison can match its four K/D/A/CS fields. `compared_field_names` and `observation_only_fields` define that result: gold, winner, duration and result text remain observations, and `accepted_for_index` remains false. The command hashes the screenshot file and uses caller-asserted transcription; it does not authenticate the image or perform OCR. Real validation needs independently observed, correctly transcribed evidence.
 

@@ -1,0 +1,18 @@
+
+main.frame { max-width: 960px }
+form { margin: 1rem 0 3rem }
+form section { margin-top: 1rem; padding: clamp(1rem, 3vw, 1.5rem); border-radius: 12px; background: white; border: 1px solid var(--line) }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 1rem }
+.grid > div { background: var(--pale); padding: 1rem; border-radius: 8px }
+form label, form .buttons, .grid > div { margin-top: .8rem }
+form label { font-size: .95rem }
+form img { display: block; width: 100%; max-height: 240px; object-fit: contain; margin-top: .4rem }
+input:not([type=checkbox]), textarea { display:block; background: white; border: 1px solid #b8c7ce; padding: .5rem; border-radius: 6px; width: 100%; margin-top: .3rem }
+input[type=checkbox] { width: 1.1rem; height: 1.1rem; vertical-align: text-bottom }
+input[type=file] { font-size: .83rem }
+.buttons { flex-wrap: wrap }
+button[type=submit] { background: #075951; color: white }
+button[type=submit]:hover { color: white }
+textarea { resize: vertical; font-size: .92rem; min-height: 10rem }
+#message { font-weight: 650; color: #8c390e }
+#message.ready { color: var(--accent) }

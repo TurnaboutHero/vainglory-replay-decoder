@@ -63,6 +63,7 @@ def read_native_stats(
     *,
     allow_partial: bool = False,
     on_change: Callable[[int, int, NativePlayerStats], None] | None = None,
+    on_counter_observation: Callable[[int, float, int, str, int], None] | None = None,
 ) -> NativeStatsResult:
     """Read native assignments and updates; withhold incomplete/unknown state.
 
@@ -79,6 +80,11 @@ def read_native_stats(
     on_change receives (section, record offset, state) for the baseline and
     each changed assignment. Discard rows for actors absent from the result.
     A counter change alone does not establish a kill/victim relationship.
+
+    on_counter_observation receives (section, record time, actor, field, value)
+    for K/D baselines, changed fields and unchanged absolute assignments.
+    A repeated snapshot can corroborate individual fields, never reset state.
+    As for on_change, discard observations for actors absent from the result.
     """
     query = select_native_query(frames, cutoff)
     audit = query.audit
@@ -121,6 +127,7 @@ def read_native_stats(
         if entity not in wanted:
             continue
         changed = False
+        confirmed = ()
         try:
             if record.opcode == 0x040b:
                 persistent_layers[entity] = f'{location}: actor destruction requested; native cleanup boundary unobserved'
@@ -134,6 +141,10 @@ def read_native_stats(
                 if len(payload) not in (746, 750):
                     raise ValueError(f'unsupported snapshot length {len(payload)}')
                 if entity in spawned:
+                    if (on_counter_observation is not None and entity in states
+                            and struct.unpack_from('>I', payload, 326)[0] == 0):
+                        seen = struct.unpack_from('>ff', payload, 298)
+                        confirmed = tuple(i for i, v in enumerate(seen) if v == states[entity][i])
                     continue
                 spawned.add(entity)
                 if struct.unpack_from('>I', payload, 326)[0] != 0:
@@ -143,6 +154,7 @@ def read_native_stats(
                 states[entity] = [_integer(struct.unpack_from('>f', payload, offset)[0])
                                   for offset in (298, 302, 306, 310)]
                 problems.pop(entity, None)
+                confirmed = (0, 1)
                 changed = True
                 continue
             attribute = record.opcode == 0x041c
@@ -169,13 +181,21 @@ def read_native_stats(
                 raise ValueError('negative attribute count requires unproved clamp bounds')
             updated = updated if attribute else max(updated, 0)
             changed = updated != states[entity][slot]
+            if attribute and (mode != 0 or changed):
+                # An absolute write observes this field. A zero delta does not.
+                confirmed = (slot,)
             states[entity][slot] = updated
         except ValueError as exc:
             problems[entity] = f'{location}: {exc}'
         finally:
             # Observer exceptions must not be caught as malformed input.
-            if changed and on_change is not None and entity not in problems and entity not in persistent_layers:
-                on_change(section, record.offset, NativePlayerStats(entity, *states[entity]))
+            if entity not in problems and entity not in persistent_layers:
+                if changed and on_change is not None:
+                    on_change(section, record.offset, NativePlayerStats(entity, *states[entity]))
+                if confirmed and on_counter_observation is not None:
+                    for i in confirmed:
+                        on_counter_observation(section, record.timestamp, entity,
+                                              ('kills', 'deaths')[i], states[entity][i])
     if allow_partial and (problems or persistent_layers or len(states) != len(ids)):
         problems.update(persistent_layers)
         issues = actor_issues(ids, states, problems)
