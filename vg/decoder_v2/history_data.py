@@ -1,17 +1,14 @@
 """Read model for one private offline library. Names never establish an account."""
 
 from pathlib import Path
-import unicodedata
 
 from vg.core.replay_input import discover_replay_files
 
 from .comparison_inputs import collect
 from .comparison_stats import FIELDS, _prefix
+from .history_contract import VERSION, safe_label
 from .match_timeline import _timeline_from_state
 from .player_state import _read_player_state, _StateHistory
-
-
-VERSION = 'decoder_v2.match_history.v1'
 
 
 def _name(row):
@@ -19,9 +16,7 @@ def _name(row):
     if any(row.field_status[k].status != 'supported' for k in ('name', 'native_actor_id')):
         return None
     label = (row.name or '').strip()
-    if not label or any(unicodedata.category(c) in ('Cc', 'Cf', 'Cs') for c in label):
-        return None
-    return label
+    return label if safe_label(label) else None
 
 
 def _reviewed_view(doc, game):
@@ -56,7 +51,7 @@ def _moments(player, ticks):
 
 def _summary(row):
     return dict(team=row['team'], metrics={k: row['metrics'][k] for k in (*FIELDS, 'slots')},
-                screen_fields=row['screen_fields'])
+                screen_fields=[k for k in row['screen_fields'] if row['metrics'][k] is not None])
 
 
 def _game(game, doc, roster, private_names):
