@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-$script_hash'; style-src 'sha256-$style_hash'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VGR · 여러 경기 비교</title>
+<style>$css</style>
+</head>
+<body data-linked="$linked">
+<a class="skip" href="#pair-title">비교 결과로 이동</a>
+<header>
+  <div class="wrap mast">
+    <div class="brand">
+      <svg width="32" height="32" aria-hidden="true" viewBox="0 0 32 32">
+        <path fill="currentColor" d="M0 4h7l9 17L25 4h7L16 32Z"/>
+        <path fill="#ffbb80" d="M10 4h12l-6 11Z"/>
+      </svg>
+      <span>VGR</span><i></i><h1>여러 경기 비교</h1>
+    </div>
+    <span class="local">오프라인 분석</span>
+    <button id="audit-link" type="button">검증 범위 <span aria-hidden="true">↓</span></button>
+  </div>
+</header>
+<main class="wrap">
+  <noscript>이 파일을 탐색하려면 브라우저에서 JavaScript를 켜세요. CSV와 JSON도 오프라인에서 열 수 있습니다.</noscript>
+  <section class="context" aria-label="경기 선택">
+    <div id="intro"></div>
+    <div id="cohorts" role="group" aria-label="경기 모드, 관측 단계와 버전"></div>
+    <p id="scope"></p>
+  </section>
+  <div id="work">
+    <div class="switchboard">
+      <div class="seg" id="dimensions" role="group" aria-label="분류 기준"></div>
+      <p id="coverage"></p>
+    </div>
+    <div class="workspace">
+      <aside class="card" aria-labelledby="list-title">
+        <div class="heading">
+          <h2 id="list-title">대상 선택</h2>
+          <span id="filtered" aria-live="polite"></span>
+        </div>
+        <label class="find"><span class="sr">대상 검색</span><input id="filter" type="search" placeholder="이름 검색" autocomplete="off"></label>
+        <label class="sort">정렬<select id="sort"></select></label>
+        <div id="options" role="group" aria-label="비교 대상에 추가"></div>
+      </aside>
+      <section class="card compare" aria-labelledby="pair-title">
+        <h2 class="sr" id="pair-title" tabindex="-1">선택한 대상 비교</h2>
+        <div class="pair">
+          <div class="side a">
+            <label><span class="badge">A</span><select id="left" aria-label="비교 대상 A"></select></label>
+            <div id="details-a"></div>
+          </div>
+          <button type="button" id="swap" aria-label="A와 B 바꾸기" title="A와 B 바꾸기">⇄</button>
+          <div class="side b">
+            <label><span class="badge">B</span><select id="right" aria-label="비교 대상 B"></select></label>
+            <div id="details-b"></div>
+          </div>
+        </div>
+        <div id="views" role="group" aria-label="비교 화면">
+          <button type="button" data-view="metrics">지표 비교</button>
+          <button type="button" data-view="inventory">아이템 빌드</button>
+          <button type="button" data-view="evidence">기록 탐색</button>
+        </div>
+        <div id="metrics" class="panel">
+          <div class="heading">
+            <h3>관측 시점별 수치</h3>
+            <div class="seg" id="stat" role="group" aria-label="집계 방법">
+              <button type="button" data-stat="mean">평균</button>
+              <button type="button" data-stat="median">중앙값</button>
+            </div>
+          </div>
+          <p class="note" id="measure"></p>
+          <div id="rows"></div>
+          <p class="note">막대는 같은 행의 큰 값에 맞춥니다. 수치를 누르면 해당 표본과 기록 시점을 볼 수 있습니다.</p>
+          <p class="note">분당 수치는 관측점에서 기록 60초 전까지의 마지막 값과 비교해 실제 경과 시간으로 계산합니다.</p>
+        </div>
+        <div id="inventory" class="panel" hidden>
+          <div class="heading">
+            <h3>관측된 아이템</h3>
+            <div class="seg" id="build-mode" role="group" aria-label="아이템 보기">
+              <button type="button" data-build="items">보유 빈도</button>
+              <button type="button" data-build="sets">전체 구성</button>
+            </div>
+          </div>
+          <p class="note" id="build-info"></p>
+          <p class="note" id="item-info"></p>
+          <label class="find"><span class="sr">아이템 검색</span><input id="item-filter" type="search" placeholder="아이템 검색" autocomplete="off"></label>
+          <div id="build-rows"></div>
+        </div>
+        <div id="evidence" class="panel" hidden>
+          <div class="heading">
+            <h3 id="source-title" tabindex="-1">기록 탐색</h3>
+            <div class="seg" id="pick-source" role="group" aria-label="탐색 대상">
+              <button type="button" data-side="0">A</button>
+              <button type="button" data-side="1">B</button>
+            </div>
+          </div>
+          <div id="source-filter"></div>
+          <div class="pickers">
+            <label>경기와 선수<select id="subject"></select></label>
+            <label>주요 기록 시점<select id="mark"></select></label>
+          </div>
+          <div id="point"></div>
+          <div class="heading journal">
+            <h3>보유 구성 변화</h3><span id="change-count"></span>
+          </div>
+          <p class="note">2초 유지한 구성끼리 비교합니다. 처음 보인 시점과 2초 경과를 확인한 시점으로 이동할 수 있습니다.</p>
+          <div id="changes"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+  <p class="sr" id="live" role="status"></p>
+  <details id="audit" class="card">
+    <summary>검증 범위와 입력별 상태</summary>
+    <p id="counts"></p>
+    <div id="decisions"></div>
+    <ul id="method">
+      <li>경기 모드·팀 크기·버전 표기·관측 단계별로 나눕니다. 버전 미확인은 서로 다른 패치를 포함할 수 있습니다. 아이템 이름으로 버전을 정하지 않습니다.</li>
+      <li>최종은 결과 화면과 대조한 기록의 마지막 지점, 중간은 요청한 추정 경기 시각까지의 기록입니다. 화면이 없는 기록 끝은 별도로 분리합니다. 어느 경우에도 실제 종료 시각은 확정하지 않습니다.</li>
+      <li>영웅은 명단과 생성 기록의 정의가 일치하고 카탈로그로 확인된 경우에만 표시합니다. 포지션과 역할은 직접 표기가 필요합니다. 팀 1·2와 선수 번호는 경기마다 새로 부여됩니다.</li>
+      <li>항목별 유효 표본만 평균과 중앙값에 포함합니다. 화면 대조는 보이는 K/D/A, CS, 아이템 칸 수에 한합니다. 팀 합계는 전원의 해당 항목이 있을 때만 계산합니다.</li>
+      <li>승률은 승리 진영을 독립적으로 확인했고 대상이 한쪽에만 있었던 경기의 승수 ÷ 해당 경기 수입니다. 양쪽에 등장한 대상과 미확인 분류에는 승패를 부여하지 않습니다.</li>
+      <li>골드는 기록된 누적 자원입니다. 화면의 반올림·캐시 값과 다를 수 있습니다. 5초 초과 공백 후에는 새 값부터, 누적값 감소 후에는 새 구간부터 비교합니다.</li>
+      <li>아이템 구성은 보이는 칸과 칸별 수량을 보존합니다. 수량 0도 보유 한 칸입니다. 변화는 구매·판매·사용을 입증하지 않습니다. 전투력, 패치 효과, 아이템 시너지나 승리 원인을 계산하지 않습니다.</li>
+      <li>동일 원본, 같은 근거가 있는 경기, 동일한 시간별 관측을 중복 분리합니다. 다른 시점에서 녹화한 같은 경기를 식별하려면 별도 경기 근거가 필요합니다.</li>
+    </ul>
+  </details>
+  <footer>로컬 별칭과 경기 수치가 들어 있습니다. 개인 보관용으로 사용하세요.</footer>
+</main>
+<script id="comparison" type="application/json">$data</script>
+<script>$script</script>
+</body>
+</html>

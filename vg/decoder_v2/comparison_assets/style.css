@@ -1,0 +1,230 @@
+:root {
+  color-scheme: dark;
+  --ink: #f3f7fe;
+  --sub: #b0bfd2;
+  --muted: #9aaec5;
+  --base: #0c131e;
+  --panel: #131e2d;
+  --line: #2b3b50;
+  --tile: #1b293c;
+  --a: #77e1cc;
+  --b: #ffbd85;
+  --focus: #ebceff;
+  font: 15px/1.55 system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+* {box-sizing:border-box; min-width:0}
+[hidden] {display:none!important}
+body, h1, h2, h3, p, ul, ol {margin:0}
+body {color:var(--ink); background:var(--base); word-break:keep-all; overflow-wrap:anywhere}
+h1 {font-size:1.24rem; letter-spacing:-.04em}
+h2, h3 {letter-spacing:-.03em; font-size:1.06rem}
+b, strong {font-weight:680}
+button, select, input, .open {
+  font:inherit; color:var(--ink); padding:7px 12px; border:1px solid var(--line);
+  border-radius:8px; background:var(--tile); min-height:38px; max-width:100%;
+}
+select, button, summary, .open {cursor:pointer}
+button, .open {font-weight:600; transition:background .14s, border-color .14s}
+a {color:var(--a); text-decoration:none}
+button:disabled {cursor:default; color:var(--muted); opacity:.65}
+button:hover:not(:disabled), .open:hover {border-color:var(--sub); background:#253952}
+:focus-visible {outline:3px solid var(--focus); outline-offset:1px}
+input::placeholder {color:var(--muted)}
+.skip, .sr {position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+.skip:focus {width:auto; height:auto; z-index:5; clip-path:none; background:var(--panel); padding:10px}
+.wrap {width:min(1230px,94%); margin:auto}
+header {border-bottom:1px solid var(--line)}
+.mast, .brand, .heading, .switchboard, .side label, .sort, .seg, #cohorts, #views, #intro, .clock, .actions {
+  display:flex; align-items:center; gap:12px;
+}
+.mast {min-height:70px}
+.brand {margin-right:auto; gap:10px}
+.brand svg {color:var(--a)}
+.brand>span {font-weight:820; letter-spacing:.06em; font-size:1.28rem}
+.brand i {height:20px; width:1px; background:var(--line); margin:0 6px}
+.local {color:var(--muted); font-size:.86rem}
+.local::before {content:""; width:7px; height:7px; display:inline-block; border-radius:50%; background:var(--a); margin-right:8px}
+#audit-link {background:transparent; font-size:.87rem}
+.context {display:grid; grid-template-columns:auto 1fr; align-items:center; gap:10px 20px; padding:23px 0 20px}
+#intro {gap:10px; font-size:.95rem; color:var(--sub); flex-wrap:wrap}
+#intro strong {font-size:1.8rem; color:var(--ink); line-height:1}
+#cohorts {flex-wrap:wrap; justify-content:flex-end; gap:7px}
+#cohorts button {font-size:.89rem; border-radius:22px; display:flex; align-items:center; gap:9px; background:transparent}
+#cohorts button span {color:var(--sub); font-size:.85rem}
+#cohorts button[aria-pressed=true] {background:#183437; color:var(--a); border-color:#528f89}
+#scope, #coverage, .note, #filtered, .sort, #counts, #change-count, footer {
+  color:var(--sub); font-size:.86rem;
+}
+#scope {grid-column:1/-1}
+.switchboard, .heading {justify-content:space-between; flex-wrap:wrap}
+.switchboard {border-top:1px solid var(--line); padding:16px 0}
+.seg {background:#0b1421; gap:2px; border:1px solid var(--line); padding:3px; border-radius:10px}
+.seg button {border:none; background:none; color:var(--sub); padding:5px 13px; min-height:33px; font-size:.9rem}
+.seg button[aria-pressed=true] {background:#30445b; color:var(--ink)}
+.workspace {display:grid; grid-template-columns:290px minmax(0,1fr); gap:18px; align-items:start}
+.card {border-radius:16px; background:var(--panel); border:1px solid var(--line)}
+aside {padding:17px 14px}
+aside .heading {padding:0 4px}
+.find {display:block; margin:12px 0}
+input[type=search] {width:100%; background:var(--base)}
+.sort {justify-content:space-between; padding:0 4px; margin-bottom:10px}
+.sort select {padding:4px 8px; min-height:34px; font-weight:500}
+#options, #changes, #build-rows {scrollbar-width:thin; scrollbar-color:#40536c transparent; overflow-y:auto; padding:3px}
+#options {max-height:min(665px,67vh)}
+.choice {display:grid; align-items:center; grid-template-columns:1fr 36px 36px; gap:7px; padding:10px 2px; border-bottom:1px solid var(--line)}
+.choice:last-child, .metric:last-child {border-bottom:0}
+.choice p {display:flex; align-items:baseline; gap:6px; justify-content:space-between}
+.choice p span, .choice small {font-size:.81rem; color:var(--sub)}
+.choice p b {font-size:.94rem}
+.choice button {font-size:.86rem; padding:0}
+.a {--tone:var(--a)}
+.b {--tone:var(--b)}
+.choice button[aria-pressed=true], .badge {background:var(--tone); color:#0d1d2c; border-color:var(--tone)}
+.choice button[aria-pressed=true]:hover {background:var(--tone); color:#101724}
+.compare {overflow:hidden}
+.pair {display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:16px; padding:20px 24px 16px}
+.side {align-self:start}
+.side label {gap:9px}
+.badge {display:inline-grid; place-items:center; flex:none; width:26px; height:26px; border-radius:7px; font-size:.93rem; font-weight:800}
+.side select {width:100%; font-weight:700; font-size:1.36rem; background:transparent; border:1px solid transparent; border-bottom-color:var(--line); color:var(--tone); padding:3px}
+.side select:hover {border-color:var(--line)}
+option {color:var(--ink); background:var(--panel)}
+.side p {font-size:.88rem; color:var(--sub); margin-top:7px}
+.side strong {color:var(--ink)}
+.side em, .warn {font-style:normal; color:#f8cd95}
+#source-title {scroll-margin-top:70px}
+.result-source {color:var(--a); background:none; border:0; padding:0 5px; min-height:24px; font-size:.83rem}
+#swap {border-radius:50%; padding:0; width:38px; font-size:1.22rem}
+#views {gap:20px; border-block:1px solid var(--line); padding:0 24px; background:#101a28}
+#views button {border:none; border-bottom:3px solid transparent; border-radius:0; background:none; padding:12px 4px 10px; color:var(--sub)}
+#views button[aria-pressed=true] {color:var(--ink); border-color:var(--a)}
+.panel {padding:18px 24px 22px}
+.note {line-height:1.65; margin-top:7px}
+#rows {margin:9px 0 14px}
+.metric {display:grid; grid-template-columns:1fr 105px 1fr; align-items:center; gap:18px; padding:5px 0; border-bottom:1px solid var(--line)}
+.metric>strong {font-size:.95rem; text-align:center}
+.measure {border:1px solid transparent; background:transparent; padding:4px 6px; color:var(--tone); text-align:left}
+.measure.a {text-align:right}
+.measure b {font-size:1.17rem; line-height:1.25}
+.measure small {font-size:.79rem; display:block; color:var(--sub); font-weight:400}
+meter {display:block; width:100%; height:6px; border:none; background:var(--line); margin:6px 0; border-radius:6px; overflow:hidden; appearance:none}
+meter::-webkit-meter-bar {background:var(--line); border:none; height:6px; border-radius:6px}
+meter::-webkit-meter-optimum-value {background:var(--tone); border-radius:6px}
+meter::-moz-meter-bar {background:var(--tone); border-radius:6px}
+.a meter {transform:scaleX(-1)}
+#build-rows {max-height:555px}
+#build-rows .metric {grid-template-columns:1fr minmax(100px,24%) 1fr}
+#build-rows .metric>strong {font-size:.92rem}
+.build {padding:11px; border:1px solid var(--line); border-radius:10px; margin-bottom:8px; width:100%; text-align:left; background:#101a28}
+.build strong {color:var(--tone); display:block; margin-bottom:7px}
+.chips {display:flex; flex-wrap:wrap; gap:6px}
+.chips span {border-radius:5px; border:1px solid #354961; background:var(--tile); font-size:.82rem; font-weight:500; padding:3px 7px}
+.pickers {display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:14px 0}
+.pickers label {color:var(--sub); font-size:.89rem}
+.pickers select {margin-top:5px; width:100%}
+#source-filter {display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px; color:var(--sub); font-size:.88rem}
+#source-filter button {padding:2px 8px; min-height:30px; font-size:.8rem}
+#point {padding:16px; background:#0e1825; border-radius:12px; border:1px solid var(--line)}
+.clock {flex-wrap:wrap; color:var(--sub); font-size:.95rem}
+.interval {font-size:.87rem; border-left:2px solid var(--tone); margin:10px 0 0; padding-left:8px}
+.clock strong {color:var(--tone); font-size:1.08rem}
+.clock b {color:var(--ink)}
+.reading {display:grid; grid-template-columns:repeat(2,1fr) 1.3fr; margin:13px 0; gap:8px}
+.reading div {background:var(--tile); border-radius:9px; padding:9px 12px; display:grid}
+.reading span {font-size:.84rem; color:var(--sub)}
+.reading b {font-size:1.12rem}
+.actions {margin-top:15px; gap:8px; flex-wrap:wrap}
+.actions button, .open {font-size:.88rem}
+.open {margin-left:auto; background:var(--a); color:var(--base)}
+.open:hover {background:#aff7e9}
+.journal {margin-top:21px}
+#changes {margin-top:6px; max-height:310px}
+.event {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; border-bottom:1px solid var(--line); padding:9px 0}
+.event p {font-size:.92rem; flex:1 1 230px}
+.event button {font-size:.83rem; padding:5px 8px; margin-right:4px}
+.event [aria-pressed=true] {border-color:var(--a); color:var(--a)}
+#audit {margin-top:20px; padding:16px 20px; scroll-margin-top:10px}
+summary {font-weight:670}
+#counts {margin:12px 0}
+#decisions {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); gap:6px}
+#decisions p {padding:7px 10px; border-radius:7px; border:1px solid var(--line); font-size:.85rem; color:var(--sub)}
+#decisions b {color:var(--ink); margin-right:8px}
+#method {padding:15px 0 0 20px; font-size:.91rem; color:var(--sub); line-height:1.8}
+footer {padding:17px 0 30px}
+@media (max-width:1050px) {
+  .workspace {grid-template-columns:244px 1fr; gap:12px}
+  .context {grid-template-columns:1fr}
+  #cohorts {justify-content:flex-start}
+  .metric {gap:7px; grid-template-columns:1fr 78px 1fr}
+  .pair, .panel {padding:15px}
+  .pair {gap:10px}
+  .choice {grid-template-columns:1fr 34px 34px; gap:5px}
+  .choice p {display:block}
+  .choice p span {display:block}
+  #views {padding:0 16px}
+}
+@media (max-width:810px) {
+  .local {display:none}
+  .workspace {display:flex; flex-direction:column; align-items:stretch}
+  .compare {order:-1}
+  aside {padding:14px}
+  #options {max-height:330px}
+  .choice {grid-template-columns:1fr 44px 44px; gap:8px}
+  .choice p {display:flex}
+  .switchboard {gap:10px; padding:10px 0}
+  .mast {min-height:60px}
+  .context {padding:14px 0}
+  .heading {gap:8px}
+  input, select {font-size:16px}
+  button, select, input {min-height:42px}
+  .seg button {min-height:37px}
+  #swap {min-height:36px; width:36px}
+  .side select {font-size:1.16rem}
+}
+@media (max-width:540px) {
+  :root {font-size:14px}
+  .wrap {width:94%}
+  .brand {gap:6px}
+  .brand svg {width:24px}
+  .brand>span {font-size:1.05rem}
+  .brand i {display:none}
+  h1 {font-size:1.08rem}
+  .mast {gap:6px}
+  #audit-link {padding:4px 8px}
+  #intro {font-size:.92rem; gap:7px}
+  #intro strong {font-size:1.54rem}
+  #cohorts {gap:5px}
+  #cohorts button {font-size:.84rem; border-radius:9px; padding:6px 8px; gap:5px; flex:auto; justify-content:center}
+  #cohorts button span {font-size:.81rem}
+  .seg button {padding:5px 10px}
+  #dimensions {width:100%}
+  #dimensions button {flex:auto}
+  .pair {position:relative; padding:14px 12px 10px; gap:16px; grid-template-columns:1fr 1fr}
+  .side label {gap:4px}
+  .side select {font-size:1.05rem}
+  .side p {font-size:.84rem; line-height:1.6}
+  .badge {width:21px; height:21px; border-radius:5px}
+  #swap {display:none}
+  .panel {padding:13px 10px}
+  .result-source {display:block; padding:0; min-height:30px}
+  #views {padding:0 9px; justify-content:space-between; gap:4px}
+  #views button {padding:11px 4px 9px; flex:auto; font-size:.95rem}
+  .metric, #build-rows .metric {gap:2px; grid-template-columns:1fr 58px 1fr}
+  #build-rows .metric {grid-template-columns:1fr 1fr; column-gap:14px}
+  #build-rows .metric>strong {grid-column:1/-1; grid-row:1; padding-top:6px}
+  .metric>strong, #build-rows .metric>strong {font-size:.88rem}
+  .measure {padding:7px 3px}
+  .measure small {font-size:.79rem; line-height:1.6}
+  .reading div {padding:8px}
+  .pickers {grid-template-columns:1fr; gap:6px}
+  #point {padding:12px 9px}
+  .clock {gap:6px; font-size:.9rem}
+  .reading {grid-template-columns:1.2fr .7fr 1fr; gap:5px}
+  .reading b {font-size:1rem}
+  .actions button {flex:auto}
+  .open {width:100%; text-align:center}
+  .heading .seg button {padding:4px 8px}
+  #changes {max-height:380px}
+}
+@media (prefers-reduced-motion:reduce) {button, .open {transition:none}}
