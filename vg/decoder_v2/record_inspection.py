@@ -126,7 +126,7 @@ class Inspection:
         return row
 
     def select(self, *, start=0, stop=None, section=None, tick=None, opcodes=(), payload_length=None,
-               kind=None, group=None, reference=None):
+               kind=None, group=None, reference=None, family=None, state_field=None, index=None):
         """Intersect filters without changing global row numbers or state context."""
         if stop is None:
             stop = len(self.book)
@@ -144,6 +144,7 @@ class Inspection:
                  if (not opcodes or desc['opcode'] in opcodes)
                  and (payload_length is None or payload_length == desc['payload_length'])
                  and (kind is None or desc['kind'] == kind)
+                 and (family is None or desc['reference_family'] == family)
                  and (group != 'opaque' or not desc['fields'])
                  and (group != 'typed' or desc['fields'])
                  and (group != 'residual' or desc['unparsed'])}
@@ -156,6 +157,18 @@ class Inspection:
                 continue
             if group == 'unchanged' and not any(w[-1] == 'unchanged' for w in self.state.fields.at.get(seq, ())):
                 continue
+            if state_field and not any(w[1] == state_field and
+                                       (group != 'unchanged' or w[-1] == 'unchanged') and
+                                       (not reference or w[0] == reference)
+                                       for w in self.state.fields.at.get(seq, ())):
+                continue
+            if index is not None:
+                desc = self.layouts[self.book.codes[seq]]
+                if desc['kind'] not in ('attribute_operand', 'resource_operand', 'state_bits'):
+                    continue
+                field = next(f for f in desc['fields'] if f['name'] == 'index')
+                if self.book.wire(seq)[10 + field['start']] != index:
+                    continue
             if reference and reference not in self.values(seq):
                 continue
             yield seq

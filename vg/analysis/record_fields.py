@@ -101,14 +101,14 @@ for _code, (_kind, _fields) in {
 @lru_cache(maxsize=1)
 def _reference():
     atlas = json.loads(REFERENCE.read_bytes())
-    return {int(e['opcode'], 16): (e['name']['value'], e['semantic_status'],
+    return {int(e['opcode'], 16): (e['name']['value'], e['semantic_status'], e['family'],
                                    {v['payload_bytes'] for v in e['variants'] if v['domain'] == 'recorded'})
             for e in atlas['events']}
 
 
 def layout(opcode, width):
     kind, fields, source = _LAYOUTS.get((opcode, width), (None, (), None))
-    name, status, lengths = _reference().get(opcode, (None, 'outside_reference', set()))
+    name, status, family, lengths = _reference().get(opcode, (None, 'outside_reference', None, set()))
     unparsed = []
     offset = 0
     for field in fields:
@@ -118,7 +118,7 @@ def layout(opcode, width):
     if offset < width:
         unparsed.append([offset, width])
     return dict(opcode=opcode, payload_length=width, kind=kind, source=source,
-                reference_name=name, reference_status=status, historical_length=width in lengths,
+                reference_name=name, reference_family=family, reference_status=status, historical_length=width in lengths,
                 fields=[dict(name=f.name, start=f.offset, end=f.end, encoding=f.encoding) for f in fields],
                 unparsed=unparsed)
 

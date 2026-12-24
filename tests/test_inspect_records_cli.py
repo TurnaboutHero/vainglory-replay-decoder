@@ -45,6 +45,12 @@ class InspectorCliTests(unittest.TestCase):
         self.assertEqual([r['seq'] for r in self.run_cli('--tick', 2)['rows']], [4, 5])
         self.assertEqual(self.run_cli('--ref', 'P1', '--group', 'unchanged')['rows'][0]['seq'], 5)
         self.assertEqual(self.run_cli('--limit', 1, '--opcode', '0x041c')['next_record'], 5)
+        self.assertEqual([v['seq'] for v in self.run_cli('--index', 41)['rows']], [4, 5])
+        self.assertEqual([v['seq'] for v in self.run_cli('--state-field', 'kills', '--ref', 'P1',
+                                                         '--group', 'unchanged')['rows']], [5])
+        self.assertEqual(self.run_cli('--state-field', 'items', '--group', 'unchanged')['rows'], [])
+        name = next(v['reference_family'] for v in self.run_cli()['variants'] if v['opcode'] == 0x041c)
+        self.assertEqual([v['seq'] for v in self.run_cli('--family', name)['rows']], [4, 5])
         self.assertEqual(self.run_cli('--group', 'opaque', '--payload-length', 6)['rows'][0]['seq'], 3)
         for arg, n in (('--record-time', 2), ('--projected-time', 102)):
             self.assertEqual(self.run_cli(arg, n)['rows'][0]['seq'], 5)

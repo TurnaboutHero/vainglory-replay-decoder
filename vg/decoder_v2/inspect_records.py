@@ -43,6 +43,10 @@ def _parser():
     p.add_argument('--kind', help='wire layout name from summary')
     p.add_argument('--group', choices=('opaque', 'typed', 'residual', 'state', 'xp', 'unchanged'))
     p.add_argument('--ref', help='exact local alias such as P1, A4, I2')
+    p.add_argument('--family', help='exact atlas reference_family, including unparsed layouts')
+    p.add_argument('--index', type=_integer, help='wire index for attribute, resource or state bits')
+    p.add_argument('--state-field', choices=('kills', 'deaths', 'assists', 'minion_kills',
+                                              'net_worth', 'gold_balance', 'items'))
     p.add_argument('--limit', type=_integer, help='JSON defaults to 100, maximum 1000. JSONL defaults to all.')
     p.add_argument('--snapshot', action='store_true', help='include state before and after each selected row')
     p.add_argument('--raw', action='store_true',
@@ -63,7 +67,8 @@ def _selection(x, args):
         raise ValueError('single position conflicts with range')
     options = dict(start=args.from_record or 0, stop=args.stop_before, section=args.section, tick=args.tick,
                    opcodes=args.opcode or (), payload_length=args.payload_length, group=args.group,
-                   kind=args.kind, reference=args.ref)
+                   kind=args.kind, reference=args.ref, family=args.family,
+                   index=args.index, state_field=args.state_field)
     if exact is not None:
         options.update(start=exact, stop=exact + 1)
     return x.select(**options), exact is not None
@@ -135,7 +140,7 @@ def main(argv=None):
     a = p.parse_args(argv)
     a.filtered = any(getattr(a, name) is not None for name in (
         'record', 'tick', 'section', 'offset', 'record_time', 'projected_time', 'from_record',
-        'stop_before', 'opcode', 'payload_length', 'kind', 'group', 'ref'))
+        'stop_before', 'opcode', 'payload_length', 'kind', 'group', 'ref', 'family', 'index', 'state_field'))
     selectors = a.filtered or a.limit is not None or a.snapshot
     a.format = a.format or ('json' if selectors else 'summary')
     if selectors and a.format in ('summary', 'html'):
@@ -146,6 +151,8 @@ def main(argv=None):
         p.error('HTML needs -o FILE')
     if a.limit == 0 or (a.format == 'json' and a.limit and a.limit > 1000):
         p.error('use a positive limit, at most 1000 for JSON')
+    if a.index is not None and a.index > 255:
+        p.error('index is unsigned 8-bit')
     if any(n > 0xffff for n in a.opcode or ()):
         p.error('opcode is unsigned 16-bit')
     compress = a.output and a.output.suffix.lower() == '.gz'
