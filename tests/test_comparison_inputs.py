@@ -161,6 +161,16 @@ class InputTests(unittest.TestCase):
         self.assertEqual([r['reason'] for r in data['inputs'][:4]],
                          ['missing_end', 'replay_empty', 'missing_start', 'replay_gap'])
 
+    def test_mid_screen_gap_excludes_only_the_unreachable_sample(self):
+        p = self.make(data=sample()[0] + packet(260, 0xffff))
+        q = self.make('other', recording(5)[0])
+        a, b = self.obs(p), self.obs(q, b'other')
+        a.update(stage='mid', at_game_time=210)
+        data = self.selected([p, q], a, b)
+        self.assertEqual(data['inputs'][0]['reason'], 'ambiguous_time')
+        self.assertEqual([g['id'] for g in data['games']], ['M002'])
+        self.assertEqual([c['size'] for c in data['cohorts']], [5])
+
     def test_soft_content_collision_with_different_bytes_is_held_for_review(self):
         p = self.make()
         q = self.make('trailing', p.read_bytes() + packet(189, 0xffff))

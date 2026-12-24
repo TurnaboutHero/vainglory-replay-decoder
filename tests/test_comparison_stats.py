@@ -109,6 +109,31 @@ class ComparisonTests(unittest.TestCase):
         with self.assertRaisesRegex(Withheld, 'invalid_evidence'):
             game(d, obs)
 
+    def test_mid_screen_inside_a_record_gap_cannot_reuse_a_stale_rate(self):
+        d = sample([*range(66), 140, 141])
+        write(d, 30, net_worth=700)
+        obs = screen(d, stage='mid')
+        # Projected game time is twice record time in this fixture.
+        for target in (130.01, 230, 279.99):
+            with self.subTest(target=target), self.assertRaisesRegex(Withheld, 'ambiguous_time'):
+                game(d, dict(obs, at_game_time=target))
+
+        left = game(d, dict(obs, at_game_time=130))
+        self.assertEqual(left['at']['record_time'], 65)
+        self.assertEqual(left['players'][0]['metrics']['gold_per_minute'], 600)
+        right = game(d, dict(obs, at_game_time=280))
+        self.assertEqual((right['at']['record_time'], right['gaps']), (140, 1))
+        self.assertIsNone(right['players'][0]['metrics']['gold_per_minute'])
+
+    def test_mid_screen_cutoff_uses_the_record_gap_limit_and_preserves_ties(self):
+        d = sample([0, 5, 5, 10, 10, 15.01])
+        obs = screen(d, stage='mid')
+        self.assertEqual(game(d, dict(obs, at_game_time=19))['at']['tick'], 2)
+        self.assertEqual(game(d, dict(obs, at_game_time=20))['at']['tick'], 4)
+        with self.assertRaisesRegex(Withheld, 'ambiguous_time'):
+            game(d, dict(obs, at_game_time=21))
+        self.assertEqual(game(d, dict(obs, at_game_time=30.02))['at']['tick'], 5)
+
     def test_field_gap_breaks_rates_and_incomplete_team_sums(self):
         d = sample([0, 4, 10, 11, *range(15, 76, 5)])
         write(d, 1, net_worth=200, kills=1)

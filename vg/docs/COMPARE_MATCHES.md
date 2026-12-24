@@ -106,8 +106,10 @@ independent observations. Never assume that visible row order is player number o
   selected tick. An item slot comparison cannot establish the identity of the item.
 - For `stage: "mid"`, supply `at_game_time` as seconds from a visible game clock.
   A projection must select an unambiguous prefix without splitting a record-time
-  group. All summaries and persistence checks stop at that tick. The list of
-  `final` rows is checked at the last recording tick.
+  group. A cutoff strictly inside a gap over five **record seconds** is excluded
+  as `ambiguous_time`. An exact tick at either edge remains selectable, with
+  normal per-field continuity checks. All summaries and persistence checks stop
+  at the selected tick. The list of `final` rows is checked at the last recording tick.
 - Only set `winner_side` to `blue` or `orange` with
   `winner_basis: "documented_screen_side"` when independent evidence identifies
   the winning side on a matched final screen. A victory label without viewpoint
