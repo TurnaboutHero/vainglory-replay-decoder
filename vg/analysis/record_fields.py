@@ -20,8 +20,8 @@ from vg.core.vgr_records import VGRRecord
 
 REFERENCE = Path(__file__).parents[1] / 'docs' / 'event_semantics_2026-10-04.json'
 TYPES = {'f32': '>f', 'u32': '>I', 'u16': '>H', 'u8': '>B',
-         'actor': '>I', 'item': '>I', 'lookup': '>I'}
-REFERENCES = {'actor': 'A', 'item': 'I', 'lookup': 'K'}
+         'actor': '>I', 'item': '>I', 'lookup': '>I', 'tag': '>B', 'status': '>I'}
+REFERENCES = {'actor': 'A', 'item': 'I', 'lookup': 'K', 'tag': 'T', 'status': 'B'}
 
 
 class Field(NamedTuple):
@@ -104,6 +104,48 @@ for _code, (_kind, _fields) in {
                                    if _code == 0x03f3 else 'native_inventory')
 
 
+# The evidence profile is opt-in. Every row is a byte projection rather
+# than a success, credit, trajectory, buff lifetime or target assignment.
+_PAIR = (Field('first_ref', 0, 'actor'), Field('second_ref', 4, 'actor'))
+_TAG = Field('motion_key', 0, 'tag')
+
+
+def _vector(at, count=3):
+    return tuple(Field(f'component_{i + 1}', at + i * 4, 'f32') for i in range(count))
+
+
+_EVIDENCE = {
+    (0x03f8, 9): ('motion_pair', (_TAG, *_vector(1, 2)), 'same-time snapshot byte + pair recurrence'),
+    (0x03f8, 14): ('motion_pair', (_TAG, *_vector(1, 2)), 'compact byte + pair recurrence'),
+    (0x03f9, 14): ('motion_triple', (_TAG, *_vector(1)), 'compact byte + finite component probes'),
+    (0x03fa, 22): ('reference_triple', (*_PAIR, *_vector(8)), 'same-tick triple comparison'),
+    (0x03fb, 22): ('stop_triple', (_PAIR[0], *_vector(4)), 'same-tick triple comparison'),
+    (0x0415, 14): ('ability_words', _PAIR, 'earlier spawn numbers'),
+}
+for _width in (122, 126):
+    _EVIDENCE[0x03f2, _width] = (
+        'spawn', (*_SPAWN, *_vector(12), Field('snapshot_operand', 36, 'f32'),
+                  Field('motion_key', 116, 'tag'), Field('snapshot_flag', 118, 'u8'),
+                  Field('side_byte', 121, 'u8')), 'spawn + motion and map checks')
+for _width in (746, 750):
+    _EVIDENCE[0x03f3, _width] = (
+        'hero_snapshot', (*_HERO, Field('motion_key', 745, 'tag')), 'player_state + XP + motion comparison')
+for _form in ((0x043e, 22), (0x043f, 34), (0x043f, 38)):
+    _EVIDENCE[_form] = ('status_words', (*_PAIR, Field('status_key', 10, 'status')),
+                        'earlier spawn numbers + status-key comparison')
+for _opcode in (0x0441, 0x0443, 0x0445):
+    _EVIDENCE[_opcode, 14] = ('status_update_words', (_PAIR[0], Field('status_key', 4, 'status')),
+                              'same-section reference and status key')
+for _form in ((0x0403, 22), (0x0409, 22), (0x0416, 22), (0x0424, 6), (0x042c, 6), (0x0432, 22)):
+    _EVIDENCE[_form] = ('reference_word', (_PAIR[0],), 'earlier spawn numbers')
+
+
+def _shape(form, evidence):
+    if evidence and form in _EVIDENCE:
+        return _EVIDENCE[form]
+    return _LAYOUTS.get(form, (None, (), None))
+
+
 @lru_cache(maxsize=1)
 def _reference():
     atlas = json.loads(REFERENCE.read_bytes())
@@ -112,8 +154,8 @@ def _reference():
             for e in atlas['events']}
 
 
-def layout(opcode, width):
-    kind, fields, source = _LAYOUTS.get((opcode, width), (None, (), None))
+def layout(opcode, width, *, evidence=False):
+    kind, fields, source = _shape((opcode, width), evidence)
     name, status, family, lengths = _reference().get(opcode, (None, 'outside_reference', None, set()))
     unparsed = []
     offset = 0
@@ -123,20 +165,23 @@ def layout(opcode, width):
         offset = field.end
     if offset < width:
         unparsed.append([offset, width])
-    return dict(opcode=opcode, payload_length=width, kind=kind, source=source,
+    result = dict(opcode=opcode, payload_length=width, kind=kind, source=source,
                 reference_name=name, reference_family=family, reference_status=status, historical_length=width in lengths,
                 fields=[dict(name=f.name, start=f.offset, end=f.end, encoding=f.encoding) for f in fields],
                 unparsed=unparsed)
+    if evidence and (opcode, width) in _EVIDENCE:
+        result['projection'] = 'wire_candidate'
+    return result
 
 
-def wire_fields(form):
-    return _LAYOUTS.get(form, (None, (), None))[1]
+def wire_fields(form, *, evidence=False):
+    return _shape(form, evidence)[1]
 
 
-def project(record: VGRRecord, fields, alias):
+def project(record: VGRRecord, fields, alias, *, evidence=False):
     """Return wire values aligned to a variant's fields, omitting raw identifiers."""
     if (record.content_length != 2 + len(record.payload)
-            or fields != wire_fields((record.opcode, len(record.payload)))):
+            or fields != wire_fields((record.opcode, len(record.payload)), evidence=evidence)):
         raise ValueError('fields require an exact wire layout')
     native = decode_fields(record) if record.opcode in _NATIVE else {}
     values = []

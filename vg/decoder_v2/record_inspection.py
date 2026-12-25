@@ -7,8 +7,9 @@ import hashlib
 from pathlib import Path
 import struct
 
-from vg.analysis.record_fields import REFERENCES, layout, project, wire_fields
-from vg.analysis.structure_trace import TRACKED, StructureTrace
+from vg.analysis.record_fields import REFERENCES, TYPES, layout, project, wire_fields
+from vg.analysis.record_links import LinkIndex, WireTracker, TRACKED as LINK_OPS
+from vg.analysis.structure_trace import StructureTrace, TRACKED as MAP_OPS
 from vg.core.native_query import AuditedFrames
 from vg.core.replay_input import ReplayInputError, numbered_sections
 from vg.core.replay_output import ReportInputs, ReplayOutputError
@@ -26,6 +27,7 @@ class Inspection:
     """An immutable input snapshot plus local indexes. No client or network."""
 
     def __init__(self, start: Path | str, *, packed=False, evidence=False):
+        self.evidence = evidence
         self.schema = EXTENDED_SCHEMA if packed or evidence else SCHEMA
         self.path = Path(start)
         self.paths = numbered_sections(self.path)
@@ -64,32 +66,44 @@ class Inspection:
         self.state = StateIndex(self.book, state, history)
         self.levels = LevelIndex(self.state.xp) if evidence else None
         self.turrets = StructureTrace(self.book.clock.valid) if evidence else None
+        self.links = None
         if evidence and self.book.clock.valid:
+            self.links = LinkIndex(len(self.book))
+            tracker = WireTracker()
             gaps = set(self.book.gaps)
             for seq, (section, record) in enumerate(frames.query.records()):
                 if record.offset == 0:
                     self.turrets.begin(seq, section)
+                    tracker.clear(adjacent=seq > 0)
                 if seq in gaps:
                     self.turrets.stop(seq, 'record_gap')
-                if record.opcode in TRACKED or self.turrets.pending:
+                    tracker.clear()
+                if record.opcode in LINK_OPS:
+                    self.links.store(seq, tracker.observe(seq, record))
+                if record.opcode in MAP_OPS or self.turrets.pending:
                     self.turrets.observe(seq, record)
-        self.layouts = [layout(*form) for form in self.book.forms]
-        self.fields = [wire_fields(form) for form in self.book.forms]
+        self.layouts = [layout(*form, evidence=evidence) for form in self.book.forms]
+        self.fields = [wire_fields(form, evidence=evidence) for form in self.book.forms]
         # First encounter in wire order gives deterministic, recording-local
         # aliases. A common number in different namespaces never links them.
         self._aliases = {k: {} for k in REFERENCES}
         refs = [[f for f in fields if f.encoding in REFERENCES] for fields in self.fields]
         prior = {}
+        self.prefix_checks = {}
         self.buff = {'first_ref': Counter(), 'second_ref': Counter()}
         for seq, variant in enumerate(self.book.codes):
             if refs[variant]:
                 wire = self.book.wire(seq)
                 for field in refs[variant]:
-                    value = struct.unpack_from('>I', wire, 10 + field.offset)[0]
+                    value = struct.unpack_from(TYPES[field.encoding], wire, 10 + field.offset)[0]
                     if self.book.clock.valid and field.encoding == 'actor':
                         form = self.book.forms[variant]
                         if form[0] in (0x03f2, 0x03f3) and 0 < value < 0xffffffff:
                             prior.setdefault(value, seq)
+                        if evidence and self.layouts[variant].get('projection') and field.name.endswith('_ref'):
+                            counts = self.prefix_checks.setdefault(variant, {}).setdefault(field.name, Counter())
+                            counts['reserved' if value in (0, 0xffffffff) else
+                                   'prior_spawn' if value in prior else 'unresolved'] += 1
                         if form == (0x043f, 34):
                             reason = ('reserved' if value in (0, 0xffffffff) else
                                       'prior_spawn' if value in prior else 'unresolved')
@@ -119,6 +133,8 @@ class Inspection:
         return self.book.locate(section, offset - starts[section])
 
     def alias(self, seq, namespace, value):
+        if namespace == 'tag':
+            return 'sentinel' if value == 255 else self._aliases[namespace][value]
         if value in (0, 0xffffffff):
             return 'zero' if value == 0 else 'sentinel'
         if namespace == 'actor' and value in self.state.labels:
@@ -131,7 +147,8 @@ class Inspection:
         fields = self.fields[self.book.codes[seq]]
         if not fields:
             return []
-        return project(self.book.record(seq), fields, lambda k, n: self.alias(seq, k, n))
+        return project(self.book.record(seq), fields, lambda k, n: self.alias(seq, k, n),
+                       evidence=self.evidence)
 
     def summary(self, *, raw=False):
         book = self.book
@@ -165,6 +182,9 @@ class Inspection:
             summary['packed'] = dict(section_offsets=list(self.packed.section_offsets), mode=self.packed.mode,
                                      end_requests=self.packed.end_requests, match_complete=None)
         if self.turrets:
+            summary['wire_checks'] = None if not self.links else dict(
+                scope='earlier_numeric_matches_only', counts=dict(self.links.counts),
+                references=[dict(variant=v, fields=fields) for v, fields in self.prefix_checks.items()])
             summary['turrets'] = self.turrets.summary()
             summary['base_levels'] = dict(scope='progression_candidate', latest=self.levels.seek(len(book) - 1))
         return summary
@@ -186,6 +206,8 @@ class Inspection:
                     field['prior_spawn'] = prior
         if self.packed:
             row['file_offset'] = self.packed.section_offsets[position.section] + position.offset
+        if self.links and self.links.rows[seq]:
+            row['link'] = self.links.get(seq)
         if self.turrets:
             if seq in self.turrets.actions:
                 row['turret_action'] = self.turrets.actions[seq]
@@ -211,10 +233,10 @@ class Inspection:
         if tick is not None:
             a, b = self.book.tick_bounds(tick)
             start, stop = max(start, a), min(stop, b)
-        if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret'):
+        if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret', 'linked'):
             raise ValueError('unknown group')
-        if group == 'turret' and not self.turrets:
-            raise ValueError('turret filter needs field evidence')
+        if group in ('turret', 'linked') and not self.evidence:
+            raise ValueError('filter needs field evidence')
         valid = {i for i, desc in enumerate(self.layouts)
                  if (not opcodes or desc['opcode'] in opcodes)
                  and (payload_length is None or payload_length == desc['payload_length'])
@@ -225,6 +247,8 @@ class Inspection:
                  and (group != 'residual' or desc['unparsed'])}
         for seq in range(start, stop):
             if self.book.codes[seq] not in valid:
+                continue
+            if group == 'linked' and (not self.links or self.links.sources[seq] < 0):
                 continue
             if group == 'turret' and seq not in self.turrets.actions:
                 continue

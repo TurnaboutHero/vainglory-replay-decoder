@@ -46,7 +46,7 @@ def _parser():
     p.add_argument('--opcode', type=_integer, action='append', help='repeatable, e.g. 0x0434')
     p.add_argument('--payload-length', type=_integer)
     p.add_argument('--kind', help='wire layout name from summary')
-    p.add_argument('--group', choices=('opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret'))
+    p.add_argument('--group', choices=('opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret', 'linked'))
     p.add_argument('--ref', help='exact local alias such as P1, A4, I2')
     p.add_argument('--family', help='exact atlas reference_family, including unparsed layouts')
     p.add_argument('--index', type=_integer, help='wire index for attribute, resource or state bits')
@@ -158,8 +158,8 @@ def main(argv=None):
         p.error('HTML needs -o FILE')
     if a.limit == 0 or (a.format == 'json' and a.limit and a.limit > 1000):
         p.error('use a positive limit, at most 1000 for JSON')
-    if a.group == 'turret' and not a.field_evidence:
-        p.error('turret filter requires --field-evidence')
+    if a.group in ('turret', 'linked') and not a.field_evidence:
+        p.error('filter requires --field-evidence')
     if a.file_offset is not None and (not a.packed or a.section is not None):
         p.error('use --file-offset with --packed and without --section')
     if a.index is not None and a.index > 255:
