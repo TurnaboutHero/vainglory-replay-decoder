@@ -109,3 +109,4 @@ def projections(old, span, stamp, repeat, result):
         result['timer'] = dict(rule=rule, elapsed=elapsed, projected=projected, observed=observed,
                                close=close, initial_close=initial_close, hold_close=hold_close,
                                predict_repeat=projected > 0, **{'from': source})
+    return rule

@@ -57,6 +57,7 @@ class Section:
         self.counts = counts
         self.retain = retain
         self.keys = {}
+        self.auxiliary = {}
         self.early = set()
         self.groups = defaultdict(list)
         self.contested = set()

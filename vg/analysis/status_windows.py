@@ -25,7 +25,9 @@ def _continuity(old, now, span, repeat):
 
 
 class Windows:
-    def __init__(self, rows, retain):
+    def __init__(self, rows, retain, transitions=None):
+        self.transitions = transitions
+        self.previous_stamp = None
         self.rows, self.retain = rows, retain
         self.counts = Counter()
         self.current = self.pending = None
@@ -48,6 +50,7 @@ class Windows:
                     self.counts['boundary.cut'] += len(current.keys)
                 else:
                     self.pending = current
+                    self.previous_stamp = previous_stamp
             self.current = Section(section, stamp, life, self.counts, self.retain)
 
     def _discard(self, why):
@@ -56,6 +59,8 @@ class Windows:
 
     def observe(self, seq, record):
         row = self.current.observe(seq, record)
+        if self.transitions:
+            self.transitions.observe(self.current, seq, record)
         if self.retain:
             self.rows.setdefault(seq, {})['status'] = row
 
@@ -66,6 +71,7 @@ class Windows:
 
     def _compare(self, seq, old, now):
         results = []
+        renewals, blocked = [], {}
         c = self.counts
         witnessed = any(s.width == 34 and not s.problem and not s.op and s.live(now.life)
                         for s in now.keys.values())
@@ -94,6 +100,15 @@ class Windows:
                               repeat=repeat.seq if match else None)
                 results.append(result)
             if not reason:
-                projections(old, span, now.stamp, repeat, result)
+                rule = projections(old, span, now.stamp, repeat, result)
+                if self.transitions:
+                    if repeat:
+                        self.transitions.repeated(old, now, span, repeat)
+                    if rule == 'renewal':
+                        renewals.append((span, repeat))
+            elif self.transitions and (repeat or key in now.early):
+                blocked[span.owner, span.kind] = reason
+        if renewals:
+            self.transitions.close(seq, old, now, self.previous_stamp, renewals, blocked)
         if results:
             self.rows.setdefault(seq, {})['window'] = results

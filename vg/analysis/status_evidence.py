@@ -5,6 +5,7 @@ import struct
 from .delayed_sources import DelayedSources
 from .status_spans import STATUS_OPS
 from .status_windows import Windows
+from .status_transitions import Transitions
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,12 +54,13 @@ class _Lifetime:
 class StatusEvidence:
     """Feed audited records once. The wrapped combat path runs unmodified."""
 
-    def __init__(self, combat):
+    def __init__(self, combat, *, transitions=False):
         self.combat = combat
         self.rows = {}
         self.delayed = DelayedSources(self.rows, combat.retain)
         self.life = _Lifetime()
-        self.windows = Windows(self.rows, combat.retain)
+        self.transitions = Transitions(combat.retain, combat.unavailable) if transitions else None
+        self.windows = Windows(self.rows, combat.retain, self.transitions)
         self.section = self.stamp = None
 
     def summary(self):
