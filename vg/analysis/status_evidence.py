@@ -3,6 +3,8 @@ from dataclasses import dataclass
 import struct
 
 from .delayed_sources import DelayedSources
+from .status_spans import STATUS_OPS
+from .status_windows import Windows
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,11 +56,12 @@ class StatusEvidence:
         self.rows = {}
         self.delayed = DelayedSources(self.rows, combat.retain)
         self.life = _Lifetime()
+        self.windows = Windows(self.rows, combat.retain)
         self.section = self.stamp = None
 
     def summary(self):
         return dict(scope='ordered_words_only', unavailable=self.combat.unavailable,
-                    delayed=dict(self.delayed.counts), pending_source_ticks=len(self.delayed.pending),
+                    windows=self.windows.summary(), delayed=dict(self.delayed.counts), pending_source_ticks=len(self.delayed.pending),
                     effect=None, expiry=None, kill_credit=None, applied_damage=None, applied_healing=None)
 
     def observe(self, seq, section, record, *, gap=False, training=None):
@@ -70,6 +73,8 @@ class StatusEvidence:
             self.delayed.close(cut=cut)
         if cut:
             self.life = _Lifetime()
+        if cut or stamp != self.stamp:
+            self.windows.boundary(seq, section, stamp, self.life, self.stamp, gap)
         self.section, self.stamp = section, stamp
         actors = self.combat._actors
         op = record.opcode
@@ -78,3 +83,5 @@ class StatusEvidence:
         self.combat.observe(seq, section, record, gap=gap, training=training)
         if op in (0x03f2, 0x03f3, 0x040b, 0x0430, 0x0432):
             self.life.update(seq, record, self.combat._actors)
+        elif op in STATUS_OPS:
+            self.windows.observe(seq, record)

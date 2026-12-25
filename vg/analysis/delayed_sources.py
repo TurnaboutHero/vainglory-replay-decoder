@@ -65,8 +65,8 @@ class DelayedSources:
                 bucket.distinct.add(word)
                 bucket.bound &= bool(anchor)
             if self.retain:
-                self.rows[seq] = dict(input=dict(crossing=f.row, first=bucket.first,
-                                                 candidate_spawn=anchor.seq if anchor else None))
+                self.rows.setdefault(seq, {})['input'] = dict(crossing=f.row, first=bucket.first,
+                                                          candidate_spawn=anchor.seq if anchor else None)
             return
 
         # Preserve the exact population from Subject.death, even when a
@@ -111,11 +111,11 @@ class DelayedSources:
             c[prefix + 'first_equal'] += answer == bucket.initial
             c[prefix + 'last_equal'] += answer == bucket.latest
         if self.retain:
-            self.rows[seq] = dict(source=dict(
+            self.rows.setdefault(seq, {})['source'] = dict(
                 crossing=f.row, delay=stamp-f.time, status=reason, original_equal=equal,
                 first=bucket.first if bucket else None, last=bucket.last if bucket else None,
                 distinct=len(bucket.distinct) if bucket else 0,
                 candidate_spawn=anchor.seq if anchor else None, candidate_equal=candidate,
                 member=answer in bucket.distinct if bucket else None,
                 first_equal=answer == bucket.initial if bucket else None,
-                last_equal=answer == bucket.latest if bucket else None))
+                last_equal=answer == bucket.latest if bucket else None)
