@@ -12,6 +12,7 @@ class _Birth:
     seq: int
     stamp: float
     identity: tuple
+    repeatable: bool
 
 
 class _Lifetime:
@@ -41,7 +42,8 @@ class _Lifetime:
             if not actor or not actor.live or actor.spawn != seq or word in self.births:
                 self.closed.add(word)
             else:
-                self.births[word] = _Birth(seq, record.timestamp, (op, actor.identity))
+                self.births[word] = _Birth(
+                    seq, record.timestamp, (op, actor.identity), len(p) in (122, 746))
         elif len(p) < 4:
             self.invalid = True
         else:
@@ -61,7 +63,8 @@ class StatusEvidence:
 
     def summary(self):
         return dict(scope='ordered_words_only', unavailable=self.combat.unavailable,
-                    windows=self.windows.summary(), delayed=dict(self.delayed.counts), pending_source_ticks=len(self.delayed.pending),
+                    windows=self.windows.summary(), delayed=dict(self.delayed.counts),
+                    pending_source_ticks=len(self.delayed.pending),
                     effect=None, expiry=None, kill_credit=None, applied_damage=None, applied_healing=None)
 
     def observe(self, seq, section, record, *, gap=False, training=None):
@@ -70,10 +73,9 @@ class StatusEvidence:
         stamp = record.timestamp
         cut = gap or self.section != section
         if cut or stamp != self.stamp:
-            self.delayed.close(cut=cut)
-        if cut:
-            self.life = _Lifetime()
-        if cut or stamp != self.stamp:
+            self.delayed.close(self.combat._actors, cut=cut)
+            if cut:
+                self.life = _Lifetime()
             self.windows.boundary(seq, section, stamp, self.life, self.stamp, gap)
         self.section, self.stamp = section, stamp
         actors = self.combat._actors

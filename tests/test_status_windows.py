@@ -125,6 +125,7 @@ class StatusLinks(unittest.TestCase):
         self.assertEqual(closed(stream(first, second + end()))[0]['repeat'], 5)
         self.assertIn('window', stream(first, second + end()).rows[6])
         for old, new in [
+            (first, unit(4, extra=4) + unit(4, actor=9) + mark(4)),
             (first, owners(4, other=2) + mark(4)), (first, owners(4) + mark(4, kind=12)),
             (first, second + mark(4)), (first, second + edit(4, 0x441, 2)),
             (first, second + ref(0x430, 8, 14, 4)), (first + unit(1), second),

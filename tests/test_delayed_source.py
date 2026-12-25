@@ -101,3 +101,6 @@ class DelayedTests(unittest.TestCase):
         model = stream(first + action(2) + action(2))
         self.assertEqual(model.delayed.counts['later.checks'], 1)
         self.assertEqual(stream(first, action(2)).delayed.counts['bucket.censored'], 1)
+        direct = stream(first + resource(2, 7, index=0, mode=1) + action(3))
+        self.assertEqual(direct.delayed.counts['bucket.censored'], 1)
+        self.assertEqual(direct.delayed.counts['bucket.no_check'], 0)

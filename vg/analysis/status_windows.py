@@ -2,6 +2,7 @@
 from collections import Counter
 
 from .status_spans import Section
+from .status_projections import TOLERANCE, projections
 
 
 def _continuity(old, now, span, repeat):
@@ -17,7 +18,8 @@ def _continuity(old, now, span, repeat):
         if word in (0, 0xffffffff):
             continue
         birth = now.life.get(word)
-        if not birth or birth.stamp != now.stamp or birth.identity != old.life.get(word).identity:
+        if (not birth or not birth.repeatable or birth.stamp != now.stamp
+                or birth.identity != old.life.get(word).identity):
             return 'identity'
     return None
 
@@ -58,7 +60,8 @@ class Windows:
             self.rows.setdefault(seq, {})['status'] = row
 
     def summary(self):
-        return dict(counts=dict(self.counts), pending_header=len(self.pending.keys) if self.pending else 0,
+        return dict(tolerance=TOLERANCE, counts=dict(self.counts),
+                    pending_header=len(self.pending.keys) if self.pending else 0,
                     open_section=len(self.current.keys) if self.current else 0)
 
     def _compare(self, seq, old, now):
@@ -72,6 +75,9 @@ class Windows:
             match = bool(repeat and repeat.width == 34 and span.signature == repeat.signature)
             c['raw.' + group + '.checks'] += 1
             c['raw.' + group + '.present'] += match
+            if span.problem == 'same_tick':
+                c['tied.' + group + '.checks'] += 1
+                c['tied.' + group + '.present'] += match
             reason = _continuity(old, now, span, repeat)
             if not reason and not witnessed:
                 reason = 'no_clean_header'
@@ -82,8 +88,12 @@ class Windows:
             else:
                 c['strict.' + group + '.checks'] += 1
                 c['strict.' + group + '.present'] += match
+            result = None
             if self.retain:
-                results.append(dict(opening=span.seq, previous=span.last, group=group, reason=reason,
-                                    repeat=repeat.seq if match else None))
+                result = dict(opening=span.seq, previous=span.last, group=group, reason=reason,
+                              repeat=repeat.seq if match else None)
+                results.append(result)
+            if not reason:
+                projections(old, span, now.stamp, repeat, result)
         if results:
             self.rows.setdefault(seq, {})['window'] = results

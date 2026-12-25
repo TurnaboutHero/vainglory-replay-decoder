@@ -29,11 +29,15 @@ class DelayedSources:
         self.counts = Counter()
         self.pending = {}
 
-    def close(self, *, cut):
+    def close(self, actors, *, cut):
         # A bucket not paired with a comparison is a negative control.
         # A section change, gap or EOF cannot close an ordinary trial.
         if self.pending:
-            self.counts['bucket.censored' if cut else 'bucket.no_check'] += len(self.pending)
+            for who, bucket in self.pending.items():
+                current = actors.get(who)
+                valid = (not cut and current and current.forecast
+                         and current.forecast.row == bucket.crossing)
+                self.counts['bucket.no_check' if valid else 'bucket.censored'] += 1
             self.pending.clear()
 
     def observe(self, seq, record, actors, life):
@@ -103,10 +107,15 @@ class DelayedSources:
         c[group + 'checks'] += 1
         c[group + 'equal'] += equal
         c[prefix + reason] += 1
+        if later:
+            delay = stamp - f.time
+            band = 'short' if delay <= .15 else 'middle' if delay <= 1 else 'long'
+            c[prefix + 'delay.' + band] += 1
         if candidate is not None:
             c[prefix + reason + '.equal'] += candidate
         if bucket:
             c[prefix + 'inputs'] += 1
+            c[prefix + reason + '.member'] += answer in bucket.distinct
             c[prefix + 'member'] += answer in bucket.distinct
             c[prefix + 'first_equal'] += answer == bucket.initial
             c[prefix + 'last_equal'] += answer == bucket.latest
