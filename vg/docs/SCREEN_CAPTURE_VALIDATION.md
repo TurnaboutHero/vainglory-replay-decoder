@@ -101,3 +101,95 @@ screens, not an unseen-layout OCR accuracy claim. These are
 historical repeat observations, not new independent matches. Do not interpret
 them as competitive result authentication. All private screenshots/source
 replays and actual transcriptions remain local and outside the repository.
+
+## Next native acceptance run (new independent evidence)
+
+This is a runbook, not an executed acceptance result. The operator or an
+authorized separate Windows desktop must already have access to a legitimately
+loadable replay. No unattended access to an active desktop, client patch,
+practice-slot replacement, root access, or system-setting change is required
+or authorized by this adapter. If normal replay load is unavailable, stop
+rather than claiming a successful imported replay.
+
+1. Freeze a new local output directory and one previously unreviewed recording
+   family. Compare its content scope against the private inventory of previous
+   successful captures before selecting it. Keep the source read-only; record
+   client build/version, executable SHA-256, mode, window dimensions, playback
+   path (full or seek), and exact original family scope. Do not include a merely
+   relabelled or copied historical recording in the new-game count. No game
+   identifiers, names, screenshots or raw replay data belong in source control.
+2. On a released, unlocked desktop with explicit permission, use the normal
+   client replay interface and select the matching game. Match both displayed
+   rosters to that recording before any counter comparison; if roster or replay
+   association is ambiguous, reject the run. No input or focus change by the
+   capture adapter. If a standalone native client cannot load it, record entry
+   failure rather than switching binaries or modifying client files.
+3. Observe replay from the beginning. Record outcome at each gate: client home,
+   replay selection, loading, game HUD with visibly progressing clock, in-play
+   scoreboard, terminal result. A menu, static image, practice game or renderer
+   window is not a replay-playback success. If possible use 5x for long quiet
+   portions (record actual speed); slow to 1x for a chosen transition, retaining
+   a continuous game-only clip with visible clock. Do not treat isolated PNGs
+   as proof of continuity.
+4. Capture a midgame and a final scoreboard, with distinct paths, stages, and
+   visible clocks (omit obscured clock; never fabricate it). Set $replay to the
+   read-only .0.vgr path, $gamePid to the verified game process ID, and $out to
+   a new private output directory outside the checkout. Example commands:
+
+       python -B -m vg.tools.screen_validation capture-windows "$replay" --pid $gamePid --stage mid_scoreboard --delay 10 --screenshot "$out/mid.png" --receipt "$out/mid.json"
+       python -B -m vg.tools.screen_validation capture-windows "$replay" --pid $gamePid --stage final_screen --delay 10 --screenshot "$out/final.png" --receipt "$out/final.json"
+
+   These are separate invocations only when the corresponding screen is visible.
+   If game-window capture fails, use an independently saved game-only PNG and
+   prepare, explicitly labelling it as retained evidence. Do not substitute a
+   full desktop screenshot. Retain originals and hashes.
+5. In the continuous clip, identify a level transition and turret icon or
+   clearly identified turret-destruction transition without decoding the
+   candidate binary first. Save distinct PNGs and receipts at level_before,
+   level_after, tower_before, tower_after (and the cue frame through the
+   existing screen-evidence interface). Record player/side, displayed levels
+   and clock readings independently; turret icons are literal numbers or
+   states until their semantics are demonstrated. An icon change without a
+   clear cue does not establish a turret kill. If cue, side or continuity is
+   missing, withhold that event.
+6. Freeze manual observations before examining decoder counters or OCR. Map
+   player IDs via independent roster/side associations, not the score being
+   compared. Read visible pre/post K/D/A, CS, levels and turret icons; null
+   means unavailable, not zero. Run compare on the final screen and follow
+   [SCREEN_EVIDENCE.md](SCREEN_EVIDENCE.md) for the bounded midgame/event
+   interval. Respect recording gaps, same timestamp writes, and screen-clock
+   projection ambiguity. A level or turret observation without a comparable
+   decoded field is unavailable, not counted as a pass or a server tick.
+7. Report every selected game and gate outcome, separating native replay
+   playback reached, native screen saved, manually compared/matched/unequal/
+   withheld fields, OCR candidate matched, and independently observed
+   transitions. Never mix holdouts with historical repeats. A single accepted
+   game does not establish corpus-wide accuracy. Keep interrupted and failed
+   evidence. Close only the game process that the authorized operator launched
+   for the test.
+
+### Environment decision boundary
+
+Prior Windows controlled runs found two unmodified-client exits in loading,
+including an access violation and a C++ allocation exception under a measured
+2 GiB virtual address ceiling. An existing test copy with a changed
+large-address-aware flag reached results on the same recording twice. That
+is historical evidence for that setup, not permission for a new modification.
+
+A later free x86-64 Linux/Wine test rendered the home and practice hero/skin
+selection. Loading practice exited before replay; the virtual desktop variant
+crashed before home with an access violation and no cgroup OOM events. No
+address-space exhaustion was established in that variant and no replay
+playback was demonstrated. Do not equate its exception code with the prior
+Windows crash. It is not a working replay backend.
+
+A released native Windows desktop with normal replay access is the shortest
+viable acceptance path. An isolated, already authorized Windows VM with the
+legitimately installed game and a working GUI is a potential replacement,
+but it is not established by this project. Do not provision paid infrastructure
+or wake stopped environments as part of this runbook. If a future Wine attempt
+is approved, first measure a single controlled run with the original trusted
+client, preserve exact terminal logs, process exit status, address-space
+availability and visible loading milestones; change one supported environment
+variable per subsequent run only. No replay import occurs until ordinary
+gameplay loads, and no compatibility workaround may bypass protected access.
