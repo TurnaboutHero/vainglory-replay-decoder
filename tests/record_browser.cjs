@@ -98,6 +98,17 @@ for inverse, page in ((False, 'chains.html'), (True, 'losses.html')):
     export(page, '--transition-evidence')
 p.with_name('switch.1.vgr').write_bytes(b + b'x')
 export('chopped.html', '--transition-evidence')
+from tests.test_score_cli import sample as score_sample, long_sample
+p = d / 'score.0.vgr'
+p.write_bytes(score_sample())
+export('scores.html', '--score-evidence')
+p.write_bytes(score_sample(140))
+export('resource-amounts.html', '--score-evidence')
+p.write_bytes(score_sample()+b'x')
+export('no-scores.html', '--score-evidence')
+from tests.test_score_evidence import expire as score_end
+p.write_bytes(long_sample() + score_end(6.5))
+export('earlier.html', '--score-evidence')
 `;
 
 async function test(browser, dir, width) {
@@ -445,6 +456,79 @@ async function test(browser, dir, width) {
     await at(5);
     assert((await el('#body').textContent()).includes('비교를 보류'));
     assert.equal(await el(pair).count(), 0);
+    await fit();
+    await go('scores.html');
+    await at(19);
+    assert.equal(await el('[data-tab="scores"]').getAttribute('aria-pressed'), 'true');
+    assert((await el('.score-strip').textContent()).includes('영웅 외'));
+    await fit();
+    await run('[data-score-jump="15"]');
+    await at(15);
+    await run('[data-score-jump="19"]');
+    await at(19);
+    await run('[data-score-filter="assist-prediction"]');
+    await at(23);
+    const firstWeight = page.waitForEvent('download');
+    await run('#save');
+    const prediction = JSON.parse(fs.readFileSync(await (await firstWeight).path(), 'utf8'));
+    assert.equal(prediction.score_evidence.forecast.remaining, 1);
+    assert(!('share' in prediction.score_evidence));
+    assert(!JSON.stringify(prediction).includes('HIDDEN_LABEL'));
+    await run('[data-score-jump="27"]');
+    await at(27);
+    assert((await el('.score-card').textContent()).includes('어시스트 입력 수'));
+    await run('.score-notes summary');
+    await fit();
+    await run('[data-score-jump="25"]');
+    await at(25);
+    await run('[data-score-filter="score-change"]');
+    await at(19);
+    await run('[data-tab="status"]');
+    assert.equal(await el('.score-card').count(), 0);
+    await go('resource-amounts.html', '#record=22');
+    await at(22);
+    assert((await el('.score-card').textContent()).includes('보조값을 읽기 전'));
+    assert((await el('.score-card').textContent()).includes('n = 2'));
+    await run('[data-score-jump="18"]');
+    await at(18);
+    await run('[data-score-jump="22"]');
+    await at(22);
+    await run('[data-score-jump="23"]');
+    await at(23);
+    assert((await el('.score-card').textContent()).includes('보조값의 n'));
+    await run('[data-score-filter="amount-prior"]');
+    await at(22);
+    await run('[data-score-jump="27"]');
+    await at(27);
+    assert((await el('.score-card').textContent()).includes('구간 안 A 개수'));
+    await fit();
+    await go('earlier.html', '#record=17');
+    await at(17);
+    assert((await el('.score-card').textContent()).includes('앞선 5초'));
+    await run('[data-score-jump="14"]');
+    await at(14);
+    await run('[data-score-jump="17"]');
+    await at(17);
+    await run('[data-score-jump="29"]');
+    await at(29);
+    assert((await el('.score-card').textContent()).includes('누락 1명'));
+    assert((await el('.score-card').textContent()).includes('이 행부터 집계에서 제외'));
+    assert((await el('.score-card').textContent()).includes('최대 0.1초'));
+    await fit();
+    await run('[data-score-jump="30"]');
+    await at(30);
+    await run('[data-score-filter="actor-difference"]');
+    await at(29);
+    await run('[data-score-jump="17"]');
+    await at(17);
+    await run('[data-score-filter="actor-prior"]');
+    await at(17);
+    await run('.score-notes summary');
+    assert((await el('.score-notes').textContent()).includes('발신 후보'));
+    await fit();
+    await go('no-scores.html', '#record=19');
+    await at(19);
+    assert((await el('#body').textContent()).includes('점수 연결을 보류'));
     await fit();
     assert.deepEqual(errors, []);
     console.log('record inspector offline viewport',width,'passed');
