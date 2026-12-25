@@ -13,6 +13,7 @@ function clearInputs() {
 function filterMatches(n, group) {
   if (scorePanel.filters.has(group)) return scorePanel.filters.get(group).has(n); // @score-only
   if (eventPanel.filters.has(group)) return eventPanel.filters.get(group).has(n); // @events-only
+  if (encounterPanel.filters.has(group)) return encounterPanel.filters.get(group).has(n); // @encounters-only
   if (combat && combat.flags.has(group))
     return dir.getUint32(n * stride + 28, true) & combat.flags.get(group);
   if (advancement && profileFilters.has(group))
@@ -37,6 +38,7 @@ function applyFilters(keep = false) {
   const group = $('group').value, variantId = $('variant').value;
   if (scorePanel.filters.has(group)) tab = 'scores'; // @score-only
   if (eventPanel.filters.has(group)) tab = 'events'; // @events-only
+  if (encounterPanel.filters.has(group)) tab = 'encounters'; // @encounters-only
   if (advancement && profileFilters.has(group)) tab = 'advancement';
   if (combat && combat.flags.has(group)) tab = 'combat';
   if (meta.status_evidence && Object.hasOwn(statusNames, group)) tab = 'status'; // @status-only
@@ -362,6 +364,7 @@ async function init() {
   if (meta.status_evidence) tab = 'status'; // @status-only
   if (meta.score_evidence) tab = 'scores'; // @score-only
   if (meta.event_evidence) tab = 'events'; // @events-only
+  if (meta.encounter_evidence) tab = 'encounters'; // @encounters-only
   const opening = combat?.first ?? (advancement ? firstGrant : undefined);
   const initial = fromUrl ? Number(fromUrl[1]) : opening ?? flags.findIndex(f => f & STATE);
   exact(initial >= 0 && initial < total ? initial : 0);

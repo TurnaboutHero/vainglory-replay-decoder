@@ -9,6 +9,7 @@ import struct
 
 from vg.analysis.combat_evidence import CombatEvidence
 from vg.analysis.event_evidence import EVENT_GROUPS, EventEvidence
+from .encounter_index import ENCOUNTER_GROUPS, EncounterIndex
 from vg.analysis.progression_evidence import ProgressionEvidence
 from vg.analysis.record_progression import IntervalChecks
 from vg.analysis.record_fields import REFERENCES, TYPES, layout, project, wire_fields
@@ -36,6 +37,7 @@ STATUS_SCHEMA = 'decoder_v2.record_inspection.v5'
 TRANSITION_SCHEMA = 'decoder_v2.record_inspection.v6'
 SCORE_SCHEMA = 'decoder_v2.record_inspection.v7'
 EVENT_SCHEMA = 'decoder_v2.record_inspection.v8'
+ENCOUNTER_SCHEMA = 'decoder_v2.record_inspection.v9'
 SCORE_GROUPS = ('score-source', 'score-change', 'assist-prediction', 'assist-check',
                 'score-unit', 'score-pair', 'score-marker', 'score-cs', 'score-mismatch', 'score-held',
                 'actor-prior', 'actor-check', 'actor-difference', 'actor-held',
@@ -61,7 +63,8 @@ class Inspection:
     """An immutable input snapshot plus local indexes. No client or network."""
 
     def __init__(self, start: Path | str, *, packed=False, evidence=False, progression=False, combat=False,
-                 status=False, transitions=False, scores=False, events=False):
+                 status=False, transitions=False, scores=False, events=False, encounters=False):
+        events = events or encounters
         scores = scores or events
         transitions = transitions or scores
         status = status or transitions
@@ -134,6 +137,10 @@ class Inspection:
         if events:
             self.schema = EVENT_SCHEMA
             self.events = EventEvidence(self.scores)
+        self.encounters = None
+        if encounters:
+            self.schema = ENCOUNTER_SCHEMA
+            self.encounters = EncounterIndex(self)
         self.links = None
         if evidence and self.book.clock.valid:
             self.links = LinkIndex(len(self.book))
@@ -163,6 +170,9 @@ class Inspection:
                 if self.events:
                     self.events.observe(seq, section, record, self.scores, self.combat,
                                         self.actor_context.rows.get(seq, {}), gap=seq in gaps)
+                if self.encounters:
+                    self.encounters.observe(seq, section, record, self.scores, self.combat,
+                                            self.actor_context.rows.get(seq, {}), self.turrets)
                 if seq in self.state.xp.trace:
                     self.intervals.observe(seq, record)
                 if record.opcode in LINK_OPS:
@@ -291,6 +301,8 @@ class Inspection:
                                              amounts=self.amounts.summary())
         if self.events:
             summary['event_evidence'] = self.events.summary()
+        if self.encounters:
+            summary['encounter_evidence'] = self.encounters.summary()
         return summary
 
     def row(self, seq: int, *, snapshot=False, raw=False):
@@ -345,6 +357,8 @@ class Inspection:
             row['score_evidence'] = comparison
         if self.events and seq in self.events.rows:
             row['event_evidence'] = self.events.rows[seq]
+        if self.encounters and (encounter := self.encounters.row(seq)):
+            row['encounter_evidence'] = encounter
         if raw:
             row['wire_hex'] = self.book.wire(seq).hex()
         return row
@@ -483,8 +497,11 @@ class Inspection:
             a, b = self.book.tick_bounds(tick)
             start, stop = max(start, a), min(stop, b)
         if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret', 'linked', 'drift',
-                          *PROGRESSION_GROUPS, *COMBAT_GROUPS, *STATUS_GROUPS, *TRANSITION_GROUPS, *SCORE_GROUPS, *EVENT_GROUPS):
+                          *PROGRESSION_GROUPS, *COMBAT_GROUPS, *STATUS_GROUPS, *TRANSITION_GROUPS, *SCORE_GROUPS, *EVENT_GROUPS,
+                          *ENCOUNTER_GROUPS):
             raise ValueError('unknown group')
+        if group in ENCOUNTER_GROUPS and not self.encounters:
+            raise ValueError('filter needs encounter evidence')
         if group in EVENT_GROUPS and not self.events:
             raise ValueError('filter needs event evidence')
         if group in SCORE_GROUPS and not self.scores:
@@ -507,7 +524,11 @@ class Inspection:
                  and (group != 'opaque' or not desc['fields'])
                  and (group != 'typed' or desc['fields'])
                  and (group != 'residual' or desc['unparsed'])}
-        for seq in range(start, stop):
+        indices = (seq for seq in self.encounters.indices() if start <= seq < stop) \
+            if group in ENCOUNTER_GROUPS else range(start, stop)
+        for seq in indices:
+            if group in ENCOUNTER_GROUPS and group not in self.encounters.groups(seq):
+                continue
             if self.book.codes[seq] not in valid:
                 continue
             if group in EVENT_GROUPS and group not in self.events.groups(seq):
