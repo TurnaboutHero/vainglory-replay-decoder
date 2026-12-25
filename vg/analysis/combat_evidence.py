@@ -11,6 +11,7 @@ import struct
 
 from .combat_pools import observed
 from .combat_subject import Subject
+from .combat_projectiles import FORMS, ProjectileChecks
 
 _SPAWNS = {0x03f2: (122, 126), 0x03f3: (746, 750)}
 _WIDTH = {0x040b: 6, 0x0415: 14, 0x0416: 22, 0x041a: 14, 0x041b: 14, 0x041c: 22,
@@ -18,7 +19,7 @@ _WIDTH = {0x040b: 6, 0x0415: 14, 0x0416: 22, 0x041a: 14, 0x041b: 14, 0x041c: 22,
           0x043a: 14, 0x043b: 14}
 _RANK = (0x041a, 0x041b, 0x043a, 0x043b)
 _PLAY = (0x0415, 0x0416)
-TRACKED = frozenset(_SPAWNS) | _WIDTH.keys()
+TRACKED = frozenset(_SPAWNS) | _WIDTH.keys() | FORMS.keys()
 
 
 def _word(p, at=0):
@@ -34,6 +35,7 @@ class CombatEvidence:
         self.unavailable = unavailable
         self.retain = retain
         self.counts = Counter()
+        self.shots = ProjectileChecks(self.counts, retain)
         self.rows = {}
         self.history = defaultdict(list)
         self.starts = []
@@ -48,7 +50,7 @@ class CombatEvidence:
                     unavailable=self.unavailable, counts=dict(self.counts),
                     unpaired={k: self.counts[k + '.forecasts'] - self.counts[k + '.source_checks']
                               for k in ('hero', 'entity')}, applied_damage=None, applied_healing=None,
-                    cast_success=None, kill_credit=None, winner=None)
+                    impact_assignment=None, cast_success=None, kill_credit=None, winner=None)
 
     def seek(self, seq, before=False):
         """Player candidates only. Never carry a value over a cut."""
@@ -74,6 +76,7 @@ class CombatEvidence:
         if self.retain:
             self.rows[seq] = dict(review=reason)
         if actor is None:
+            self.shots.begin()
             self._recent.clear()
             self._actors.clear()
             self._prior.clear()
@@ -95,6 +98,7 @@ class CombatEvidence:
         if len(p) not in _SPAWNS[op]:
             return self._barrier(seq, 'spawn_width', _word(p, 8) if len(p) >= 12 else None, detach=True)
         who = _word(p, 8)
+        self.shots.bind(p[745 if op == 0x03f3 else 116], who)
         if who in (0, 0xffffffff) or who in self._seen:
             return self._barrier(seq, 'ambiguous_spawn', who, detach=True)
         self._seen.add(who)
@@ -208,6 +212,7 @@ class CombatEvidence:
         if self._section != section:
             adjacent = self._section is not None and section == self._section + 1
             self._prior = self._actors if adjacent and not gap else {}
+            self.shots.begin()
             self._recent.clear()
             self._section, self._actors, self._seen = section, {}, set()
             if self.retain:
@@ -219,7 +224,17 @@ class CombatEvidence:
             return
         if op in _SPAWNS:
             return self._spawn(seq, op, p)
+        if op in FORMS:
+            row = self.shots.propose(seq, record.timestamp, op, p, self._actors)
+            if row:
+                self.rows[seq] = row
+            return
         who = _word(p) if len(p) >= 4 else None
+        if op in (0x040b, 0x0430, 0x0432) or (op == 0x041e and len(p) != _WIDTH[op]):
+            if who is None:
+                self.shots.pending.clear()
+            else:
+                self.shots.pending.pop(who, None)
         item = self._actors.get(who)
         if len(p) != _WIDTH[op]:
             if op in _PLAY or op in _RANK:
@@ -233,6 +248,7 @@ class CombatEvidence:
                 return
             return self._barrier(seq, 'unsupported_width', who, detach=op == 0x040b)
         if op in _PLAY:
+            self.shots.play(seq, record.timestamp, who, op, p, self._actors)
             return self._play(seq, op, p, item)
         if op in _RANK:
             if item:
@@ -247,6 +263,15 @@ class CombatEvidence:
             self._prior.pop(who, None)
         if op == 0x0430:
             return self._death(seq, record.timestamp, who, item, p)
+        if op == 0x041e:
+            comparison = self.shots.consume(who, p, self._actors)
+            if item and item.live:
+                self._step(seq, record.timestamp, who, item, op, p)
+            else:
+                self.counts['withheld.unanchored'] += 1
+            if comparison:
+                self.rows.setdefault(seq, {})['challenge'] = comparison
+            return
         if not item or not item.live:
             self.counts['withheld.unanchored'] += 1
             return

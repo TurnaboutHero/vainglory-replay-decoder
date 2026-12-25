@@ -20,8 +20,8 @@ from vg.core.vgr_records import VGRRecord
 
 REFERENCE = Path(__file__).parents[1] / 'docs' / 'event_semantics_2026-10-04.json'
 TYPES = {'f32': '>f', 'u32': '>I', 'u16': '>H', 'u8': '>B',
-         'actor': '>I', 'item': '>I', 'lookup': '>I', 'tag': '>B', 'status': '>I', 'pair_key': '>I'}
-REFERENCES = {'actor': 'A', 'item': 'I', 'lookup': 'K', 'tag': 'T', 'status': 'B', 'pair_key': 'E'}
+         'actor': '>I', 'item': '>I', 'lookup': '>I', 'tag': '>B', 'status': '>I', 'pair_key': '>I', 'projectile': '>I'}
+REFERENCES = {'actor': 'A', 'item': 'I', 'lookup': 'K', 'tag': 'T', 'status': 'B', 'pair_key': 'E', 'projectile': 'J'}
 
 
 class Field(NamedTuple):
@@ -193,6 +193,17 @@ _extend((0x041a, 14), (Field('original_slot', 4, 'u32'), Field('replacement_slot
 _extend((0x041b, 14), (Field('original_slot', 4, 'u32'),), 'combat / override clear proposal')
 _extend((0x0424, 6), (Field('request_flag', 4, 'u8'),), 'combat / target request')
 _extend((0x0432, 22), _vector(4), 'respawn_recall / vector prefix')
+
+for (_op, _width, _components, _tags) in ((0x040d, 22, 1, 3), (0x040e, 30, 4, 2),
+                                              (0x040f, 46, 8, 2)):
+    _at = 8 + _components * 4
+    _extend((_op, _width), (
+        Field('effect_key', 4, 'projectile'), *_vector(8, _components),
+        Field('short_word', _at, 'u16'),
+        *(Field(f'compact_tag_{i+1}', _at + 2 + i, 'tag') for i in range(_tags))),
+        'projectile prefix / earlier section-local tags')
+_extend((0x0410, 22), (*_vector(4), Field('control_byte', 16, 'u8')),
+        'detonation prefix / final byte unresolved')
 
 
 def _shape(form, evidence, progression, combat):
