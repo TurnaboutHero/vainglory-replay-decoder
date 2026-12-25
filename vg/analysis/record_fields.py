@@ -83,7 +83,7 @@ _LAYOUTS[0x0434, 14] = ('level_request', (Field('actor', 0, 'actor'), Field('req
                          'XP_HERO_LEVELS')
 # buff_status/README.md documents an actor-reference prefix. Compare
 # the two words to earlier actor numbers without choosing a direction or
-# asserting application, duration or lifetime. 043e/22 and 043f/38 stay opaque.
+# asserting application, duration or lifetime. 043e/22 and 043f/38 stay opaque by default.
 _LAYOUTS[0x043f, 34] = ('buff_reference_words', (Field('first_ref', 0, 'actor'),
                                                 Field('second_ref', 4, 'actor')),
                          'buff_status / numeric references')

@@ -1,7 +1,8 @@
 """Bounded progression consistency check, separate from accepted player state.
 
 See re_dictionary/progression_rewards/{XP_BASELINE_DELTA,XP_HERO_LEVELS}.md.
-The first hero baseline is the ONLY seed. Repeated snapshots measure drift.
+The continuous model seeds only once. IntervalChecks uses a separate model
+for adjacent checkpoints and never changes the continuous trace.
 No claim of a matching producer, displayed XP, effective layers or cap rules
 outside the domain tested by this model.
 """
