@@ -43,7 +43,7 @@ def resource(actor, index, amount, mode=0):
 
 
 class Feed:
-    def __init__(self, *, definition=101, retain=True):
+    def __init__(self, *, definition=101, retain=True, observer=None):
         self.n = 0
         self.section = 0
         self.names = {i: 'P' + str(i) for i in range(1, 7)}
@@ -52,7 +52,7 @@ class Feed:
         self.score = ScoreEvidence(self.names, identities=self.ids)
         self.prior = ActorContext()
         self.combat = CombatEvidence(self.names, identities=self.ids)
-        self.observer = Contacts(retain=retain)
+        self.observer = observer(self.score) if observer else Contacts(retain=retain)
         self.start()
 
     def start(self, **overrides):

@@ -9,6 +9,7 @@ import math
 import struct
 
 from .combat_pools import equal, f32, impact, observed, resource
+from .endpoint_fields import DirectWrites, differences, direct_windows
 from .score_signals import Point, RESOURCE, WIDTHS, word
 
 
@@ -38,6 +39,7 @@ class _Health:
     selected: tuple | None = None
     count: int = 0
     allies: int = 0
+    direct: dict = field(default_factory=dict)
 
     def signed(self, at, value, source, same):
         self.count += 1
@@ -116,6 +118,8 @@ class _Checkpoint:
     identity: tuple
     health: _Health | None = None
     credit: _Credits | None = None
+    hp_first: float | None = None
+    gold_first: float | None = None
     hp_last: float | None = None
     gold_last: float | None = None
 
@@ -128,16 +132,43 @@ class Endpoints:
         self.retain = retain
         self.counts = Counter()
         self.last = {}
+        self.earliest = {}
         self.section = None
 
     def summary(self):
         return dict(counts=dict(self.counts), pending=len(self.last), applied_damage=None,
                     applied_heal=None, awarded_gold=None, recipient_credit=None)
 
+    def _annotate(self, result, kind, old, stamp, current):
+        result['differences'] = differences(kind, result['predicted'], result['after'])
+        start = old.hp_first if kind == 'health' else old.gold_first
+        result['near_edge'] = (start - old.start.stamp <= .1 or current.start.stamp - stamp <= .1)
+        if kind == 'health' and result['predicted'][2] > 0:
+            result['prior_pool5'] = self._earlier(5, old.section)
+
+    def _earlier(self, index, section):
+        # Layout context only. Require a section strictly before the left endpoint.
+        ref = self.earliest.get(index)
+        return ref[1] if ref and ref[0] < section else None
+
+    def _direct(self, old, current):
+        for result in direct_windows(old.health, current.health):
+            index = result['index']
+            key = 'direct' + str(index)
+            self.counts[key + '.checks'] += 1
+            self.counts[key + '.equal'] += result['equal']
+            self.counts[key + '.unchanged'] += result['unchanged']
+            if self.retain:
+                result.update(player=current.identity[0], opening=old.start.seq,
+                              prior_positive=self._earlier(index, old.section))
+                self.rows.setdefault(current.start.seq, {}).setdefault('pool_windows', []).append(result)
+
     def _check(self, seq, old, current, kind, stamp):
         plan = getattr(old, kind)
         if not plan or stamp is None or stamp >= current.start.stamp:
             return
+        if kind == 'health':
+            self._direct(old, current)
         result = plan.compare(getattr(current, kind))
         if not result:
             return
@@ -145,6 +176,7 @@ class Endpoints:
         for key in ('checks', 'equal', 'omitted_equal'):
             self.counts[scope + '.' + key] += int(result.get(key, True))
         if self.retain:
+            self._annotate(result, kind, old, stamp, current)
             self.rows.setdefault(seq, {})[kind + '_window'] = dict(
                 player=current.identity[0], opening=old.start.seq, **result)
 
@@ -159,6 +191,9 @@ class Endpoints:
         try:
             trio, cap = observed(p)
             new.health = _Health(trio, cap, trio, trio)
+            for index in (4, 5):
+                if trio[index - 3] > 0:
+                    self.earliest.setdefault(index, (section, at.seq))
         except ValueError:
             self.counts['unsupported_health'] += 1
         gold = _GOLD.unpack_from(p, 286)
@@ -176,6 +211,8 @@ class Endpoints:
             return
         ok = mode in (0, 1) and math.isfinite(value) and at.stamp > state.start.stamp
         if index in (6, 7):
+            if state.gold_first is None:
+                state.gold_first = at.stamp
             state.gold_last = at.stamp
             if not ok:
                 state.credit = None
@@ -183,13 +220,23 @@ class Endpoints:
                 marked = index == 6 and not mode and value > 0 and flag == 1 and not extra
                 state.credit.change(at, index, mode, value, marked)
         else:
+            if state.hp_first is None:
+                state.hp_first = at.stamp
             state.hp_last = at.stamp
             if not ok:
                 state.health = None
             if state.health:
                 state.health.apply(index, mode, value)
+                if index in (4, 5):
+                    writes = state.health.direct
+                    if index in writes:
+                        writes[index].append(at.seq)
+                    else:
+                        writes[index] = DirectWrites(at.seq, at.seq)
 
     def _impact(self, state, at, p, book):
+        if state.hp_first is None:
+            state.hp_first = at.stamp
         state.hp_last = at.stamp
         target, sender, value = struct.unpack_from('>IIf', p)
         if not math.isfinite(value) or at.stamp <= state.start.stamp:
@@ -206,12 +253,14 @@ class Endpoints:
             return
         if gap or self.section not in (section, section - 1):
             self.last.clear()
+            self.earliest.clear()
         self.section = section
         op, p = record.opcode, record.payload
         if op not in _OPS:
             return
         if len(p) not in _OPS[op]:
             self.last.clear()
+            self.earliest.clear()
             self.counts['width'] += 1
             return
         at = Point(seq, record.timestamp, scores.tick)

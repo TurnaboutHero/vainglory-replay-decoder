@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import math
 import struct
 
-from .score_signals import WIDTHS
+from .score_signals import RESOURCE, WIDTHS
 
 
 @dataclass(slots=True)
@@ -151,5 +151,11 @@ class Contacts:
             self.unsupported.update(scores.book.players.values())
         elif op == 0x041e:
             self._impact(seq, p, scores, combat)
+        elif op == 0x041d and self.crossing:
+            target, value, index, mode, _, _ = RESOURCE(p)
+            name = scores.book.players.get(target)
+            # A fresh HP SET can invalidate a boundary even with no second crossing.
+            if index == 0 and mode and name in self.crossing and (value > 0 or not math.isfinite(value)):
+                self.unsupported.add(name)
         if 'prior' in context:
             self._open(seq, context['prior'], scores)

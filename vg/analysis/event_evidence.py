@@ -3,12 +3,13 @@ from .event_contacts import Contacts
 from .event_endpoints import Endpoints
 from .event_relay import Relays
 from .event_returns import Returns
+from .event_sides import SideCounters
 
 
 EVENT_GROUPS = (
     'contact-multi', 'contact-check', 'contact-change', 'relay-root', 'relay-chain',
     'relay-check', 'same-side', 'return-pair', 'return-vector', 'return-health',
-    'health-window', 'credit-window', 'event-review', 'event-held',
+    'health-window', 'credit-window', 'pool-window', 'side-check', 'event-review', 'event-held',
 )
 
 
@@ -39,6 +40,16 @@ def groups(row):
             result.add('event-review')
     if 'same_side' in row:
         result.add('same-side')
+    if 'side_stops' in row or 'side_blocked' in row:
+        result.add('event-held')
+    if 'side_checks' in row:
+        result.add('side-check')
+        if any(test['same'] or test['code'] == 10 for test in row['side_checks']):
+            result.add('event-review')
+    if 'pool_windows' in row:
+        result.add('pool-window')
+        if any(not test['equal'] or test['unchanged'] for test in row['pool_windows']):
+            result.add('event-review')
     if 'return_vector' in row:
         result.add('return-vector')
         vector = row['return_vector']
@@ -64,6 +75,7 @@ class EventEvidence:
     def __init__(self, scores):
         self.unavailable = scores.unavailable or ('unsupported_roster' if scores.book.limit is None else None)
         self.rows = {}
+        self.sides = SideCounters()
         self.parts = dict(contacts=Contacts(), relays=Relays(), returns=Returns(), endpoints=Endpoints())
 
     def observe(self, seq, section, record, scores, combat, context, *, gap):
@@ -74,12 +86,16 @@ class EventEvidence:
             fragment = observer.rows.pop(seq, None)
             if fragment:
                 self.rows.setdefault(seq, {}).update(fragment)
+        row = self.rows.get(seq, {})
+        self.sides.observe(seq, section, record, scores, row, gap=gap)
+        if row:
+            self.rows[seq] = row
 
     def summary(self):
         return dict(scope='ordered_local_evidence', unavailable=self.unavailable,
                     records=len(self.rows), confirmed_events=None, applied_damage=None,
                     healing=None, kill_credit=None, awarded_gold=None, position=None,
-                    **{key: value.summary() for key, value in self.parts.items()})
+                    sides=self.sides.summary(), **{key: value.summary() for key, value in self.parts.items()})
 
     def groups(self, seq):
         return groups(self.rows[seq]) if seq in self.rows else set()
