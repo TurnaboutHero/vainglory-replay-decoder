@@ -13,29 +13,31 @@ from tests.test_score_evidence import assist, death, expire, kill, r, team
 from vg.decoder_v2.record_inspection import Inspection
 
 
-def example():
-    def definition(i):
-        return 243 if i == 8 else 150 + i
+def definition(i):
+    return 243 if i == 8 else 150 + i
 
-    def header(t):
-        start = anchor(t, game=t)
-        result = bytearray(start)
-        if not t:
-            for i in range(7, 13):
-                result.extend(roster(i, b'LOCAL_ONLY_' + bytes([65+i]), definition(i), team=team(i)))
+
+def header(t):
+    start = anchor(t, game=t)
+    result = bytearray(start)
+    if not t:
         for i in range(7, 13):
-            p = bytearray(spawn(i, definition=definition(i), time=t, extra=0 if t else 4)[10:])
-            p[15], p[745] = team(i), i
-            struct.pack_into('>3f', p, 18, i, 1, 2)
-            hp = {7: 200, 11: 110, 12: 145}.get(i, 150) if t else 150
-            struct.pack_into('>2f', p, 42, hp, 200)
-            struct.pack_into('>I', p, 705, 1)
-            if t and i in (8, 9):
-                value = 70 if i == 8 else 35
-                struct.pack_into('>2f', p, 286, value, value)
-            result.extend(packet(0x03f3, p, t))
-        return bytes(result)
+            result.extend(roster(i, b'LOCAL_ONLY_' + bytes([65+i]), definition(i), team=team(i)))
+    for i in range(7, 13):
+        p = bytearray(spawn(i, definition=definition(i), time=t, extra=0 if t else 4)[10:])
+        p[15], p[745] = team(i), i
+        struct.pack_into('>3f', p, 18, i, 1, 2)
+        hp = {7: 200, 11: 110, 12: 145}.get(i, 150) if t else 150
+        struct.pack_into('>2f', p, 42, hp, 200)
+        struct.pack_into('>I', p, 705, 1)
+        if t and i in (8, 9):
+            value = 70 if i == 8 else 35
+            struct.pack_into('>2f', p, 286, value, value)
+        result.extend(packet(0x03f3, p, t))
+    return bytes(result)
 
+
+def example():
     def op(spec, t):
         return packet(*spec, t)
 
@@ -49,6 +51,20 @@ def example():
              expire(6.25) + packet(0x0431, struct.pack('>I2x', 7), 7) +
              packet(0x0409, triple, 8) + packet(0x0432, triple, 9))
     return first, header(10) + expire(10.2)
+
+
+def extended_example():
+    # Keep the first observation separate from the counter examples below.
+    from tests.test_event_witnesses import action, resource, unit
+    a, b = example()
+
+    def emit(t, cue):
+        return packet(*cue, t)
+
+    b += (emit(11, resource(7, 5, 7)) + emit(12, resource(7, 4, 11)) +
+          emit(14, signed(11, 12, -5)) + emit(14, action(11, 8)) +
+          emit(14, unit(11, 42)) + emit(14, unit(8, 41)) + emit(14, unit(12, 11)) + expire(14.2) + expire(17))
+    return a, b, header(20) + expire(20.2)
 
 
 class WitnessCli(unittest.TestCase):
@@ -126,3 +142,30 @@ class WitnessCli(unittest.TestCase):
         for key, matches in data['groups'].items():
             self.assertEqual(list(x.select(group=key)), matches, key)
         self.assertNotIn('event_evidence', x.row(0))
+
+    def test_side_comparisons_and_direct_pool_writes_are_queryable(self):
+        for i, body in enumerate(extended_example()):
+            self.path.with_name('event.' + str(i) + '.vgr').write_bytes(body)
+        x = Inspection(self.path, events=True)
+        for key in ('side-check', 'pool-window'):
+            idx, = x.select(group=key)
+            rec = self.call('--event-evidence', '--group', key, '--format', 'json')['rows']
+            self.assertEqual([r['seq'] for r in rec], [idx])
+            self.assertEqual(x.row(idx)['event_evidence'], rec[0]['event_evidence'])
+            if key == 'side-check':
+                check, = rec[0]['event_evidence']['side_checks']
+                self.assertTrue(check['found'])
+                self.assertLess(check['input'], check['action'])
+            else:
+                pools = rec[0]['event_evidence']['pool_windows']
+                self.assertEqual([row['index'] for row in pools], [4, 5])
+
+    def test_cli_gap_blocks_pool_windows_but_keeps_earlier_closed_rows(self):
+        first, second, third = extended_example()
+        self.path.write_bytes(first)
+        self.other.write_bytes(second.removesuffix(expire(17)))
+        self.path.with_name('event.2.vgr').write_bytes(third)
+        x = Inspection(self.path, events=True)
+        self.assertTrue(x.book.gaps)
+        self.assertEqual(list(x.select(group='pool-window')), [])
+        self.assertEqual(len(list(x.select(group='side-check'))), 1)

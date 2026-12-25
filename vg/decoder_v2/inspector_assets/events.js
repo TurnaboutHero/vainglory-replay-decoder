@@ -6,6 +6,7 @@ const eventLabels = {
   'relay-chain': '세 참조 연결', 'relay-check': '후속 입력', 'same-side': '같은 진영 입력',
   'return-pair': '좌표 세 값 대조', 'return-vector': '좌표 후보',
   'return-health': '전후 체력 관측', 'health-window': '체력·보호량',
+  'side-check': '같은 진영과 K·A', 'pool-window': '4·5번 직접 입력',
   'credit-window': '골드 입력', 'event-review': '불일치·효과 불분명', 'event-held': '대조 보류'
 };
 const eventReasons = {
@@ -46,6 +47,14 @@ async function loadEvents() {
     link(row.return_check?.vector, '이후 체력');
     link(row.health_window?.input, '전후 체력');
     link(row.health_window?.opening, '전후 체력');
+    for (const s of row.side_checks || []) {
+      for (const i of [s.input, s.action, s.death]) link(i, '같은 진영 대조');
+      for (const [, i] of s.writes) link(i, '같은 진영 대조');
+    }
+    for (const s of row.side_stops || []) link(s.input, '검사 종료');
+    for (const w of row.pool_windows || []) {
+      for (const i of [w.opening, w.first, w.last]) link(i, w.index + '번 자원 대조');
+    }
     link(row.credit_window?.opening, '전후 골드');
     for (const [i] of row.credit_window?.markers || []) link(i, '전후 골드');
   }
@@ -53,7 +62,7 @@ async function loadEvents() {
   tabButton.dataset.tab = 'events';
   tabButton.type = 'button';
   $('tabs').prepend(tabButton);
-  combat.first = groups['contact-change'][0] ?? groups['return-pair'][0] ??
+  combat.first = groups['side-check'][0] ?? groups['contact-change'][0] ?? groups['return-pair'][0] ??
     groups['health-window'][0] ?? rows[0]?.[0] ?? combat.first;
 }
 
@@ -62,7 +71,7 @@ function eventControls(parent) {
   const more = el('details', null, 'event-more');
   const extra = el('div', null, 'event-rail');
   more.append(el('summary', '다른 대조 조건'), extra);
-  const top = ['return-pair', 'contact-change', 'same-side', 'health-window', 'credit-window', 'event-review'];
+  const top = ['return-pair', 'contact-change', 'same-side', 'side-check', 'health-window', 'pool-window', 'credit-window', 'event-review'];
   const active = $('group').value;
   for (const [key, ids] of eventPanel.filters) {
     const b = button(eventLabels[key] + ' · ' + number(ids.size), () => {
@@ -101,6 +110,13 @@ function showEvents(row, parent) {
   // Nine significant digits distinguish adjacent binary32 values.
   const numeric = values => values.map(n => Object.is(n, -0) ? '-0' : String(Number(n.toPrecision(9)))).join(' / ');
   const describe = s => text(card, s, 'event-note');
+  const layout = (n, index) => {
+    if (n == null) describe('시작 구간보다 앞선 명단에서 ' + index + '번 칸의 양수 값을 확인하지 못했습니다.');
+    else {
+      describe('시작 구간보다 앞선 명단에 ' + index + '번 칸의 양수 값이 있습니다. 다른 선수일 수 있습니다.');
+      jump(n, index + '번 앞선 관측');
+    }
+  };
   const v = e.return_vector;
   if (v) {
     const message = v.equal != null ? eventVerdict(v.equal) :
@@ -146,11 +162,31 @@ function showEvents(row, parent) {
       list.append(el('dt', name), el('dd', numeric(values) + (ok == null ? '' : ' · ' + eventVerdict(ok)), status(ok)));
     }
     card.append(list);
+    const names = {hp: '체력', pool4: '4번', pool5: '5번', balance: '보유량', total: '누적량'};
+    if (w.differences.length) {
+      const lines = w.differences.map(d => names[d.field] + ' ' +
+        (d.steps == null ? '부호 차이' : number(d.steps) + '칸 ' + (d.direction === 'higher' ? '높음' : '낮음')));
+      describe('전체 계산 대비 뒤 관측 · ' + lines.join(', '));
+      describe('칸 수는 32비트 실수로 표현할 수 있는 값 사이의 거리입니다. 게임 수치 단위와 다릅니다.');
+    }
+    if (w.near_edge) describe('시작 또는 끝 관측과 기록 시간 0.1초 이내에 입력이 있습니다.');
+    if ('prior_pool5' in w) layout(w.prior_pool5, 5);
     if (w.omitted_equal) describe(w.equal ?
       '두 계산 모두 뒤 관측과 일치해 이 구간만으로 입력 효과를 구별할 수 없습니다.' :
       '입력을 제외한 계산만 뒤 관측과 일치합니다. 전체 계산의 반례입니다.');
     if (w.plain_equal != null) describe('보호 후보를 나누지 않은 계산 · ' + eventVerdict(w.plain_equal));
     jump(w.opening, '앞 상태');
+  }
+  for (const w of e.pool_windows || []) {
+    header(w.player + ' · ' + w.index + '번 직접 입력', eventVerdict(w.equal), status(w.equal));
+    scoreStrip(card, [['앞 관측', numeric([w.before])], ['계산', numeric([w.predicted])],
+      ['뒤 관측', numeric([w.after])]]);
+    describe('041e 입력이 없는 구간입니다. ' + w.count + '개의 직접 쓰기를 순서대로 적용했습니다.');
+    describe('앞 관측을 그대로 유지한 계산 · ' + eventVerdict(w.unchanged));
+    if (w.predicted > 0) layout(w.prior_positive, w.index);
+    jump(w.opening, '앞 상태');
+    jump(w.first, w.index + '번 첫 입력');
+    jump(w.last, w.index + '번 끝 입력');
   }
   if (e.contact) {
     const c = e.contact;
@@ -191,6 +227,23 @@ function showEvents(row, parent) {
     const r = e.same_side;
     header('같은 진영의 음수 입력', r.source === r.recipient ? '자기 참조' : '동료 참조', 'inspect');
     describe(r.source + ' → ' + r.recipient + ' · 코드 ' + r.code + '. 진영과 점수 수신자를 그대로 유지했습니다.');
+  }
+  for (const s of e.side_checks || []) {
+    header('같은 진영과 K·A 칸', s.found ? '발신 참조 있음' : '발신 참조 없음', 'inspect');
+    describe(s.source + ' → ' + s.subject + ' · 코드 ' + s.code +
+      ' · 0430까지 기록 시각 차이 ' + fixed(s.elapsed) + '초');
+    describe('관측된 칸 · ' + s.writes.map(([p], i) => (i ? 'A ' : 'K ') + p).join(' · '));
+    describe('이 중 대상과 같은 진영 · ' + eventPeople(s.same));
+    describe('기록 순서만 대조했습니다. 기존 진영·인원 제한과 점수 판정을 바꾸지 않습니다.');
+    jump(s.input, '같은 진영 입력');
+    jump(s.action, '0430');
+    jump(s.death, 'D +1');
+    s.writes.forEach(([p, n], i) => jump(n, p + (i ? ' A' : ' K')));
+  }
+  if (e.side_blocked) describe('같은 대상의 앞선 입력과 겹쳐 K·A 대조를 보류했습니다.');
+  for (const s of e.side_stops || []) {
+    header('같은 진영의 K·A 대조 종료', eventReasons[s.reason] || '관측 한계');
+    jump(s.input, '같은 진영 입력');
   }
   if (e.relay) {
     const r = e.relay;
