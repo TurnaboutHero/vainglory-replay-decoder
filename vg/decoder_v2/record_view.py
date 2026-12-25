@@ -54,6 +54,10 @@ def package(x, *, raw=False):
             values.append(payload)
         pages.append(_encode(values))
     extra = {}
+    if x.training:
+        steps = x.training
+        extra['advancement'] = _encode(dict(rows=list(steps.rows.items()), skills=steps.skills,
+                                            barrier=steps.barrier, changes=steps.changes))
     if x.evidence:
         extra['research'] = _encode(dict(changes=x.turrets.changes, actions=list(x.turrets.actions.items()),
                                          levels=x.levels.columns, vectors=x.vectors.columns,
@@ -70,8 +74,13 @@ def render(x, *, raw=False):
         return (ASSETS / filename).read_text(encoding='utf-8')
 
     style = asset('inspector.css')
+    scripts = ['index.js', 'detail.js', 'evidence.js']
+    if x.training:
+        style += asset('advancement.css')
+        scripts.append('advancement.js')
+    scripts.append('inspector.js')
     script = "(() => {\n'use strict';\n" + '\n'.join(
-        asset(f) for f in ('index.js', 'detail.js', 'evidence.js', 'inspector.js')) + '\n})();'
+        asset(f) for f in scripts) + '\n})();'
     return Template(asset('page.html')).substitute(style=style, css_hash=_digest(style),
                                                    script=script, js_hash=_digest(script),
                                                    data=_data(package(x, raw=raw)))

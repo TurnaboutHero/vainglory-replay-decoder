@@ -1,0 +1,16 @@
+.profile-grid,.rank-slots{display:grid;gap:8px;margin:14px 0;grid-template-columns:repeat(2,minmax(0,1fr))}
+.rank-slots{grid-template-columns:repeat(3,minmax(0,1fr));margin:8px 0}
+.profile-status,.rank-slot{background:#eff4fb;color:#233f6c;padding:10px 12px;border-radius:9px;font-size:13px}
+.profile-status strong,.rank-slot strong{display:block;font-size:17px;font-variant-numeric:tabular-nums}
+.profile-status.withheld{background:#fff2db;color:#75450e}
+.rank-slot{border:1px solid #dce5f3;background:#fff}
+.rank-slot.target-slot{color:#074f4f;background:#e4f7f1;border-color:#239380}
+.witness{font-size:13px;margin:8px 0;gap:6px}
+.witness button{padding:4px 7px;font-size:13px}
+.profile-help{border-top:1px solid var(--line);padding:12px 0;font-size:14px}
+.profile-help summary{font-weight:700;color:var(--primary);cursor:pointer}
+@media(max-width:500px){
+  .rank-slot,.profile-status{padding:8px;font-size:12px}
+  .rank-slot strong,.profile-status strong{font-size:15px}
+  .witness button{min-height:40px}
+}

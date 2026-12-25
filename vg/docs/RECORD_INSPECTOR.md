@@ -13,6 +13,11 @@ The inspector reads the source files without starting a game or a server.
 여러 구간이 한 파일 안에 기록된 경우만 `--packed`를 함께 사용하세요.
 후보 수치 하나가 있는 기록도 필드 수에 포함합니다. 승패와 경기 종료는 미확인입니다.
 
+[스킬 단계와 XP 대조](PROGRESSION_EVIDENCE.md)는 `--progression-evidence`로
+열 수 있습니다. **스킬 · XP 검증**에서 마지막 관측, 두 계산 규칙, 대응 연산이
+확인되지 않은 변화, 전원에게 같은 입력이 기록된 시점을 살펴보세요.
+이 옵션은 v2의 관측 기능을 포함하고 v3 데이터 형식을 사용합니다.
+
 ## 빠른 시작
 
 ```sh

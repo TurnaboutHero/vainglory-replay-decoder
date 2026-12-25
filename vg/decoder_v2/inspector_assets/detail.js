@@ -86,13 +86,13 @@ function display(v) {
   }
   return String(v);
 }
-function playerChooser(parent, row, xp) {
+function playerChooser(parent, row, xp, subject) {
   let players = meta.players.filter(p => xp ? xpRows.has(p.key) : columns[p.key]);
   if (!players.length) {
     text(parent, '지금 열람할 수 있는 선수별 근거가 없습니다. 시계와 명단의 지원 범위를 확인하세요.', 'note');
     return null;
   }
-  const ref = refs[refAt(row.seq)];
+  const ref = subject || refs[refAt(row.seq)];
   const active = players.find(p => p.key === chosen) || players.find(p => p.key === ref) || players[0];
   const box = el('div', null, 'line picker');
   const sel = el('select');
@@ -194,6 +194,7 @@ function drawDetail(row) {
     unbased_operation:'연산 기준값 미확인', checkpoint_disagreement:'반복 관측과 기존 상태의 값 차이'};
   for (const [field, reason] of row.notes)
     text(parent, (names[field] || field) + ' · ' + reasons[reason] + ' · 새 기준값으로 사용하지 않았습니다.', 'warning');
+  if (tab === 'advancement' && advancement) showAdvancement(row, parent);
   if (tab === 'fields') showFields(row, parent);
   if (tab === 'state') showState(row, parent);
   if (tab === 'xp') showModel(row, parent);
