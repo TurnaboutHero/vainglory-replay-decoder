@@ -106,6 +106,10 @@ Compare a predicted health and protection vector with the next observation,
 inspect source references in record order, and review counterexamples in the
 offline HTML. Applied damage, healing and kill credit remain unknown.
 
+Add `--status-evidence` for [status key and delayed reference checks](vg/docs/STATUS_EVIDENCE.md).
+Follow a key to the next section, compare timer and quantity candidates, and
+review conflicting references. Missing repeats leave removal and expiry unknown.
+
 To check a collection offline, use a separate existing reports directory.
 
 ```sh
