@@ -94,32 +94,27 @@ class Prediction:
     v5: float
     estimate: float
     previous: float
+    prior_tie: bool
 
 
-def _suffix(anchors, source, life, contested):
-    """A different +4 may affect the numeric test without changing its target."""
-    if contested:
-        return 'contested'
+def _suffix_boundary(anchors, life):
+    """First barrier looking back from the end. Scan once across all peers."""
     latest = anchors[-1]
-    if latest is source and anchors[-2].stamp < source.stamp:
-        return 'no_later_signal'
     later = None
     for s in reversed(anchors):
-        if s.stamp < source.stamp:
-            break
         if later and s.stamp >= later.stamp:
-            return 'signal_tie'
+            return s.stamp, 'signal_tie'
         reason = _block(s, life)
         if reason:
-            return reason
-        if s.width != source.width:
-            return 'variant_change'
-        if s.timer != source.timer:
-            return 'timer_change'
-        if s.quantity != source.quantity:
-            return 'quantity_change'
+            return s.stamp, reason
+        if s.width != latest.width:
+            return s.stamp, 'variant_change'
+        if s.timer != latest.timer:
+            return s.stamp, 'timer_change'
+        if s.quantity != latest.quantity:
+            return s.stamp, 'quantity_change'
         later = s
-    return None
+    return -math.inf, None
 
 
 class Forecasts:
@@ -129,9 +124,14 @@ class Forecasts:
         self.old, self.stamp, self.previous = old, stamp, previous_stamp
         self.by_owner = defaultdict(list)
         self.peer, self.kind, self.chains = {}, {}, {}
+        self.tied_until, self.boundaries = {}, {}
         self.contested = {(a, kind) for a, _, kind in old.contested}
         for s in old.keys.values():
-            self.by_owner[s.owner, s.kind].append(s)
+            scope = s.owner, s.kind
+            self.by_owner[scope].append(s)
+            if s.problem == 'spawn_tie':
+                cutoff = s.stamp if s.live(old.life) and not s.op else math.inf
+                self.tied_until[scope] = max(cutoff, self.tied_until.get(scope, -math.inf))
             if s.width != 34:
                 self.peer[s.peer, s.kind] = self.kind[s.kind] = s
 
@@ -148,9 +148,21 @@ class Forecasts:
         owner = self.chains[key]
         narrow = (owner if len(anchors) == len(family) and not contested else
                   _chain(family, life, self.stamp, first.signature in self.old.contested))
-        reason = _suffix(anchors, source, life, contested)
+        # An earlier ambiguous opening is never attached. An independent
+        # suffix can still be tested numerically after that spawn tick.
+        prior_tie = (contested and key not in self.old.hard_conflicts
+                     and self.tied_until.get(key, math.inf) < source.stamp)
+        if contested and not prior_tie:
+            reason = 'contested'
+        elif owner.latest is source and anchors[-2].stamp < source.stamp:
+            reason = 'no_later_signal'
+        else:
+            if key not in self.boundaries:
+                self.boundaries[key] = _suffix_boundary(anchors, life)
+            cutoff, barrier = self.boundaries[key]
+            reason = barrier if source.stamp <= cutoff else None
         candidate = None if reason else owner.latest
         v5 = source.timer - (self.stamp - source.stamp)
         estimate = candidate.timer - (self.stamp - candidate.stamp) if candidate else v5
         return Prediction(first, source, self.peer[source.peer, source.kind], self.kind[source.kind],
-                          narrow, owner, candidate, reason, v5, estimate, self.previous)
+                          narrow, owner, candidate, reason, v5, estimate, self.previous, prior_tie)

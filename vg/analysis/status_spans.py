@@ -61,6 +61,7 @@ class Section:
         self.early = set()
         self.groups = defaultdict(list)
         self.contested = set()
+        self.hard_conflicts = set()
         self.recent = []
         self.has_header = self.unsupported = False
 
@@ -98,6 +99,7 @@ class Section:
             old = self.keys[key]
             old.problem = span.problem = 'reused_key'
             self.contested.add(old.signature)
+            self.hard_conflicts.add((old.owner, old.kind))
         elif self.unsupported:
             span.problem = 'unsupported_prefix'
         elif key in self.early:
@@ -113,6 +115,8 @@ class Section:
 
         if span.problem:
             self.contested.add(span.signature)
+            if span.problem != 'spawn_tie':
+                self.hard_conflicts.add((a, kind))
             self.counts['open.' + span.problem] += 1
         else:
             self.counts['open.bound'] += 1

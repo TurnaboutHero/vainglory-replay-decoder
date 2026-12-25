@@ -80,6 +80,36 @@ class TimingTests(unittest.TestCase):
         self.assertEqual(r['key']['reason'], 'signal_tie')
         self.assertIsNone(r['key']['proposal'])
 
+    def test_a_strictly_earlier_spawn_tie_is_not_a_key_binding(self):
+        old = owners() + mark(0, peer=8, timer=4) + mark(0, 89, width=38)
+        own = mark(1, 52, peer=8, timer=4, width=38)
+        final = mark(3, 53, timer=4, width=38)
+        heard = owners(4) + mark(4, peer=8, timer=3) + end()
+        m = observe(old + own + final, heard)
+        r = single(m)
+        self.assertEqual(r['key']['reason'], 'contested')
+        self.assertIsNone(r['key']['proposal'])
+        self.assertTrue(r['timing']['prior_tie'])
+        self.assertEqual(r['timing']['candidate'], 5)
+        self.assertTrue(r['timing']['after'])
+        self.assertEqual(r['timing']['wire_estimate'], 3)
+        self.assertFalse(m.summary()['counts']['whole_section.after'])
+        for tail in (mark(2, 89, width=38), mark(2, 0, width=38), edit(2, 0x445, key=89)):
+            m = observe(old + own + tail + final, heard)
+            r = single(m)
+            self.assertEqual(r['timing']['reason'], 'contested')
+            self.assertIsNone(r['timing']['candidate'])
+            self.assertEqual(r['timing']['wire_estimate'], 3)
+
+    def test_prior_conflict_cannot_be_reclassified_as_a_spawn_tie(self):
+        a = (owners() + mark(0, peer=8) + mark(0, 0, width=38)
+             + mark(0, 99, width=38) + mark(1, 52, peer=8, width=38)
+             + mark(3, 53, width=38))
+        r = single(observe(a, owners(4) + mark(4, peer=8) + end()))
+        self.assertIsNone(r['timing']['candidate'])
+        self.assertFalse(r['timing']['prior_tie'])
+        self.assertEqual(r['timing']['reason'], 'contested')
+
     def test_same_time_within_signature_and_reused_key_not_a_v5_renewal(self):
         for tail in (mark(1, 53, width=22), mark(2, 52, width=38),
                      edit(2, 0x445, key=52), mark(2, 77, width=18, opcode=0x43e)):

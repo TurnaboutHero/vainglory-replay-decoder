@@ -88,6 +88,19 @@ class KeyChainTests(unittest.TestCase):
                 self.assertEqual(p.reason, reason)
                 self.assertEqual(p.v5, p.estimate)
 
+    def test_different_peers_share_only_the_eligible_suffix(self):
+        from tests.test_combat_evidence import unit
+        anchors = (owners() + unit(actor=10) + mark(0, peer=8) + mark(.5, 52, peer=8, width=38)
+                   + mark(1, 53, width=38, timer=4) + mark(2, 54, width=38, timer=4)
+                   + mark(3, 55, peer=10, width=38, timer=4))
+        section = stream(anchors).windows.current
+        for order in ((51, 53), (53, 51)):
+            forecasts = Forecasts(section, 5, 3)
+            rows = {k: forecasts.choose(section.keys[k]) for k in order}
+            self.assertEqual(rows[51].reason, 'timer_change')
+            self.assertIsNone(rows[51].candidate)
+            self.assertEqual(rows[53].candidate.seq, section.keys[55].seq)
+
     def test_bad_intermediate_cannot_be_bridged(self):
         p = plan(mark(0) + mark(1, 52, width=22, timer=0) + mark(3, 53, width=22))
         self.assertEqual(p.narrow.reason, 'nonpositive')

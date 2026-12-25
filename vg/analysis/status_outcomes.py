@@ -32,6 +32,10 @@ def time_check(c, p, stamp, repeat, header_issue, retain):
         after = abs(value - p.estimate) <= TOLERANCE
         c['time.checks'] += 1
         _paired(c, 'time', before, after)
+        _paired(c, 'whole_section', before, before if p.prior_tie else after)
+        if p.prior_tie and p.candidate:
+            c['time.prefix_only'] += 1
+            _paired(c, 'prefix_only', before, after)
         if not before:
             c['time.low' if value > p.v5 else 'time.high'] += 1
             c['time.outside_bins'] += _outside_bins(p, stamp, value)
@@ -56,7 +60,10 @@ def time_check(c, p, stamp, repeat, header_issue, retain):
             ok = abs(value - (s.timer - (stamp - s.stamp))) <= TOLERANCE
             _paired(c, 'control.' + name, before, ok)
     if retain:
-        return dict(candidate=p.candidate.seq if p.candidate else None, reason=p.reason,
+        raw = p.owner.latest
+        wire = raw.timer - (stamp - raw.stamp) if 0 < raw.timer < math.inf else None
+        return dict(prior_tie=p.prior_tie, wire_estimate=wire,
+                    candidate=p.candidate.seq if p.candidate else None, reason=p.reason,
                     v5=p.v5, estimate=p.estimate, observed=value, before=before, after=after,
                     header_issue=header_issue)
 
