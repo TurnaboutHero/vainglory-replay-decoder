@@ -102,6 +102,8 @@ from tests.test_score_cli import sample as score_sample, long_sample
 p = d / 'score.0.vgr'
 p.write_bytes(score_sample())
 export('scores.html', '--score-evidence')
+p.write_bytes(score_sample(140))
+export('resource-amounts.html', '--score-evidence')
 p.write_bytes(score_sample()+b'x')
 export('no-scores.html', '--score-evidence')
 from tests.test_score_evidence import expire as score_end
@@ -483,6 +485,23 @@ async function test(browser, dir, width) {
     await at(19);
     await run('[data-tab="status"]');
     assert.equal(await el('.score-card').count(), 0);
+    await go('resource-amounts.html', '#record=22');
+    await at(22);
+    assert((await el('.score-card').textContent()).includes('보조값을 읽기 전'));
+    assert((await el('.score-card').textContent()).includes('n = 2'));
+    await run('[data-score-jump="18"]');
+    await at(18);
+    await run('[data-score-jump="22"]');
+    await at(22);
+    await run('[data-score-jump="23"]');
+    await at(23);
+    assert((await el('.score-card').textContent()).includes('보조값의 n'));
+    await run('[data-score-filter="amount-prior"]');
+    await at(22);
+    await run('[data-score-jump="27"]');
+    await at(27);
+    assert((await el('.score-card').textContent()).includes('구간 안 A 개수'));
+    await fit();
     await go('earlier.html', '#record=17');
     await at(17);
     assert((await el('.score-card').textContent()).includes('앞선 5초'));

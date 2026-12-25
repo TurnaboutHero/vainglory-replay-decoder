@@ -2,6 +2,7 @@
 // modify an earlier record or the JSON downloaded from that record.
 const scorePanel = {rows: new Map(), filters: new Map(), links: new Map()};
 const scoreLabels = {
+  'amount-prior': '첫 A 직전 자원', 'amount-review': '자원식 불일치·모호',
   'score-source': '킬 칸 수신자', 'score-change': '두 후보가 갈린 기록',
   'actor-prior': '앞선 5초', 'actor-check': 'K·A 수신자 대조',
   'actor-difference': '선수 집합 차이', 'actor-held': '5초 대조 보류',
@@ -36,6 +37,10 @@ async function loadScores() {
     links.get(n).push([target, label]);
   }
   for (const [n, s] of rows) {
+    later(s.amounts?.amount?.k_input, n, '첫 A로');
+    later(s.amounts?.amount?.a_input, n, '첫 A로');
+    later(s.amounts?.weight_check?.first, n, '보조값 확인');
+    later(s.amounts?.count_check?.first, n, '개수 확인');
     for (const [, id] of s.context?.prior?.inputs || []) later(id, n, '이후 발신 후보');
     later(s.context?.check?.opening, n, 'K·A 대조');
     later(s.context?.hold?.opening, n, '5초 대조 보류');
@@ -110,6 +115,21 @@ function showScores(row, parent) {
     line.append(el('strong', label), el('span', badge));
     card.append(line);
   };
+  const calc = s.amounts || {};
+  if (calc.amount) {
+    const v = calc.amount;
+    header('보조값을 읽기 전 · 첫 A', v.n == null ? '계산 보류' : 'n = ' + v.n);
+    text(card, '첫 A 직전 자원이 K 직전 자원 ÷ (2 × n)과 같은지 확인합니다. ' +
+      '한 번만 반올림하며 보상 규칙은 미확인입니다.');
+    if (v.reason) text(card, v.reason === 'ambiguous' ? '여러 n이 들어맞습니다.' : '일치하는 n이 없습니다.', 'warning');
+    jump(v.k_input, 'K 직전 자원'); jump(v.a_input, 'A 직전 자원');
+  }
+  for (const [label, v] of [['보조값의 n', calc.weight_check], ['구간 안 A 개수', calc.count_check]]) {
+    if (!v) continue;
+    header(label, v.equal == null ? '계산 보류' : check(v.equal));
+    text(card, '앞선 두 자원값으로 계산한 n · ' + (v.n ?? '미확정') + ' / 관측 ' + v.actual);
+    jump(v.first, '첫 A로');
+  }
   const cx = s.context || {};
   const names = xs => xs.length ? xs.join(' · ') : '없음';
   if (cx.prior) {
@@ -237,8 +257,18 @@ function showScores(row, parent) {
   text(all, 'K +1 ' + countAt('K.unit') + '건 중 ' + countAt('K.paired') + '건만 출처와 골드 후보를 모두 대조했습니다. 영웅 외 출처 ' +
     countAt('K.nonhero.paired') + '건, 골드 입력의 기록 시각이 앞선 경우 ' + countAt('K.marker_earlier_stamp') + '건입니다.');
   if (c['held.width']) text(all, '지원하지 않는 길이 ' + countAt('held.width') + '건에서 대조를 중단했습니다.', 'warning');
+  const audit = meta.score_evidence.amounts;
+  const amount = k => number(audit.counts[k] || 0);
+  text(all, '첫 A ' + amount('first') + '건 · 두 자원값을 대조한 경우 ' + amount('ready') +
+    '건 · n을 하나로 계산한 경우 ' + amount('predicted') + '건');
+  for (const [value, tag] of [['weight', '보조값'], ['count', '구간 안 실제 개수']]) {
+    const compared = amount(value + '.checks');
+    text(all, tag + '와 일치 ' + amount(value + '.equal') + ' / ' + compared +
+      ' · 확인 가능한 기준 ' + amount(value + '.available') + '건');
+  }
+  text(all, '자원식 대조에서 개수 집계 보류 ' + amount('count.held') + '건 · 사유는 시작·종료 행에서 확인하세요.');
   const pending = meta.score_evidence.pending;
-  if (ac.pending || Object.values(pending).some(Boolean))
+  if (audit.pending || ac.pending || Object.values(pending).some(Boolean))
     text(all, '마지막에 닫히지 않은 검사가 있어 분모에서 제외했습니다.', 'warning');
   parent.append(all);
 }
