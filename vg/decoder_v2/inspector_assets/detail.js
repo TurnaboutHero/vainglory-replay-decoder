@@ -195,6 +195,7 @@ function drawDetail(row) {
   for (const [field, reason] of row.notes)
     text(parent, (names[field] || field) + ' · ' + reasons[reason] + ' · 새 기준값으로 사용하지 않았습니다.', 'warning');
   if (tab === 'combat' && combat) showCombat(row, parent);
+  if (tab === 'status' && meta.status_evidence) showStatus(row, parent); // @status-only
   if (tab === 'advancement' && advancement) showAdvancement(row, parent);
   if (tab === 'fields') showFields(row, parent);
   if (tab === 'state') showState(row, parent);

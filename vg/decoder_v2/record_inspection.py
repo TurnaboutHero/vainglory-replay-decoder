@@ -31,7 +31,7 @@ COMBAT_SCHEMA = 'decoder_v2.record_inspection.v4'
 STATUS_SCHEMA = 'decoder_v2.record_inspection.v5'
 STATUS_GROUPS = (
     'status-anchor', 'status-edit', 'status-marker', 'status-check', 'status-renewal', 'status-quantity',
-    'status-mismatch', 'status-held', 'source-input', 'delayed-source', 'source-singleton', 'source-review',
+    'status-presence-miss', 'status-marker-repeat', 'status-mismatch', 'status-held', 'source-input', 'delayed-source', 'source-singleton', 'source-review',
 )
 COMBAT_GROUPS = {
     'hp-observed': 'observation', 'hp-step': 'step', 'hp-change': 'changed', 'hp-check': 'check',
@@ -332,6 +332,10 @@ class Inspection:
             if check['reason']:
                 groups.add('status-held')
             timer = check.get('timer', {})
+            if timer and timer['predict_repeat'] != (check['repeat'] is not None):
+                groups.add('status-presence-miss')
+            if check['repeat'] is not None and check['group'] not in ('plain', 'edited'):
+                groups.add('status-marker-repeat')
             if timer.get('rule') == 'renewal':
                 groups.add('status-renewal')
             if 'quantity' in check:

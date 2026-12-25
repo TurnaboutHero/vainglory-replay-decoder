@@ -102,6 +102,7 @@ async function makeIndex() {
     delete data.research;
     if (data.advancement) await loadAdvancement();
     if (data.combat) await loadCombat();
+    if (data.status) await loadStatus(); // @status-only
   }
   for (const [i, s] of sections.entries()) {
     let offset = 0;
@@ -181,6 +182,7 @@ async function record(n) {
   if (extended) addEvidence(result, item[1]);
   if (advancement) addAdvancement(result);
   if (combat) addCombat(result, item);
+  if (meta.status_evidence) addStatus(result, item); // @status-only
   if (meta.private_bytes) result.wire_hex = packed[1];
   return result;
 }

@@ -9,6 +9,7 @@ import unittest
 from tests import test_combat_cli
 from tests.test_combat_evidence import action, close, player, signed
 from tests.test_native_roster import anchor, roster
+from tests.test_packed_sections import block
 from tests.test_status_windows import edit, mark, owners
 from vg.analysis.record_fields import layout, project, wire_fields
 from vg.core.vgr_records import iter_records
@@ -79,6 +80,35 @@ class StatusCli(unittest.TestCase):
         self.assertEqual(death['tie'], 1)
         self.assertEqual(death['status_evidence']['source']['first'], 12)
         self.assertEqual(death['combat']['source_check']['crossing'], 8)
+
+    def test_packed_offsets_and_split_ordinals_observe_the_same_window(self):
+        first = block() + owners() + mark(0) + edit(1, 0x443, 7)
+        second = block(4) + owners(4) + mark(4, count=7) + close(4.5)
+        packed = self.path.with_name('packed.0.vgr')
+        packed.write_bytes(first + second)
+        self.path.write_bytes(first)
+        self.part.write_bytes(second)
+        raw = Inspection(packed, packed=True, status=True)
+        split = Inspection(self.path, status=True)
+        self.assertEqual(raw.status.summary(), split.status.summary())
+        self.assertEqual(raw.status.rows, split.status.rows)
+        seq, = raw.select(group='status-quantity')
+        check, = raw.row(seq)['status_evidence']['window']
+        self.assertTrue(check['quantity']['equal'])
+        here = raw.row(seq)['file_offset']
+        self.assertEqual(here, len(first) + split.row(seq)['offset'])
+        self.assertEqual(raw.locate_file(here), seq)
+        packed.write_bytes((first + second)[:-1])
+        with self.assertRaises(ValueError):
+            Inspection(packed, packed=True, status=True)
+
+    def test_marker_contradictions_and_absent_keys_are_discoverable(self):
+        self.path.write_bytes(anchor() + owners() + mark(0) + mark(0, 52, kind=99) + edit(1, 0x445))
+        self.part.write_bytes(anchor(4, 104) + owners(4) + mark(4) + close(4.5))
+        x = Inspection(self.path, status=True)
+        self.assertEqual(list(x.select(group='status-presence-miss')), [10])
+        self.assertEqual(list(x.select(group='status-marker-repeat')), [10])
+        self.assertFalse(list(x.select(group='status-mismatch')))
 
     def test_stream_omits_private_and_invalid_clock_suppresses_links(self):
         dest = self.path.with_name('public.jsonl.gz')
