@@ -201,6 +201,31 @@ class ContextTests(unittest.TestCase):
                 self.assertEqual(r.context.counts['stop.'+reason], 1)
                 self.assertEqual(r.context.counts['checks'], 0)
 
+    def test_surplus_and_missing_inputs_are_counted_independently(self):
+        r = Run()
+        r.pair(5., 6)
+        r.event()
+        r.counters()
+        r.add(6.25)
+        c = r.context.counts
+        self.assertEqual(c['checks'], 1)
+        self.assertEqual(c['earlier.hit'], 0)
+        self.assertEqual(c['earlier.extra'], 1)
+        self.assertEqual(c['earlier.missing'], 2)
+
+    def test_unknown_layout_holds_even_if_the_prefix_looks_complete(self):
+        for op, size in ((0x041c, 15), (0x041d, 12), (0x0430, 8)):
+            with self.subTest(op=op):
+                r = Run()
+                r.pair(4., 4)
+                r.event()
+                r.counters()
+                end = r.add(6., op, bytes(size))
+                self.assertEqual(r.context.rows[end]['hold']['reason'], 'width')
+                self.assertEqual(r.context.counts['checks'], 0)
+                self.assertFalse(r.context.history)
+                self.assertEqual(r.scores.counts['held.width'], 1)
+
     def test_actor_index_only_retains_two_stamps_per_directed_pair(self):
         r = Run()
         for i in range(480):

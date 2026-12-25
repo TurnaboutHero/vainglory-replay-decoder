@@ -16,7 +16,7 @@ const scoreReasons = {
   counter: '다른 점수 입력', subject: '사망 주체 불일치', overlap: '다른 사망 기록',
   team: '진영 충돌', capacity: '진영 인원 범위 밖', overflow: '인원 초과', roster: '명단 근거 부족',
   reused: '참조 재사용', unbound: '앞선 생성 미확인', identity: '생성 근거 충돌',
-  lifetime: '개체 수명 경계', limit: '기록 시간 범위 끝', missing: '출처 또는 짝 누락',
+  action: '다른 사망 기록', lifetime: '개체 수명 경계', limit: '기록 시간 범위 끝', missing: '출처 또는 짝 누락',
   invalid_counter: '점수 연산 범위 밖', no_first_weight: '첫 보조값 미확인',
   no_marker: '선행 입력 없음', first_gold: '첫 골드 입력 조건 불충족',
   invalid_partner: '보조 입력 형식 불일치', invalid_gold: '골드 입력 형식 불일치'
@@ -129,7 +129,12 @@ function showScores(row, parent) {
     scoreStrip(card, [['후보', h.expected.length + '명'], ['관측', players.length + '명'],
       ['일치', players.length - missed.length + '명', tone(h.equal)]]);
     text(card, '발신 후보 · ' + names(h.expected));
-    text(card, 'K·A 수신자 · ' + names(players));
+    text(card, '구간 안 K·A 수신자 · ' + names(players));
+    text(card, '대조 종료 · ' + scoreReasons[h.stop] + ' · 이 행부터 집계에서 제외했습니다.');
+    if (h.stop === 'limit') {
+      text(card, '사망 기록부터 다음 기록 시각까지 최대 0.1초만 비교합니다. 이후 입력이 더 있을 수 있습니다.');
+      if (row.seq + 1 < total) jump(row.seq + 1, '범위 밖 다음 행');
+    }
     if (!h.equal) text(card, '누락 ' + missed.length + '명 (' + names(missed) + ') · 추가 ' +
       extra.length + '명 (' + names(extra) + ')', 'warning');
     jump(h.opening, '앞선 근거'); jump(h.death, 'D 입력');
@@ -188,6 +193,8 @@ function showScores(row, parent) {
     const m = s.companion;
     header(m.player + ' · ' + m.kind + ' 직후 자원 ' + m.expected,
       m.status === 'late' ? '시간 범위 밖' : check(m.status === 'match'));
+    if (m.status === 'late')
+      text(card, '바로 다음 행이지만 비교 시한을 넘겨 보조값의 일치 여부를 판단하지 않았습니다.', 'warning');
     jump(m.counter, '점수 입력');
   }
   if (s.forecast) {

@@ -88,6 +88,34 @@ class EarlierInputs(unittest.TestCase):
     call = test_combat_cli.CombatCli.call
     setUp = ScoreCli.setUp
 
+    def test_later_assist_does_not_rewrite_the_closed_comparison(self):
+        # The second A is visible past both the action and K budgets.
+        # A physically adjacent weight can also arrive outside the budget.
+        at, inside, outside = 6., 6.0625, 6.1875
+        header = anchor() + b''.join(roster(i, b'TEST'+bytes([65+i]), team=team(i))
+                                     for i in range(7, 13)) + seats()
+        inputs = signed(3.) + signed(4., source=9) + signed(5., source=10)
+        body = (action(at, source=8) + death(inside) + r(6, 8, 10, inside) + kill(t=inside)
+                + r(6, 9, 3, inside) + r(11, 9, t=inside) + r(12, 9, .5, outside))
+        data = header + inputs + body
+        self.path.write_bytes(data)
+        before = Inspection(self.path, scores=True)
+        end, = before.select(group='actor-difference')
+        evidence = before.score_row(end)
+        self.assertEqual(evidence['companion']['status'], 'late')
+        check = evidence['context']['check']
+        self.assertEqual(check['stop'], 'limit')
+        self.assertEqual(len(check['expected']), 3)
+        self.assertEqual(len(check['recipients']), 2)
+        self.assertEqual(before.actor_context.counts['earlier.extra'], 1)
+        self.path.write_bytes(data + assist(10, t=outside) + expire(7.))
+        after = Inspection(self.path, scores=True)
+        self.assertEqual(after.score_row(end), evidence)
+        self.assertEqual(list(after.select(group='actor-difference')), [end])
+        self.assertEqual(list(after.select(group='assist-prediction')), [])
+        self.assertEqual(after.scores.counts['A.target'], 2)
+        self.assertEqual(after.scores.counts['share.outside'], 1)
+
     def test_prior_and_independent_closure_selectors(self):
         self.path.write_bytes(long_sample())
         x = Inspection(self.path, scores=True)

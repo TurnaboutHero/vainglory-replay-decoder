@@ -104,7 +104,8 @@ p.write_bytes(score_sample())
 export('scores.html', '--score-evidence')
 p.write_bytes(score_sample()+b'x')
 export('no-scores.html', '--score-evidence')
-p.write_bytes(long_sample())
+from tests.test_score_evidence import expire as score_end
+p.write_bytes(long_sample() + score_end(6.5))
 export('earlier.html', '--score-evidence')
 `;
 
@@ -492,7 +493,11 @@ async function test(browser, dir, width) {
     await run('[data-score-jump="29"]');
     await at(29);
     assert((await el('.score-card').textContent()).includes('누락 1명'));
+    assert((await el('.score-card').textContent()).includes('이 행부터 집계에서 제외'));
+    assert((await el('.score-card').textContent()).includes('최대 0.1초'));
     await fit();
+    await run('[data-score-jump="30"]');
+    await at(30);
     await run('[data-score-filter="actor-difference"]');
     await at(29);
     await run('[data-score-jump="17"]');
