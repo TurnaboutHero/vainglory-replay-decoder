@@ -113,6 +113,17 @@ class StatusLinks(unittest.TestCase):
             if events:
                 self.assertNotIn('timer', check)
 
+    def test_same_section_gap_breaks_the_key_and_actor_scope(self):
+        model = stream(owners() + mark(0) + edit(1, 0x443, 6) + edit(7, 0x443, 7)
+                       + mark(8, 77, width=22), gaps=(4,))
+        self.assertEqual(model.rows[3]['status']['quantity_after'], 6)
+        self.assertEqual(model.rows[4]['status']['reason'], 'unobserved')
+        self.assertNotIn('previous', model.rows[4]['status'])
+        self.assertEqual(model.rows[5]['status']['reason'], 'owner_missing')
+        self.assertEqual(model.windows.counts['boundary.cut'], 1)
+        # A complete observation after the cut still cannot repair an earlier edit.
+        self.assertNotIn('window', model.rows[4])
+
     def test_no_lookahead_through_unclosed_headers_gaps_or_lifetime_cuts(self):
         first = owners() + mark(0)
         second = owners(4) + mark(4)
