@@ -26,6 +26,10 @@ No network requests from this prototype (restrictive CSP). Capture/import requir
 
 `node test_mobile_inbox.mjs` (Node 24 verified; synthetic fixture data only) validates snapshot construction, hash, filename/family matching, gaps, mutation identity, malformed input, and ZIP emission. The test creates a synthetic ZIP beside itself; remove it after inspecting with Python zipfile.
 
-`python test_mobile_inbox.py` requires Playwright and Chromium, and tests actual mobile-viewport file selection, IndexedDB save/reload, deduplication, download, and no network requests. This script was written but the local environment lacks a runnable Chromium, so those browser assertions and physical Android are **not yet verified**. Node core synthetic assertions (14) passed and independent Python ZIP CRC and three original bytes were verified.
+Node 24 core synthetic checks (14) passed; independent Python ZIP CRC and all 3 original file contents were verified.
 
-Attempted free Playwright Chromium runtime installation in an isolated temporary folder; official CDN returned HTTP 403 repeatedly. No browser UI assertions were executed. Do not interpret the core fixture results as an Android browser acceptance test.
+`python test_mobile_inbox.py` requires Playwright and Chromium. An independent cloud run using Chromium 158.0.8127.0 produced **11/11 PASS**: local HTML launch at 390 CSS px, contiguous family and exact manifest, IndexedDB reload persistence, duplicate selection, incomplete snapshot labelling, same-name content change, invalid input rejection, duplicate-name conflict rejection, byte-exact ZIP and CRC, 320 CSS px no horizontal overflow, and zero page errors/external HTTP requests. The suite uses synthetic files only.
+
+The regular Playwright CDN download was blocked with HTTP 403. The independent run used pinned `@sparticuz/chromium@158.0.1` from npm (downloaded with `npm pack --ignore-scripts`, unpacked Chromium and SwiftShader into a temporary directory), then `CHROMIUM_EXECUTABLE=/path/to/chromium python test_mobile_inbox.py`. An existing Chromium or standard Playwright-installed runtime also works in principle; only the pinned cloud run above was observed.
+
+Physical Android, Android file-provider behavior, mobile browser storage policies, and stock-game raw export remain **unverified**. A desktop browser at phone-sized viewport is not device acceptance. No real replay data or external upload was tested.
