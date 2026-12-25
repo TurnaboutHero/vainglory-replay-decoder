@@ -155,3 +155,28 @@ class EncounterCLI(unittest.TestCase):
             if extra:
                 self.assertEqual(a['boundary_relation'], 'self')
             self.assertIsNone(a['kill_credit'])
+
+    def test_offline_directory_is_opt_in_reuses_groups_and_never_embeds_display_names(self):
+        import base64
+        from vg.decoder_v2.encounter_index import ENCOUNTER_GROUPS
+        from vg.decoder_v2.record_view import package, render
+
+        old = Inspection(self.path, events=True)
+        self.assertNotIn('encounterPanel', render(old))
+        self.assertNotIn('encounters', package(old))
+        x = Inspection(self.path, encounters=True)
+        data = package(x)
+        sparse = json.loads(gzip.decompress(base64.b64decode(data['encounters'])))
+        self.assertEqual(set(sparse['groups']), set(ENCOUNTER_GROUPS))
+        self.assertEqual(dict(sparse['rows']), {n: x.encounters.row(n) for n in x.encounters.indices()})
+        for key in ENCOUNTER_GROUPS:
+            self.assertEqual(sparse['groups'][key], list(x.select(group=key)))
+        html = self.path.with_name('example.html')
+        self.call('--format', 'html', '--encounter-evidence', '-o', html)
+        body = html.read_text('utf8')
+        self.assertEqual(body, render(x))
+        self.assertIn('전투 구간', body)
+        self.assertNotIn('LOCAL_ONLY_', body)
+        self.assertNotIn('<script src', body)
+        self.assertIn('v.tie + 1', body)
+        self.assertIn('c.tie + 1', body)

@@ -1,0 +1,15 @@
+.enc-card{font-variant-numeric:tabular-nums;border-left-color:#275fbc}
+.enc-input{padding:9px 11px;background:#f3f6fa;border:1px solid #e2e9f1;border-radius:8px;margin-top:9px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+.enc-input>*{min-width:0}
+.enc-input strong{font-size:14px}
+.enc-input small{font:11px/1.5 var(--mono);color:#485d79}
+.enc-card .enc-input .event-note{margin:0;grid-column:1/-1}
+.enc-edge{background:#ebf8f4;border-color:#afdcd0}
+.enc-edge strong{color:#0d6358}
+.enc-stats{margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
+.enc-stats summary{font-size:13px;font-weight:700;cursor:pointer;color:#194e94;padding:7px 0}
+.enc-slot{padding:10px 0;border-bottom:1px solid var(--line)}
+.enc-slot strong{font:600 13px var(--mono)}
+.enc-slot button{font:12px var(--mono);padding:6px 5px}
+.enc-card button{overflow-wrap:anywhere}
+@media(max-width:560px){.enc-input{display:block}.enc-input small{display:block;margin:3px 0}.enc-stats summary,.enc-slot button{min-height:40px}.enc-stats summary{padding:11px 0}}

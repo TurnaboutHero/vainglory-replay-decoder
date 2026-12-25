@@ -196,6 +196,7 @@ function drawDetail(row) {
     text(parent, (names[field] || field) + ' · ' + reasons[reason] + ' · 새 기준값으로 사용하지 않았습니다.', 'warning');
   if (tab === 'scores') showScores(row, parent); // @score-only
   if (tab === 'events') showEvents(row, parent); // @events-only
+  if (tab === 'encounters') showEncounter(row, parent); // @encounters-only
   if (tab === 'combat' && combat) showCombat(row, parent);
   if (tab === 'status' && meta.status_evidence) showStatus(row, parent); // @status-only
   if (tab === 'advancement' && advancement) showAdvancement(row, parent);
