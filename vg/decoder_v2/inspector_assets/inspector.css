@@ -146,3 +146,42 @@ footer{font-size:12px;color:var(--sub);padding:14px 0 32px}
   .toolbar{justify-content:center}#tabs{gap:1px}.legend-btn{padding-inline:2px}
   .op>span{display:none}.line .link{font-size:11px}
 }
+
+#tabs{flex-wrap:wrap}
+#evidenceNav{font-size:13px;color:var(--sub);gap:6px;flex-wrap:wrap}
+#evidenceNav button{font-size:13px;padding:5px 9px}
+.evidence-title{font-weight:750;margin:18px 0 8px}
+.evidence-band{padding:9px 12px;background:#eaf6f4;color:#055b50;border-radius:8px}
+.tower-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tower-count{padding:12px 14px;border-radius:10px;background:#edf4ff;color:#174a9b}
+.tower-count+div{background:#fff3e5;color:#8f4200}
+.tower-count strong{display:block;font-size:24px}
+.sample-chart{display:block;width:100%;font:12px var(--mono);background:#f5f8fc;border-radius:10px}
+.sample-chart text{fill:#243d60;paint-order:stroke;stroke:#f5f8fc;stroke-width:2px}
+.sample-chart .side-one{color:#174a9b;fill:currentColor}
+.sample-chart .side-two{color:#a64700;fill:currentColor}
+.sample-chart g text{fill:currentColor;font-size:13px;font-weight:bold}
+.sample-chart polyline{stroke:currentColor;stroke-width:1.2;stroke-opacity:.58;fill:none}
+.sample-chart .dimmed{opacity:.16}
+.sample-chart .scale-label{font-size:11px}
+.sample-table tr:is(:hover,:focus-within){background:#eff5ff}
+.level-table th:last-child{width:31%}
+.level-table button,.sample-table button{white-space:nowrap;padding-inline:1px}
+.sample-table th:last-child{width:23%}
+.sample-grid{fill:none;stroke:#cbd7e6}
+@media(max-width:500px){
+  #evidenceNav button{min-height:40px}
+  .level-table :is(th,td),.sample-table :is(th,td){padding:7px 2px;font-size:12px}
+  .sample-table,.sample-table tbody{display:block}
+  .sample-table thead{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
+  .sample-table tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--line);padding:5px 0}
+  .sample-table td{padding:4px;border:0;font-size:13px}
+  .sample-table td:first-child{grid-area:1/1/2/2;align-self:center}
+  .sample-table td:last-child{grid-area:1/2/2/4;text-align:right}
+  .sample-table button{min-height:32px}
+  .sample-table small{display:inline;margin-left:6px}
+  .sample-table td:nth-child(2)::before{content:'①'}
+  .sample-table td:nth-child(3)::before{content:'②'}
+  .sample-table td:nth-child(4)::before{content:'③'}
+  .sample-table td::before{display:block;font-size:11px;color:var(--sub)}
+}

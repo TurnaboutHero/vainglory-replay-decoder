@@ -44,6 +44,15 @@ export('mixed.html')
 p.with_name('x.1.vgr').write_bytes(b'')
 p.write_bytes(b'bad')
 export('empty.html')
+from tests.test_evidence_view import example
+p = d / 'research.0.vgr'
+example(p)
+export('research.html','--field-evidence')
+from tests.test_packed_sections import block
+p = d / 'packed.0.vgr'
+p.write_bytes(block() + block(1))
+export('packed.html', '--packed')
+(d/'boundary').write_text(str(len(block())), encoding='ascii')
 `;
 
 async function test(browser, dir, width) {
@@ -139,6 +148,49 @@ async function test(browser, dir, width) {
     assert(await el('#empty').isVisible());
     await run('#audit');
     assert((await el('#help').textContent()).includes('truncated_header'));
+    await go('research.html','#record=6');
+    await at(6);
+    await run('#body .evidence-band button');
+    await at(5);
+    await el('#ref').fill('B1');
+    await at(3);
+    assert.equal(await el('#list button').count(),2);
+    await run('#clear');
+    await el('#group').selectOption('drift');
+    await at(9);
+    await run('[data-tab="xp"]');
+    assert((await el('#body').textContent()).includes('구간 대조'));
+    await run('#next');
+    await at(12);
+    await run('[data-tab="vectors"]');
+    assert.equal(await el('#body svg circle').count(),1);
+    for (const control of ['#save','#exportPage']) {
+      const saved = page.waitForEvent('download');
+      await run(control);
+      const content = fs.readFileSync(await (await saved).path(),'utf8');
+      const entry = control === '#save' ? JSON.parse(content) :
+        content.trim().split('\n').map(line => JSON.parse(line)).find(r => r.seq === 12);
+      assert(Object.is(entry.vector_samples.P1.values[1], -0), 'signed zero in snapshot');
+      assert(Object.is(entry.fields.find(f => f.name === 'component_2').value, -0), 'signed zero in operands');
+    }
+    await fit();
+    await run('[data-step="-1"]');
+    await at(9);
+    await run('[data-step="1"]');
+    await at(12);
+    assert(await el('[data-step="1"]').isDisabled());
+    await run('[data-tab="evidence"]');
+    assert((await el('#body').textContent()).includes('보류'));
+    await fit();
+    await go('packed.html', '#record=0');
+    await at(0);
+    const boundary = Number(fs.readFileSync(path.join(dir, 'boundary'), 'utf8'));
+    await jump('physical',boundary);
+    await at(21);
+    assert((await el('#facts').textContent()).includes('파일 내 오프셋'));
+    await jump('physical',boundary+1);
+    assert((await el('#notice').textContent()).includes('시작 위치'));
+    await fit();
     assert.deepEqual(errors, []);
     console.log('record inspector offline viewport',width,'passed');
   } finally { await context.close(); }
