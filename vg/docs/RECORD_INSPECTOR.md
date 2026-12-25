@@ -18,6 +18,11 @@ The inspector reads the source files without starting a game or a server.
 확인되지 않은 변화, 전원에게 같은 입력이 기록된 시점을 살펴보세요.
 이 옵션은 v2의 관측 기능을 포함하고 v3 데이터 형식을 사용합니다.
 
+[전투 상태와 참조 대조](COMBAT_EVIDENCE.md)는 `--combat-evidence`로 엽니다.
+**전투 검증**에서 체력과 보호 수치 후보, 능력 입력, 투사체 참조와 사망 기록의
+출처를 비교하세요. 시전 성공, 적중과 킬 귀속은 미확정입니다. 이 옵션은 v3를
+포함하고 v4 형식을 사용합니다.
+
 ## 빠른 시작
 
 ```sh

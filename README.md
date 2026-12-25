@@ -101,6 +101,11 @@ python -X utf8 -B -m vg.decoder_v2.inspect_records "replays/match.0.vgr" --forma
 python -X utf8 -B -m vg.decoder_v2.inspect_records "replays/match.0.vgr" --format jsonl -o "reports/records.jsonl.gz"
 ```
 
+For [combat evidence](vg/docs/COMBAT_EVIDENCE.md), add `--combat-evidence`.
+Compare a predicted health and protection vector with the next observation,
+inspect source references in record order, and review counterexamples in the
+offline HTML. Applied damage, healing and kill credit remain unknown.
+
 To check a collection offline, use a separate existing reports directory.
 
 ```sh
