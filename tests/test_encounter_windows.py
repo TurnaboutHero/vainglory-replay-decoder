@@ -257,3 +257,25 @@ class EncounterTests(unittest.TestCase):
         row = end(f)
         self.assertIn('width', opening(f, row['opening'])['reasons'])
         self.assertEqual(row['k_test'], 'withheld')
+
+    def test_selector_context_checks_binding_and_retains_opcode_order(self):
+        f = setup()
+        f.add(6, *play(2, 4))
+        hit(f, 2, -151)
+        a = opening(f, end(f)['opening'])['inputs'][0]['selector']
+        self.assertEqual(a['form'], '0415')
+        self.assertTrue(a['same_receiver'])
+        self.assertTrue(a['same_time'])
+        f = setup()
+        f.add(5, *play(2, 889))
+        hit(f, 2, -151)
+        b = opening(f, end(f)['opening'])['inputs'][0]['selector']
+        self.assertIsNone(b['same_receiver'])
+        self.assertFalse(b['same_time'])
+        f = setup()
+        f.add(4, 0x0416, payload('IfffB', 2, 2.0, 2.0, 2.0, 2, size=22))
+        hit(f, 2, -151)
+        c = opening(f, end(f)['opening'])['inputs'][0]['selector']
+        self.assertIsNone(c['same_receiver'])
+        self.assertEqual(c['form'], '0416')
+        self.assertIsNone(c['cast'])

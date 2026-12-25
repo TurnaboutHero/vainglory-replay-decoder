@@ -247,7 +247,9 @@ class EncounterWindows:
         play = self.plays.get(source)
         selector = None
         if (play and source_info['spawn'] == play[0] and 0 <= at.stamp - play[1] <= 2):
-            selector = dict(play[3], same_receiver=(play[2] == target) if play[2] is not None else None)
+            receiver = self.book.live(play[2], at) if play[2] is not None else None
+            selector = dict(play[3], same_time=play[1] == at.stamp,
+                            same_receiver=(play[2] == target) if receiver else None)
         step = item.get('step')
         before, after, delta = None, None, None
         if step and actor and item.get('anchor') == actor.origin.seq:
@@ -319,8 +321,11 @@ class EncounterWindows:
             actor = word(p)[0]
             if actor in self.book.players and self.book.live(actor, at):
                 choice = item['play']
-                self.plays[actor] = (item['anchor'], at.stamp, word(p, 4)[0] if op == 0x0415 else None,
-                                     dict(seq=seq, index=choice['index'], rank=choice['rank'],
+                peer = word(p, 4)[0] if op == 0x0415 else None
+                if not self.book.live(peer, at):
+                    peer = None
+                self.plays[actor] = (item['anchor'], at.stamp, peer,
+                                     dict(seq=seq, form=f'{op:04x}', index=choice['index'], rank=choice['rank'],
                                           status=choice['status'], cast=None, ready=None))
             return
         who = word(p, 8 if op in (0x03f2, 0x03f3) else 0)[0]
