@@ -77,7 +77,12 @@ class Inspection:
         self.training = None
         if progression:
             unavailable = None if self.book.clock.valid else 'invalid_record_order'
-            self.training = ProgressionEvidence(self.state.xp.players, unavailable=unavailable)
+            identities = {}
+            if self.book.clock.valid:
+                for profile, player in zip(self.state.profiles, history.roster.players, strict=True):
+                    identities[profile['key']] = (player.definition_index, profile['team'])
+            self.training = ProgressionEvidence(self.state.xp.players, identities=identities,
+                                                unavailable=unavailable)
         self.links = None
         if evidence and self.book.clock.valid:
             self.links = LinkIndex(len(self.book))

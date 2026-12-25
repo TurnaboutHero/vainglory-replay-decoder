@@ -54,15 +54,18 @@ class ProgressionEvidence:
     while still claiming the whole recording is consistent.
     """
 
-    def __init__(self, players, *, unavailable=None):
+    def __init__(self, players, *, identities=None, unavailable=None):
         self.players = players
+        self._identities = identities
+        self._received = set()
+        self.barrier = None
         self.rows = {}
         self.changes = []
         self.skills = defaultdict(list)
         self.counts = Counter()
         self._step, self._wide = {}, {}
         self._slots, self._ranks, self._grants = {}, {}, {}
-        self._last_snapshot, self._last_section = {}, {}
+        self._last_snapshot = {}
         self._compared = {}
         self._pending = {}
         self._time = self._section = self._gap = None
@@ -95,9 +98,15 @@ class ProgressionEvidence:
         if self._stopped:
             return
         if gap:
+            self.barrier = seq
             self._stop(seq, 'record_gap')
             return
         if self._section != section or self._time != record.timestamp:
+            if self._section != section and self._section is not None:
+                if len(self._received) != len(self.players) or section != self._section + 1:
+                    self._stop(seq, 'incomplete_previous_section')
+                    return
+                self._received.clear()
             if self._pending:
                 self._close(seq)
             if self._section != section:
@@ -136,11 +145,16 @@ class ProgressionEvidence:
         # Only a full initialized lifetime, followed by one repeat per
         # consecutive section. Never bootstrap a live model from a prefix.
         seed = action == 'seed'
+        if self._identities is not None:
+            identity = struct.unpack_from('>I', p)[0], p[15]
+            if p[15] not in (1, 2) or self._identities.get(player) != identity:
+                self._stop(seq, 'uncorroborated_snapshot_identity')
+                return
         if (seed and (self._section != 0 or len(p) != 750)
-                or not seed and self._last_section.get(player) != self._section - 1):
+                or not seed and (player in self._received or not self._section)):
             self._stop(seq, 'unexpected_snapshot_sequence')
             return
-        self._last_section[player] = self._section
+        self._received.add(player)
         previous = self._last_snapshot.get(player)
         self._last_snapshot[player] = seq
         if seed:
@@ -209,6 +223,7 @@ class ProgressionEvidence:
 
     def _close(self, seq):
         prior = self._xp_mask
+        prior_name = self._profiles()[0]
         checks = []
         for player, point in self._pending.items():
             wide = self._wide[player]
@@ -235,14 +250,14 @@ class ProgressionEvidence:
             checks.append(check)
         # All actors in a block share the prior, including a contradictory block.
         row = self.rows.setdefault(seq, {})
-        row.update(checks=checks, prior_profile=_NAMES[prior] if self.changes else 'unobserved')
+        row.update(checks=checks, prior_profile=prior_name)
         if (not self._xp_mask or not self._rank_stop and not (self._xp_mask & self._rank_mask)):
             row['review'] = True
         self._pending.clear()
         self._transition(seq)
 
     def seek(self, seq, *, before=False):
-        stop = seq - int(before)
+        stop = seq - int(before and seq != self.barrier)
         i = bisect_right(self.changes, stop, key=lambda r: r[0])
         xp, rank = self.changes[i - 1][1:] if i else ('unobserved', 'unobserved')
         observed = {}
@@ -260,12 +275,16 @@ class ProgressionEvidence:
                  else _NAMES[self._xp_mask & self._rank_mask])
         # Do not credit a trailing operand to an earlier snapshot under
         # step32. A disagreement cannot be resolved by counting it twice.
-        pending = 0
+        pending = [0, 0]
         for player, grants in self._grants.items():
             immediate, complete = self._compared.get(player, (0, 0))
-            pending += len(grants) - (complete if self._rank_mask == 2 else immediate)
+            pending[0] += len(grants) - immediate
+            pending[1] += len(grants) - complete
         return dict(scope='internal_checkpoint_comparisons', producer_build=None,
                     application_verified=False, xp_profile=xp, rank_profile=rank, joint_profile=joint,
                     stop=self._stopped, rank_stop=self._rank_stop, counts=dict(self.counts),
                     pending_snapshots=len(self._pending),
-                    pending_grants=pending)
+                    expected_players=len(self.players),
+                    missing_latest_snapshots=len(self.players) - len(self._received),
+                    pending_grants_by_profile=dict(step32=pending[0], wide_tick=pending[1]),
+                    pending_grants=pending[1] if self._rank_mask == 2 else pending[0])

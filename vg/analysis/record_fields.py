@@ -193,7 +193,8 @@ def layout(opcode, width, *, evidence=False, progression=False):
                 reference_name=name, reference_family=family, reference_status=status, historical_length=width in lengths,
                 fields=[dict(name=f.name, start=f.offset, end=f.end, encoding=f.encoding) for f in fields],
                 unparsed=unparsed)
-    if progression and (opcode, width) in _PROGRESSION or (evidence or progression) and (opcode, width) in _EVIDENCE:
+    if ((progression and (opcode, width) in _PROGRESSION)
+            or ((evidence or progression) and (opcode, width) in _EVIDENCE)):
         result['projection'] = 'wire_candidate'
     return result
 

@@ -12,8 +12,9 @@ from vg.core.vgr_records import iter_records
 
 
 def hero(t=0, *, actor=7, xp=0, level=1, required=10, slots=(0, 3, 8), ranks=(0, 0, 0),
-         width=None, loop=1, gate=0):
-    p = bytearray(spawn(actor, time=t, extra=4)[10:])
+         width=None, loop=1, gate=0, team=1, definition=243):
+    p = bytearray(spawn(actor, definition=definition, time=t, extra=4)[10:])
+    p[15] = team
     struct.pack_into('>f', p, 294, level)
     struct.pack_into('>ffI', p, 318, xp, required, gate)
     struct.pack_into('>6I', p, 554, *slots, *ranks)
@@ -137,6 +138,21 @@ class TimingTests(unittest.TestCase):
         self.assertEqual(x.summary()['xp_profile'], 'unsupported')
         self.assertFalse(x.rows[2].get('checks'))
         self.assertIn('record_gap', json.dumps(x.rows))
+        self.assertEqual(x.seek(2, before=True)['skills'], {})
+        self.assertEqual(x.seek(2, before=True)['profile'], 'unsupported')
+
+    def test_block_prior_does_not_depend_on_skill_stop(self):
+        x = run(hero() + grant(1, slot=9), hero(2) + close(3))
+        self.assertEqual(x.rows[3]['prior_profile'], 'unobserved')
+        self.assertNotIn('ranks', x.rows[3]['checks'][0])
+
+    def test_open_or_absent_actor_has_an_explicit_denominator(self):
+        x = run(hero() + hero(actor=8), hero(1) + close(2), players={7: 'P1', 8: 'P2'})
+        self.assertEqual(x.summary()['missing_latest_snapshots'], 1)
+        self.assertEqual(x.summary()['expected_players'], 2)
+        x = run(hero() + hero(actor=8), hero(1), hero(2), players={7: 'P1', 8: 'P2'})
+        self.assertEqual(x.summary()['stop'], 'incomplete_previous_section')
+        self.assertFalse(x.rows[3].get('checks'))
 
 
 class RankTests(unittest.TestCase):
@@ -166,7 +182,7 @@ class RankTests(unittest.TestCase):
 
     def test_absent_checkpoint_cannot_be_bridged(self):
         x = run(hero(), close(1), hero(2) + close(3))
-        self.assertEqual(x.summary()['stop'], 'unexpected_snapshot_sequence')
+        self.assertEqual(x.summary()['stop'], 'incomplete_previous_section')
         self.assertEqual(x.summary()['pending_snapshots'], 0)
 
     def test_same_tag_outside_roster_is_not_a_grant_to_the_player(self):

@@ -91,6 +91,16 @@ class ProgressionInterfaceTests(unittest.TestCase):
         self.assertEqual(list(x.select(group='progression-review')), [6])
         self.assertEqual(x.training.summary()['xp_profile'], 'contradiction')
 
+    def test_reused_number_cannot_join_different_definitions_or_sides(self):
+        for frame in (hero(2, definition=900), hero(2, team=0), hero(2, team=2),
+                      roster(7, team=2, time=2) + hero(2, team=2)):
+            self.q.write_bytes(anchor(2, game=102) + frame + grant(2) + close(3))
+            x = Inspection(self.p, progression=True)
+            self.assertEqual(x.training.summary()['stop'], 'uncorroborated_snapshot_identity')
+            self.assertEqual(x.training.summary()['joint_profile'], 'unsupported')
+            self.assertFalse(list(x.select(group='profile')))
+            self.assertEqual(x.training.seek(len(x.book) - 1)['skills'], {})
+
     def test_sentinel_actions_cannot_create_a_player(self):
         self.q.write_bytes(anchor(2, game=102) + hero(2, xp=1) + grant(2, actor=0xffffffff) + close(3))
         x = Inspection(self.p, progression=True)
