@@ -108,3 +108,21 @@ class WitnessCli(unittest.TestCase):
         self.assertEqual(x.summary()['event_evidence']['unavailable'], 'invalid_record_order')
         self.assertFalse(x.events.rows)
         self.assertEqual(list(x.select(group='event-review')), [])
+
+    def test_html_sparse_entries_match_cli_and_stay_opt_in(self):
+        import base64
+        from vg.decoder_v2.record_inspection import EVENT_GROUPS
+        from vg.decoder_v2.record_view import package, render
+        old = Inspection(self.path, scores=True)
+        self.assertNotIn('eventPanel', render(old))
+        self.assertNotIn('events', package(old))
+        x = Inspection(self.path, events=True)
+        html = render(x)
+        self.assertIn('이벤트 근거', html)
+        self.assertNotIn('LOCAL_ONLY_', html)
+        data = json.loads(gzip.decompress(base64.b64decode(package(x)['events'])))
+        self.assertEqual(set(data['groups']), set(EVENT_GROUPS))
+        self.assertEqual(dict(data['rows']), x.events.rows)
+        for key, matches in data['groups'].items():
+            self.assertEqual(list(x.select(group=key)), matches, key)
+        self.assertNotIn('event_evidence', x.row(0))

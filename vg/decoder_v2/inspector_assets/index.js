@@ -104,6 +104,7 @@ async function makeIndex() {
     if (data.combat) await loadCombat();
     if (data.status) await loadStatus(); // @status-only
     if (data.scores) await loadScores(); // @score-only
+    if (data.events) await loadEvents(); // @events-only
   }
   for (const [i, s] of sections.entries()) {
     let offset = 0;
@@ -185,6 +186,7 @@ async function record(n) {
   if (combat) addCombat(result, item);
   if (meta.status_evidence) addStatus(result, item); // @status-only
   if (scorePanel.rows.has(n)) result.score_evidence = scorePanel.rows.get(n); // @score-only
+  if (eventPanel.rows.has(n)) result.event_evidence = eventPanel.rows.get(n); // @events-only
   if (meta.private_bytes) result.wire_hex = packed[1];
   return result;
 }
