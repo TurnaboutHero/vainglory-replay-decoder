@@ -292,6 +292,24 @@ async function test(browser, dir, width) {
     await el('#group').selectOption('combat-mismatch');
     await at(13);
     await fit();
+    // Opening another bookmark in the same file does not reload the page.
+    await page.goto(pathToFileURL(path.join(dir, 'combat.html')).href + '#record=17');
+    await at(17);
+    assert.equal(await el('#group').inputValue(), '');
+    assert.equal(await el('#detail').getAttribute('data-record'), '17');
+    await page.goto(pathToFileURL(path.join(dir, 'combat.html')).href + '#record=70000');
+    await page.waitForFunction(() => document.getElementById('notice').textContent.includes('벗어'));
+    assert.equal(await el('#detail').getAttribute('data-record'), '17');
+    assert(page.url().endsWith('#record=17'));
+    await page.goto(pathToFileURL(path.join(dir, 'combat.html')).href + '#record=0');
+    await at(0);
+    const jumpFile = page.waitForEvent('download');
+    await run('#save');
+    const firstRow = JSON.parse(fs.readFileSync(await (await jumpFile).path(), 'utf8'));
+    assert.equal(firstRow.seq, 0);
+    await page.goto(pathToFileURL(path.join(dir, 'combat.html')).href + '#record=3.5');
+    await page.waitForFunction(() => location.hash === '#record=0');
+    assert.equal(await el('#detail').getAttribute('data-record'), '0');
     await go('precision.html', '#record=17');
     await at(17);
     // The two distinct f32 words would both be rounded to "2" at four decimals.

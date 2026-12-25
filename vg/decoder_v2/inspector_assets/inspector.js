@@ -4,6 +4,9 @@ const count = () => result === null ? total : result.length;
 const at = i => result === null ? i : result[i];
 const firstOnPage = () => Math.floor(focusIndex / perPage) * perPage;
 const note = message => { $('notice').textContent = message; };
+function rememberRecord(n) {
+  try { history.replaceState(null, '', '#record=' + n); } catch { /* optional file URL bookmark */ }
+}
 function clearInputs() {
   for (const id of ['group', 'variant', 'ref', 'metric', 'family']) $(id).value = '';
 }
@@ -123,7 +126,7 @@ function show(i) {
     drawDetail(row);
     $('save').disabled = false;
     $('detail').removeAttribute('aria-busy');
-    try { history.replaceState(null, '', '#record=' + n); } catch { /* optional file URL bookmark */ }
+    rememberRecord(n);
   }).catch(fail);
 }
 function jump(e) {
@@ -333,7 +336,22 @@ async function init() {
     }
   });
   density();
-  const fromUrl = /^#record=(\d+)$/.exec(location.hash);
+  const bookmark = /^#record=(\d+)$/;
+  const fromUrl = bookmark.exec(location.hash);
+  // Opening a second bookmark of this file need not reload the document.
+  // replaceState in show() does not itself dispatch a hashchange.
+  window.addEventListener('hashchange', event => {
+    const hash = new URL(event.newURL).hash;
+    if (!hash.startsWith('#record=')) return;
+    const request = bookmark.exec(hash);
+    const n = request ? Number(request[1]) : NaN;
+    if (!Number.isSafeInteger(n) || n >= total) {
+      rememberRecord(cursor);
+      note('기록 번호가 범위를 벗어났습니다.');
+      return;
+    }
+    exact(n);
+  });
   if (advancement) tab = 'advancement';
   if (combat) tab = 'combat';
   const opening = combat?.first ?? (advancement ? firstGrant : undefined);
