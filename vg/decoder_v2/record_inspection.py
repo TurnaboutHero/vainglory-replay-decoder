@@ -7,6 +7,7 @@ import hashlib
 from pathlib import Path
 import struct
 
+from vg.analysis.record_progression import IntervalChecks
 from vg.analysis.record_fields import REFERENCES, TYPES, layout, project, wire_fields
 from vg.analysis.record_links import LinkIndex, WireTracker, TRACKED as LINK_OPS
 from vg.analysis.snapshot_vectors import VectorIndex
@@ -68,6 +69,7 @@ class Inspection:
         self.levels = LevelIndex(self.state.xp) if evidence else None
         self.turrets = StructureTrace(self.book.clock.valid) if evidence else None
         self.vectors = VectorIndex(self.state.labels, self.state.profiles) if evidence else None
+        self.intervals = IntervalChecks(self.state.xp.players) if evidence else None
         self.links = None
         if evidence and self.book.clock.valid:
             self.links = LinkIndex(len(self.book))
@@ -79,10 +81,13 @@ class Inspection:
                     self.vectors.begin()
                     tracker.clear(adjacent=seq > 0)
                 if seq in gaps:
+                    self.intervals.model.stop_all(seq, 'record_gap')
                     self.turrets.stop(seq, 'record_gap')
                     tracker.clear()
                 if record.opcode in (0x03f2, 0x03f3, 0x040b):
                     self.vectors.observe(seq, record)
+                if seq in self.state.xp.trace:
+                    self.intervals.observe(seq, record)
                 if record.opcode in LINK_OPS:
                     self.links.store(seq, tracker.observe(seq, record))
                 if record.opcode in MAP_OPS or self.turrets.pending:
@@ -193,6 +198,7 @@ class Inspection:
             summary['turrets'] = self.turrets.summary()
             summary['hero_vectors'] = dict(scope='section_snapshot_only', position_verified=False,
                                            checks=dict(self.vectors.checks))
+            summary['interval_checks'] = self.intervals.summary()
             summary['base_levels'] = dict(scope='progression_candidate', latest=self.levels.seek(len(book) - 1))
         return summary
 
@@ -216,6 +222,8 @@ class Inspection:
         if self.links and self.links.rows[seq]:
             row['link'] = self.links.get(seq)
         if self.turrets:
+            if seq in self.intervals.rows:
+                row['interval'] = self.intervals.rows[seq]
             if seq in self.turrets.actions:
                 row['turret_action'] = self.turrets.actions[seq]
             if snapshot:
@@ -242,9 +250,9 @@ class Inspection:
         if tick is not None:
             a, b = self.book.tick_bounds(tick)
             start, stop = max(start, a), min(stop, b)
-        if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret', 'linked'):
+        if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret', 'linked', 'drift'):
             raise ValueError('unknown group')
-        if group in ('turret', 'linked') and not self.evidence:
+        if group in ('turret', 'linked', 'drift') and not self.evidence:
             raise ValueError('filter needs field evidence')
         valid = {i for i, desc in enumerate(self.layouts)
                  if (not opcodes or desc['opcode'] in opcodes)
@@ -257,6 +265,12 @@ class Inspection:
         for seq in range(start, stop):
             if self.book.codes[seq] not in valid:
                 continue
+            if group == 'drift':
+                window = self.intervals.rows.get(seq)
+                if (not window or all(window['equal'])) and not any(
+                        op == 'check' and not all(agreement)
+                        for _, op, _, agreement in self.state.xp.trace.get(seq, ())):
+                    continue
             if group == 'linked' and (not self.links or self.links.sources[seq] < 0):
                 continue
             if group == 'turret' and seq not in self.turrets.actions:

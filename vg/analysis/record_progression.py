@@ -146,3 +146,35 @@ class Progression:
                     comparisons_per_field=self.counts['check'],
                     equal_float32={name: self.agree[name] for name in FIELDS},
                     stopped=dict(self.issue_counts))
+
+
+class IntervalChecks:
+    """Test adjacent baseline pairs without modifying the continuous model.
+
+    Each prediction is compared *before* the current observation can seed
+    the next interval. Re-seeding is diagnostic only. A stopped actor stays
+    blocked, and no interval can restore level eligibility.
+    """
+
+    def __init__(self, players):
+        self.model = Progression(players)
+        self.previous = {}
+        self.rows = {}
+
+    def observe(self, seq, record):
+        model = self.model
+        model.observe(seq, record)
+        for key, event, predicted, agreement in model.trace.pop(seq, ()):
+            if event == 'seed':
+                self.previous[key] = seq
+            if event != 'check':
+                continue
+            self.rows[seq] = dict(player=key, source=self.previous[key],
+                                  predicted=predicted, equal=agreement)
+            self.previous[key] = seq
+            # A 'check' can only be emitted after the strict width, gate,
+            # loop and numeric checks have succeeded.
+            model.current[key] = [_read(record.payload, 'f', i) for i in (294, 318, 322)]
+
+    def summary(self):
+        return dict(self.model.summary(), scope='between_observed_baselines')
