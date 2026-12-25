@@ -2,6 +2,7 @@
 from collections import Counter
 
 from .score_checks import AssistWindow, compare
+from .score_routes import Routes
 from .score_signals import Bindings, PARTNER, Point, WIDTHS, word
 
 
@@ -13,6 +14,7 @@ class ScoreEvidence:
         self.retain, self.unavailable = retain, unavailable
         self.rows = {}
         self.counts = Counter()
+        self.routes = Routes(self.book, self.counts, self._emit)
         self.section = self.stamp = None
         self.tick = -1
         self.next_pair = self.window = self.previous = self.reset = None
@@ -20,7 +22,8 @@ class ScoreEvidence:
     def summary(self):
         return dict(scope='ordered_score_operands', unavailable=self.unavailable,
                     counts=dict(self.counts), teammate_limit=self.book.limit,
-                    pending=dict(companion=self.next_pair is not None, assists=self.window is not None),
+                    pending=dict(companion=self.next_pair is not None, assists=self.window is not None,
+                                 route=self.routes.route is not None),
                     kill_credit=None, applied_damage=None, assist_allocation=None, winner=None)
 
     def _emit(self, seq, label, **data):
@@ -28,6 +31,7 @@ class ScoreEvidence:
             self.rows.setdefault(seq, {})[label] = data
 
     def _cut(self, at, reason):
+        self.routes.cut(at, reason)
         if self.next_pair:
             self.counts[self.next_pair.kind + '.censored'] += 1
             self._emit(at.seq, 'pair_hold', counter=self.next_pair.at.seq, reason=reason)
@@ -81,6 +85,7 @@ class ScoreEvidence:
         # destruction between two score writes must not erase a comparison.
         if key in self.book.players:
             self._cut(at, reason)
+        self.routes.remove(key, at)
         self.book.forget(key)
 
     def observe(self, seq, section, record, *, gap=False):
@@ -112,6 +117,7 @@ class ScoreEvidence:
         if op in (0x03f2, 0x03f3):
             key, reason = self.book.spawn(at, op, p)
             if reason:
+                self.routes.cut(at, reason)
                 self._remove(key, at, reason)
                 self.counts['held.' + reason] += 1
         elif op in (0x040b, 0x0432):
@@ -121,11 +127,13 @@ class ScoreEvidence:
             if isinstance(signal, str):
                 if signal in ('invalid_counter', 'unbound'):
                     self._cut(at, signal)
-                if signal != 'other_gold':
-                    self.counts['held.' + signal] += 1
-                    self._emit(seq, 'held', reason=signal)
+                if signal == 'invalid_gold':
+                    self.routes.stop(at, signal)
+                self.counts['held.' + signal] += 1
+                self._emit(seq, 'held', reason=signal)
                 signal = None
         self._next(at, signal)
+        self.routes.observe(at, op, p, signal)
         if op == 0x0430:
             self._close(at, 'action')
         if signal:

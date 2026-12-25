@@ -5,6 +5,7 @@ no definition number, player name or small tag becomes an account identity.
 """
 from collections import Counter
 from dataclasses import dataclass
+import math
 import struct
 
 from vg.core.native_gold import _float32
@@ -119,8 +120,12 @@ class Bindings:
                 else:
                     return 'invalid_partner'
             elif index == 6:
-                if not 0 < value < float('inf') or mode or flag not in (0, 1) or extra:
-                    return 'other_gold'
+                if not math.isfinite(value) or mode not in (0, 1):
+                    return 'invalid_gold'
+                if mode or value <= 0:
+                    return None
+                if flag not in (0, 1) or extra or key not in self.players:
+                    return 'invalid_gold'
                 kind = 'marked' if flag else 'plain'
             else:
                 return None
