@@ -68,7 +68,7 @@ class IngestTests(unittest.TestCase):
                     fields=dict(kda=dict(status="supported"),minion_kills=dict(status="supported")))])
         o=dict(schema_version="vg.final-screen-observation.v1",capture_stage="final_screen",replay_scope=r["replay_scope"],
                screenshot_sha256=r["screenshot_sha256"],provenance=dict(transcription_method="manual_visual"),
-               independently_checked_both_rosters=True,screen_side_to_native_team_id=dict(blue=1,orange=2),
+               terminal_screen_confirmed=True,terminal_cue="victory_banner",independently_checked_both_rosters=True,screen_side_to_native_team_id=dict(blue=1,orange=2),
                players=[dict(entity_id_be=7,screen_side="blue",kills=2,deaths=4,assists=8,cs=None)])
         for i in range(1,6):
             side = "left" if i < 3 else "right"
@@ -79,6 +79,10 @@ class IngestTests(unittest.TestCase):
         pred.write_text(json.dumps(p));obs.write_text(json.dumps(o))
         with self.assertRaisesRegex(ValueError,"digest"):
             si.compare_frozen(self.replay,self.png,self.receipt,pred,obs,self.out,prediction_sha256="bad")
+        o["terminal_screen_confirmed"]=False;obs.write_text(json.dumps(o))
+        with self.assertRaisesRegex(ValueError,"terminal screen"):
+            si.compare_frozen(self.replay,self.png,self.receipt,pred,obs,self.out,prediction_sha256=si._sha(pred))
+        o["terminal_screen_confirmed"]=True
         o["independently_checked_both_rosters"]=False;obs.write_text(json.dumps(o))
         with self.assertRaisesRegex(ValueError,"roster"):
             si.compare_frozen(self.replay,self.png,self.receipt,pred,obs,self.out,prediction_sha256=si._sha(pred))
@@ -145,3 +149,26 @@ class IngestTests(unittest.TestCase):
         self.assertTrue(r["complete_ocr_roster_candidate"])
         self.assertEqual(r["comparison_counts"],dict(withheld=6,equal=18))
         self.assertFalse(r["accepted_for_index"])
+
+    def test_stage_guard_requires_positive_terminal_cue(self):
+        from vg.ocr.tournament_ocr import Token
+        tokens=[Token("1/2/3",100,200,50,15,1),Token("3/2/1",800,200,50,15,1)]
+        parsed={"match_info":{"result_display":None,"duration_seconds":None}}
+        stage=si.classify_scoreboard_stage(tokens,parsed,1000,600)
+        self.assertEqual(stage["status"],"unclassified")
+        self.assertFalse(stage["terminal_eof_permitted"])
+        parsed={"match_info":{"result_display":"VICTORY","duration_seconds":123}}
+        self.assertTrue(si.classify_scoreboard_stage(tokens,parsed,1000,600)["terminal_eof_permitted"])
+        tokens.extend([Token("投降",100,550,40,20,1),Token("关闭",850,550,40,20,1)])
+        self.assertFalse(si.classify_scoreboard_stage(tokens,parsed,1000,600)["terminal_eof_permitted"])
+        self.assertEqual(si.classify_scoreboard_stage(tokens,parsed,1000,600)["status"],"in_play_candidate")
+
+    def test_ocr_align_withholds_unknown_terminal_stage_even_if_declared_final(self):
+        r=si.ingest(self.replay,self.image,self.png,self.receipt,"final_screen")
+        reader=SimpleNamespace(readtext=lambda path: [])
+        with patch("vg.decoder_v2.player_state.decode_player_state",return_value=SimpleNamespace(players=[object()]*6,support_status="supported")), patch.object(si,"candidate_alignment") as compare:
+            result=si.ocr_align(self.replay,self.png,self.receipt,self.out,reader=reader)
+        compare.assert_not_called()
+        self.assertEqual(result["comparison_status"],"withheld_stage")
+        self.assertEqual(result["withheld_fields"],24)
+        self.assertIsNone(result["parsed_name_candidate"])
