@@ -65,6 +65,10 @@ from tests.test_observation_windows import snapshot
 p.with_name('progression.2.vgr').write_bytes(
     anchor(3, 3) + baseline(3) + snapshot(3, actor=8, ranks=(0,0,1), xp=1, counters=(0,0,0,3)) + close(4))
 export('changes.html', '--progression-evidence')
+from tests.test_synchronous_xp import headers, group
+p = d / 'sync.0.vgr'
+p.write_bytes(headers() + group(1) + group(2.25) + close(3))
+export('sync.html', '--progression-evidence')
 `;
 
 async function test(browser, dir, width) {
@@ -235,6 +239,16 @@ async function test(browser, dir, width) {
     assert((await el('#body .warning').textContent()).includes('미확정'));
     assert((await el('#body table').first().textContent()).includes('CS'));
     await fit();
+    await go('sync.html');
+    await el('#group').selectOption('synchronous-xp');
+    await at(19);
+    await run('#next');
+    await at(25);
+    assert((await el('#body').textContent()).includes('1.250초'));
+    await fit();
+    await run('#body .witness button:has-text("P3 #21")');
+    await at(21);
+    assert.equal(await el('[data-tab="fields"]').getAttribute('aria-pressed'), 'true');
     assert.deepEqual(errors, []);
     console.log('record inspector offline viewport',width,'passed');
   } finally { await context.close(); }

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import struct
 
 from vg.analysis.observation_windows import ObservationWindows
+from vg.analysis.synchronous_xp import SynchronousXP
 from vg.core.native_gold import _float32
 
 
@@ -62,6 +63,7 @@ class ProgressionEvidence:
         self._received = set()
         self.barrier = None
         self.windows = ObservationWindows(players)
+        self.batches = SynchronousXP(players, identities)
         self._start = None
         self.rows = {}
         self.changes = []
@@ -110,9 +112,13 @@ class ProgressionEvidence:
                 if len(self._received) != len(self.players) or section != self._section + 1:
                     self._stop(seq, 'incomplete_previous_section')
                     return
-                self._received.clear()
             if self._pending:
                 self._close(seq)
+            groups = self.batches.close(seq, self._time, len(self._received))
+            if groups:
+                self.rows.setdefault(seq, {})['synchronous_xp'] = groups
+            if self._section != section:
+                self._received.clear()
             if self._section != section:
                 self._gap = None if self._time is None else record.timestamp - self._time
             self._section, self._time = section, record.timestamp
@@ -134,7 +140,8 @@ class ProgressionEvidence:
         # zero floor and old threshold. Never add a rounded state difference.
         xp = self._wide[player][1]
         if action == 'xp_progress_add':
-            xp = max(0., xp + struct.unpack_from('>f', p, 4)[0])
+            operand = struct.unpack_from('>f', p, 4)[0]
+            xp = max(0., xp + operand)
         elif action == 'xp_progress_set':
             xp = value[1]
         elif action == 'delta_one':
@@ -144,6 +151,8 @@ class ProgressionEvidence:
         except ValueError:
             self._stop(seq, 'wide_overflow')
             return
+        if action == 'xp_progress_add':
+            self.batches.add(player, seq, operand)
         self._wide[player] = [value[0], xp, value[2]]
         self._step[player] = value
 
@@ -297,6 +306,7 @@ class ProgressionEvidence:
                     application_verified=False, xp_profile=xp, rank_profile=rank, joint_profile=joint,
                     stop=self._stopped, rank_stop=self._rank_stop, counts=dict(self.counts),
                     pending_snapshots=len(self._pending),
+                    synchronous_xp=self.batches.summary(),
                     without_operand=dict(compared=dict(self.windows.compared), changed=dict(self.windows.changed)),
                     expected_players=len(self.players),
                     missing_latest_snapshots=len(self.players) - len(self._received),

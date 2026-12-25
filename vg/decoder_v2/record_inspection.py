@@ -27,6 +27,7 @@ EXTENDED_SCHEMA = 'decoder_v2.record_inspection.v2'
 PROGRESSION_SCHEMA = 'decoder_v2.record_inspection.v3'
 PROGRESSION_GROUPS = {
     'skills': 'skill', 'profile': 'checks', 'progression-review': 'review', 'unexplained': 'unexplained',
+    'synchronous-xp': 'synchronous_xp',
 }
 
 

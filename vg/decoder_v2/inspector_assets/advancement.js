@@ -6,6 +6,7 @@ const profileLabels = {
 };
 const profileFilters = new Map([
   ['skills', ['스킬 · 관측과 입력', 'skill']],
+  ['synchronous-xp', ['전원 동시 XP 입력', 'synchronous_xp']],
   ['profile', ['스킬 · XP 대조 완료', 'checks']],
   ['progression-review', ['스킬 · XP 모순·중단', 'review']],
   ['unexplained', ['관측 변화 · 대응 연산 미확인', 'unexplained']]
@@ -115,6 +116,25 @@ function showUnmatched(parent, check) {
   }
   text(parent, '현재 추적하는 해당 선수의 연산을 찾지 못했습니다. 기록 누락, 다른 동작, 킬 대상 등 원인은 미확정입니다.', 'warning');
 }
+function showSynchronousXP(parent, series) {
+  for (const batch of series) {
+    text(parent, '전원 동시 XP 입력 · +' + batch.operand, 'evidence-title');
+    const time = text(parent, '관측 시각 ' + times(batch.record_time) + ' · ' + batch.sources.length + '명');
+    if (batch.previous != null)
+      time.append(' · 같은 양의 직전 묶음 ', jumpLink(batch.previous), ' 이후 ' + times(batch.interval));
+    else time.append(' · 이 값의 첫 묶음');
+    const links = el('div', null, 'line witness');
+    for (const [key, seq] of batch.sources) {
+      links.append(button(key + ' #' + seq, () => {
+        chosen = key;
+        tab = 'fields';
+        exact(seq);
+      }, 'subtle'));
+    }
+    parent.append(links);
+  }
+  text(parent, '같은 조각과 기록 시각에 선수마다 동일한 양의 더하기 입력이 한 번씩 있습니다. 자동 획득, 원인과 실제 지급 여부는 미확정입니다.', 'note');
+}
 function showAdvancement(row, parent) {
   const summary = meta.progression_evidence;
   const c = summary.counts;
@@ -130,6 +150,7 @@ function showAdvancement(row, parent) {
   parent.append(grid);
   if (res.stop) text(parent, '이 기록에서 중단 · ' + (stopLabels[res.stop] || res.stop), 'warning');
   else if (res.review) text(parent, '이전 대조를 포함하면 두 계열을 함께 설명하는 규칙이 없습니다.', 'warning');
+  if (res.synchronous_xp) showSynchronousXP(parent, res.synchronous_xp);
   const unexplained = res.checks?.filter(check => check.without_operand) || [];
   if (unexplained.length) {
     const pick = el('div', null, 'line witness');
@@ -193,6 +214,10 @@ function showAdvancement(row, parent) {
   text(details, '앞선 XP 대조로 규칙이 하나로 좁혀진 구간의 일치 수 / 비교 수');
   text(details, 'XP ' + countOf('prior_xp_equal') + ' / ' + countOf('prior_xp_checks') +
        ' · 스킬 단계 ' + countOf('prior_rank_equal') + ' / ' + countOf('prior_rank_checks'), 'note');
+  const batches = summary.synchronous_xp;
+  text(details, batches.eligible_roster ? '전원 동시 XP 입력 ' + number(batches.groups) +
+    '묶음 · 포함된 양수 입력 ' + number(batches.covered_operands) + ' / ' + number(batches.positive_operands) :
+    '전원 동시 XP 대조에 필요한 양쪽 명단이 확인되지 않았습니다.');
   if (summary.rank_stop) text(details, '전체 스킬 분석 중단 · ' +
       (stopLabels[summary.rank_stop] || summary.rank_stop), 'warning');
   text(details, '내부 상태 비교 결과입니다. 서버 시각, 실제 화면 레벨과 게임 버전은 확인되지 않았습니다.');
