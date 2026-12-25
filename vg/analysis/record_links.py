@@ -13,10 +13,11 @@ import struct
 
 _TAGS = {(0x03f2, 122): 116, (0x03f2, 126): 116, (0x03f3, 746): 745, (0x03f3, 750): 745}
 _STATUS = {(0x043e, 22), (0x043f, 34), (0x043f, 38)}
+_PAIR_WIDTHS = {0x040d: 22, 0x040e: 30, 0x040f: 46, 0x0410: 22}
 _UPDATES = {0x0441, 0x0443, 0x0445}
 _MOTION = {(0x03f8, 9), (0x03f8, 14), (0x03f9, 14)}
 TRACKED = frozenset((0x03f2, 0x03f3, 0x040b, 0x03f8, 0x03f9, 0x03fa,
-                     0x03fb, 0x043e, 0x043f, *_UPDATES))
+                     0x03fb, 0x043e, 0x043f, *_UPDATES, *_PAIR_WIDTHS))
 _RESERVED = (0, 0xffffffff)
 
 
@@ -41,6 +42,7 @@ class WireTracker:
         self.tags = {}
         self.triples = {}
         self.statuses = {}
+        self.keys = {}
 
     def observe(self, seq, r):
         """Return (comparison status, supporting row, optional second row)."""
@@ -61,6 +63,8 @@ class WireTracker:
             return self._motion(seq, t, op, p)
         elif op in (0x03fa, 0x03fb) and len(p) == 22:
             return self._triple(seq, t, op, p)
+        elif op in _PAIR_WIDTHS and len(p) == _PAIR_WIDTHS[op]:
+            return self._paired(seq, op, p)
         elif form in _STATUS:
             self._remember(seq, p)
         elif op in _UPDATES and len(p) == 14:
@@ -68,6 +72,24 @@ class WireTracker:
         elif op in TRACKED:
             self.clear()
             return 'unsupported_layout', None, None
+        return None
+
+    def _paired(self, seq, op, p):
+        # These first words recur across the four exact variants. Compare
+        # once, locally. Never identify a unit, effect or credit from a key.
+        key = _word(p)
+        if key in _RESERVED:
+            return 'reserved_key', None, None
+        if key in self.keys:
+            source = self.keys[key]
+            self.keys[key] = None
+            if source is not None and op == 0x0410:
+                return 'paired_key', source, None
+            return 'conflicting_key', None, None
+        if op == 0x0410:
+            self.keys[key] = None
+            return 'unbound_key', None, None
+        self.keys[key] = seq
         return None
 
     def _spawn(self, seq, time, p, offset):

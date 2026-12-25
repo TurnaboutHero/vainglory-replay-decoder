@@ -20,8 +20,8 @@ from vg.core.vgr_records import VGRRecord
 
 REFERENCE = Path(__file__).parents[1] / 'docs' / 'event_semantics_2026-10-04.json'
 TYPES = {'f32': '>f', 'u32': '>I', 'u16': '>H', 'u8': '>B',
-         'actor': '>I', 'item': '>I', 'lookup': '>I', 'tag': '>B', 'status': '>I'}
-REFERENCES = {'actor': 'A', 'item': 'I', 'lookup': 'K', 'tag': 'T', 'status': 'B'}
+         'actor': '>I', 'item': '>I', 'lookup': '>I', 'tag': '>B', 'status': '>I', 'pair_key': '>I'}
+REFERENCES = {'actor': 'A', 'item': 'I', 'lookup': 'K', 'tag': 'T', 'status': 'B', 'pair_key': 'E'}
 
 
 class Field(NamedTuple):
@@ -121,7 +121,11 @@ _EVIDENCE = {
     (0x03fa, 22): ('reference_triple', (*_PAIR, *_vector(8)), 'same-tick triple comparison'),
     (0x03fb, 22): ('stop_triple', (_PAIR[0], *_vector(4)), 'same-tick triple comparison'),
     (0x0415, 14): ('ability_words', _PAIR, 'earlier spawn numbers'),
+    (0x0419, 30): ('reference_word', (_PAIR[1],), 'earlier spawn numbers at +4'),
 }
+for _form in ((0x040d, 22), (0x040e, 30), (0x040f, 46), (0x0410, 22)):
+    _EVIDENCE[_form] = ('paired_word', (Field('pair_key', 0, 'pair_key'),),
+                        'ordered same-section key comparison')
 for _width in (122, 126):
     _EVIDENCE[0x03f2, _width] = (
         'spawn', (*_SPAWN, *_vector(12), Field('snapshot_operand', 36, 'f32'),
@@ -136,7 +140,8 @@ for _form in ((0x043e, 22), (0x043f, 34), (0x043f, 38)):
 for _opcode in (0x0441, 0x0443, 0x0445):
     _EVIDENCE[_opcode, 14] = ('status_update_words', (_PAIR[0], Field('status_key', 4, 'status')),
                               'same-section reference and status key')
-for _form in ((0x0403, 22), (0x0409, 22), (0x0416, 22), (0x0424, 6), (0x042c, 6), (0x0432, 22)):
+for _form in ((0x0403, 22), (0x0409, 22), (0x0416, 22), (0x0424, 6), (0x042c, 6), (0x0432, 22),
+              (0x041a, 14), (0x041b, 14), (0x043c, 14)):
     _EVIDENCE[_form] = ('reference_word', (_PAIR[0],), 'earlier spawn numbers')
 
 
