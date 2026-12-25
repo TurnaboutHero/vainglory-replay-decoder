@@ -81,6 +81,14 @@ p.with_name('combat.2.vgr').write_bytes(anchor(3, 103) + player(3, hp=2 + 2**-22
 export('precision.html', '--combat-evidence')
 p.with_name('combat.2.vgr').write_bytes(anchor(3, 1))
 export('broken.html', '--combat-evidence')
+from tests.test_status_cli import status_sample
+a, b = status_sample()
+p = d / 'lifetime.0.vgr'
+p.write_bytes(a)
+p.with_name('lifetime.1.vgr').write_bytes(b)
+export('status.html', '--status-evidence')
+p.with_name('lifetime.1.vgr').write_bytes(b + b'x')
+export('status-cut.html', '--status-evidence')
 `;
 
 async function test(browser, dir, width) {
@@ -318,6 +326,67 @@ async function test(browser, dir, width) {
     await go('broken.html', '#record=9');
     await at(9);
     assert((await el('#body').textContent()).includes('계산을 보류'));
+    await fit();
+    await go('status.html');
+    await at(21);
+    assert.equal(await el('[data-tab="status"]').getAttribute('aria-pressed'), 'true');
+    const selector = '[aria-label="대조할 상태 키"]';
+    assert.equal(await el(selector).inputValue(), '0');
+    assert((await el('.status-observation').textContent()).includes('다른 키 시간값'));
+    await fit();
+    await run('[data-status-jump="timer"]');
+    await at(9);
+    await run('[data-status-jump="earlier"]');
+    await at(5);
+    await run('[data-status-jump="close"]');
+    await at(21);
+    await run('[aria-label="다음 키"]');
+    assert.equal(await el(selector).inputValue(), '1');
+    assert((await el('.status-observation').textContent()).includes('0443 수량 대입'));
+    await run('[data-status-jump="repeat"]');
+    await at(20);
+    await run('[data-status-jump="prior"]');
+    await at(21);
+    assert.equal(await el(selector).inputValue(), '1');
+    await el(selector).selectOption('0');
+    await el('.status-scope').selectOption('status-quantity');
+    assert.equal(await el(selector).inputValue(), '1');
+    assert.equal(await el(selector + ' option').count(), 1);
+    await el('.status-scope').selectOption('all');
+    await run('[data-status-filter="status-mismatch"]');
+    await at(21);
+    assert.equal(await el(selector).inputValue(), '1');
+    await run('[data-status-jump="previous"]');
+    await at(7);
+    await run('[data-status-jump="opening"]');
+    await at(6);
+    await run('[data-status-jump="next"]');
+    await at(7);
+    await run('[data-status-filter="source-review"]');
+    await at(13);
+    assert((await el('#body').textContent()).includes('단일 참조'));
+    await run('[data-status-jump="input"]');
+    await at(12);
+    await run('[data-status-jump="later"]');
+    await at(13);
+    await fit();
+    const sourceDownload = page.waitForEvent('download');
+    await run('#save');
+    const saved = JSON.parse(fs.readFileSync(await (await sourceDownload).path(), 'utf8'));
+    assert.equal(saved.status_evidence.source.candidate_equal, true);
+    assert.equal(saved.combat.source_check.equal, false);
+    assert.equal(saved.status_evidence.source.crossing, 8);
+    assert.equal(saved.wire_hex, undefined);
+    await run('[data-tab="combat"]');
+    assert.equal(await el('[data-tab="combat"]').getAttribute('aria-pressed'), 'true');
+    await el('#group').selectOption('status-marker');
+    await at(11);
+    assert((await el('#body').textContent()).includes('0446 표식'));
+    await run('[data-tab="fields"]');
+    await fit();
+    await go('status-cut.html', '#record=5');
+    await at(5);
+    assert((await el('#body').textContent()).includes('비교를 보류'));
     await fit();
     assert.deepEqual(errors, []);
     console.log('record inspector offline viewport',width,'passed');

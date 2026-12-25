@@ -206,7 +206,28 @@ _extend((0x0410, 22), (*_vector(4), Field('control_byte', 16, 'u8')),
         'detonation prefix / final byte unresolved')
 
 
-def _shape(form, evidence, progression, combat):
+# v5 fields are width-gated independently of older dictionary variants.
+# Preserve the exact half bits even when no finite numeric value exists.
+_STATUS = {}
+for _form in ((0x043e, 22), (0x043f, 34), (0x043f, 38)):
+    _extra = (Field('timer_bits', 8, 'u16'), Field('type_word', 14, 'u16'))
+    if _form[1] != 22:
+        _extra += (Field('quantity_word', 16, 'u16'),)
+    _kind, _fields, _ = _EVIDENCE[_form]
+    _STATUS[_form] = (_kind, tuple(sorted(_fields + _extra, key=lambda f: f.offset)),
+                      'status / repeated header comparison')
+for _opcode, _name, _encoding in ((0x0441, 'timer_operand', 'f32'), (0x0443, 'quantity_word', 'u32'),
+                                  (0x0445, 'marker_word', 'u32'), (0x0446, 'marker_word', 'u32'),
+                                  (0x0447, 'subtract_word', 'u32')):
+    _STATUS[_opcode, 14] = ('status_update_words', (_PAIR[0], Field('status_key', 4, 'status'),
+                                                    Field(_name, 8, _encoding)),
+                            'status / same-section edit comparison')
+
+
+def _shape(form, evidence, progression, combat, status):
+    if status and form in _STATUS:
+        return _STATUS[form]
+    combat = combat or status
     if combat and form in _COMBAT:
         return _COMBAT[form]
     if (progression or combat) and form in _PROGRESSION:
@@ -224,9 +245,9 @@ def _reference():
             for e in atlas['events']}
 
 
-def layout(opcode, width, *, evidence=False, progression=False, combat=False):
-    kind, fields, source = _shape((opcode, width), evidence, progression, combat)
-    name, status, family, lengths = _reference().get(opcode, (None, 'outside_reference', None, set()))
+def layout(opcode, width, *, evidence=False, progression=False, combat=False, status=False):
+    kind, fields, source = _shape((opcode, width), evidence, progression, combat, status)
+    name, ref_status, family, lengths = _reference().get(opcode, (None, 'outside_reference', None, set()))
     unparsed = []
     offset = 0
     for field in fields:
@@ -236,25 +257,27 @@ def layout(opcode, width, *, evidence=False, progression=False, combat=False):
     if offset < width:
         unparsed.append([offset, width])
     result = dict(opcode=opcode, payload_length=width, kind=kind, source=source,
-                reference_name=name, reference_family=family, reference_status=status, historical_length=width in lengths,
+                reference_name=name, reference_family=family, reference_status=ref_status, historical_length=width in lengths,
                 fields=[dict(name=f.name, start=f.offset, end=f.end, encoding=f.encoding) for f in fields],
                 unparsed=unparsed)
-    if ((combat and (opcode, width) in _COMBAT)
+    combat = combat or status
+    if ((status and (opcode, width) in _STATUS)
+            or (combat and (opcode, width) in _COMBAT)
             or ((progression or combat) and (opcode, width) in _PROGRESSION)
             or ((evidence or progression or combat) and (opcode, width) in _EVIDENCE)):
         result['projection'] = 'wire_candidate'
     return result
 
 
-def wire_fields(form, *, evidence=False, progression=False, combat=False):
-    return _shape(form, evidence, progression, combat)[1]
+def wire_fields(form, *, evidence=False, progression=False, combat=False, status=False):
+    return _shape(form, evidence, progression, combat, status)[1]
 
 
-def project(record: VGRRecord, fields, alias, *, evidence=False, progression=False, combat=False):
+def project(record: VGRRecord, fields, alias, *, evidence=False, progression=False, combat=False, status=False):
     """Return wire values aligned to a variant's fields, omitting raw identifiers."""
     if (record.content_length != 2 + len(record.payload)
             or fields != wire_fields((record.opcode, len(record.payload)), evidence=evidence,
-                                     progression=progression, combat=combat)):
+                                     progression=progression, combat=combat, status=status)):
         raise ValueError('fields require an exact wire layout')
     native = decode_fields(record) if record.opcode in _NATIVE else {}
     values = []

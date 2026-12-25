@@ -13,6 +13,7 @@ from vg.analysis.record_progression import IntervalChecks
 from vg.analysis.record_fields import REFERENCES, TYPES, layout, project, wire_fields
 from vg.analysis.record_links import LinkIndex, WireTracker, TRACKED as LINK_OPS
 from vg.analysis.snapshot_vectors import VectorIndex
+from vg.analysis.status_evidence import StatusEvidence
 from vg.analysis.structure_trace import StructureTrace, TRACKED as MAP_OPS
 from vg.core.native_query import AuditedFrames
 from vg.core.replay_input import ReplayInputError, numbered_sections
@@ -27,6 +28,11 @@ SCHEMA = 'decoder_v2.record_inspection.v1'
 EXTENDED_SCHEMA = 'decoder_v2.record_inspection.v2'
 PROGRESSION_SCHEMA = 'decoder_v2.record_inspection.v3'
 COMBAT_SCHEMA = 'decoder_v2.record_inspection.v4'
+STATUS_SCHEMA = 'decoder_v2.record_inspection.v5'
+STATUS_GROUPS = (
+    'status-anchor', 'status-edit', 'status-marker', 'status-check', 'status-renewal', 'status-quantity',
+    'status-presence-miss', 'status-marker-repeat', 'status-mismatch', 'status-held', 'source-input', 'delayed-source', 'source-singleton', 'source-review',
+)
 COMBAT_GROUPS = {
     'hp-observed': 'observation', 'hp-step': 'step', 'hp-change': 'changed', 'hp-check': 'check',
     'zero-crossing': 'crossing', 'source-check': 'source_check', 'play': 'play',
@@ -42,7 +48,9 @@ PROGRESSION_GROUPS = {
 class Inspection:
     """An immutable input snapshot plus local indexes. No client or network."""
 
-    def __init__(self, start: Path | str, *, packed=False, evidence=False, progression=False, combat=False):
+    def __init__(self, start: Path | str, *, packed=False, evidence=False, progression=False, combat=False,
+                 status=False):
+        combat = combat or status
         progression = progression or combat
         evidence = evidence or progression
         self.evidence = evidence
@@ -86,7 +94,7 @@ class Inspection:
         self.turrets = StructureTrace(self.book.clock.valid) if evidence else None
         self.vectors = VectorIndex(self.state.labels, self.state.profiles) if evidence else None
         self.intervals = IntervalChecks(self.state.xp.players) if evidence else None
-        self.training = self.combat = None
+        self.training = self.combat = self.status = None
         if progression:
             unavailable = None if self.book.clock.valid else 'invalid_record_order'
             identities = {}
@@ -98,10 +106,14 @@ class Inspection:
             if combat:
                 self.schema = COMBAT_SCHEMA
                 self.combat = CombatEvidence(self.state.xp.players, identities=identities, unavailable=unavailable)
+                if status:
+                    self.schema = STATUS_SCHEMA
+                    self.status = StatusEvidence(self.combat)
         self.links = None
         if evidence and self.book.clock.valid:
             self.links = LinkIndex(len(self.book))
             tracker = WireTracker()
+            observer = self.status or self.combat
             gaps = set(self.book.gaps)
             for seq, (section, record) in enumerate(frames.query.records()):
                 if record.offset == 0:
@@ -116,15 +128,15 @@ class Inspection:
                     self.vectors.observe(seq, record)
                 if self.training:
                     self.training.observe(seq, section, record, self.state.xp.trace.get(seq, ()), gap=seq in gaps)
-                if self.combat:
-                    self.combat.observe(seq, section, record, gap=seq in gaps, training=self.training)
+                if observer:
+                    observer.observe(seq, section, record, gap=seq in gaps, training=self.training)
                 if seq in self.state.xp.trace:
                     self.intervals.observe(seq, record)
                 if record.opcode in LINK_OPS:
                     self.links.store(seq, tracker.observe(seq, record))
                 if record.opcode in MAP_OPS or self.turrets.pending:
                     self.turrets.observe(seq, record)
-        self._profile = dict(evidence=evidence, progression=progression, combat=combat)
+        self._profile = dict(evidence=evidence, progression=progression, combat=combat, status=status)
         self.layouts = [layout(*form, **self._profile) for form in self.book.forms]
         self.fields = [wire_fields(form, **self._profile) for form in self.book.forms]
         # First encounter in wire order gives deterministic, recording-local
@@ -236,6 +248,8 @@ class Inspection:
             summary['progression_evidence'] = self.training.summary()
         if self.combat:
             summary['combat_evidence'] = self.combat.summary()
+        if self.status:
+            summary['status_evidence'] = self.status.summary()
         return summary
 
     def row(self, seq: int, *, snapshot=False, raw=False):
@@ -282,9 +296,53 @@ class Inspection:
                 row.update(combat_before=self.combat.seek(seq, before=True), combat_after=self.combat.seek(seq))
         if snapshot:
             row.update(before=self.state.fields.seek(seq, before=True), after=self.state.fields.seek(seq))
+        if self.status and seq in self.status.rows:
+            row['status_evidence'] = self.status.rows[seq]
         if raw:
             row['wire_hex'] = self.book.wire(seq).hex()
         return row
+
+    def status_groups(self, seq):
+        evidence = self.status.rows.get(seq)
+        if not evidence:
+            return set()
+        groups = set()
+        if 'input' in evidence:
+            groups.add('source-input')
+        if 'source' in evidence:
+            check = evidence['source']
+            if check['delay'] > 0:
+                groups.add('delayed-source')
+            if check['status'] == 'singleton':
+                groups.add('source-singleton')
+            if not check['original_equal'] or check['candidate_equal'] is False:
+                groups.add('source-review')
+        if 'status' in evidence:
+            word = evidence['status']
+            if word['role'] in ('signal', 'header'):
+                groups.add('status-anchor')
+            elif word['role'] in ('marker_445', 'marker_446'):
+                groups.add('status-marker')
+            elif word['role'] != 'unknown':
+                groups.add('status-edit')
+            if word['reason']:
+                groups.add('status-held')
+        for check in evidence.get('window', ()):
+            groups.add('status-check')
+            if check['reason']:
+                groups.add('status-held')
+            timer = check.get('timer', {})
+            if timer and timer['predict_repeat'] != (check['repeat'] is not None):
+                groups.add('status-presence-miss')
+            if check['repeat'] is not None and check['group'] not in ('plain', 'edited'):
+                groups.add('status-marker-repeat')
+            if timer.get('rule') == 'renewal':
+                groups.add('status-renewal')
+            if 'quantity' in check:
+                groups.add('status-quantity')
+            if timer.get('close') is False or check.get('quantity', {}).get('equal') is False:
+                groups.add('status-mismatch')
+        return groups
 
     def combat_match(self, seq, group):
         row = self.combat.rows.get(seq, {})
@@ -312,8 +370,10 @@ class Inspection:
             a, b = self.book.tick_bounds(tick)
             start, stop = max(start, a), min(stop, b)
         if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret', 'linked', 'drift',
-                          *PROGRESSION_GROUPS, *COMBAT_GROUPS):
+                          *PROGRESSION_GROUPS, *COMBAT_GROUPS, *STATUS_GROUPS):
             raise ValueError('unknown group')
+        if group in STATUS_GROUPS and not self.status:
+            raise ValueError('filter needs status evidence')
         if group in COMBAT_GROUPS and not self.combat:
             raise ValueError('filter needs combat evidence')
         if group in PROGRESSION_GROUPS and not self.training:
@@ -332,6 +392,8 @@ class Inspection:
             if self.book.codes[seq] not in valid:
                 continue
             if group in PROGRESSION_GROUPS and not self.training.rows.get(seq, {}).get(PROGRESSION_GROUPS[group]):
+                continue
+            if group in STATUS_GROUPS and group not in self.status_groups(seq):
                 continue
             if group in COMBAT_GROUPS and not self.combat_match(seq, group):
                 continue

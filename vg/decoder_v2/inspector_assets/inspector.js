@@ -35,6 +35,7 @@ function applyFilters(keep = false) {
   const group = $('group').value, variantId = $('variant').value;
   if (advancement && profileFilters.has(group)) tab = 'advancement';
   if (combat && combat.flags.has(group)) tab = 'combat';
+  if (meta.status_evidence && Object.hasOwn(statusNames, group)) tab = 'status'; // @status-only
   const family = $('family').value, key = $('metric').value;
   const metric = key ? bitFor(key) : 0;
   const query = $('ref').value.trim().toUpperCase();
@@ -354,6 +355,7 @@ async function init() {
   });
   if (advancement) tab = 'advancement';
   if (combat) tab = 'combat';
+  if (meta.status_evidence) tab = 'status'; // @status-only
   const opening = combat?.first ?? (advancement ? firstGrant : undefined);
   const initial = fromUrl ? Number(fromUrl[1]) : opening ?? flags.findIndex(f => f & STATE);
   exact(initial >= 0 && initial < total ? initial : 0);

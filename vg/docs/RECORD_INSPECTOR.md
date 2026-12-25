@@ -23,6 +23,10 @@ The inspector reads the source files without starting a game or a server.
 출처를 비교하세요. 시전 성공, 적중과 킬 귀속은 미확정입니다. 이 옵션은 v3를
 포함하고 v4 형식을 사용합니다.
 
+[상태 키와 지연 출처 대조](STATUS_EVIDENCE.md)는 `--status-evidence`로 엽니다.
+**상태·출처**에서 기준 키, 뒤이은 신호, 다음 헤더와 지연 사망 참조를 따라가세요.
+v4를 포함하는 v5 형식입니다. 상태의 실제 제거와 효과 지속 시간은 미확정입니다.
+
 ## 빠른 시작
 
 ```sh

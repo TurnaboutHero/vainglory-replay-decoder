@@ -6,7 +6,7 @@ from pathlib import Path
 from string import Template
 import struct
 
-from .record_inspection import COMBAT_GROUPS
+from .record_inspection import COMBAT_GROUPS, STATUS_GROUPS
 from .timeline_view import _data, _digest
 
 
@@ -25,6 +25,27 @@ def _encode(data):
     return base64.b64encode(gzip.compress(data, compresslevel=4, mtime=0)).decode('ascii')
 
 
+def _navigation(rows):
+    """Future links are navigation hints only, kept out of exported evidence."""
+    links = {}
+    for n, row in rows.items():
+        word = row.get('status')
+        if word and word.get('signature_prior') is not None:
+            links.setdefault(word['signature_prior'], {})['signal'] = n
+        if word and 'previous' in word:
+            links.setdefault(word['previous'], {})['next'] = n
+        for i, check in enumerate(row.get('window', ())):
+            for key in ('opening', 'previous'):
+                links.setdefault(check[key], {})['close'] = [n, i]
+            if check['repeat'] is not None:
+                links.setdefault(check['repeat'], {})['prior'] = [n, i]
+        event = row.get('source')
+        if event and event['first'] is not None:
+            for key in ('first', 'last'):
+                links.setdefault(event[key], {})['later'] = n
+    return links
+
+
 def package(x, *, raw=False):
     """Fixed-width search directory, sparse columns and lazy wire-value pages."""
     book = x.book
@@ -36,6 +57,11 @@ def package(x, *, raw=False):
     meta['framing_issues'] = [dict(issue, section=str(issue['section'])) for issue in book.issues]
     entry = _COMBAT if x.combat else _EXTENDED if x.evidence else _DIRECTORY
     combat_counts = dict.fromkeys(COMBAT_GROUPS, 0)
+    status_counts = dict.fromkeys(STATUS_GROUPS, 0)
+    links = _navigation(x.status.rows) if x.status else {}
+    first_status = {}
+    if 1 + len(COMBAT_GROUPS) + len(STATUS_GROUPS) > 32:
+        raise ValueError('directory flag overflow')
     first = None
     checks = {}
     directory = bytearray(entry.size * len(book))
@@ -70,10 +96,22 @@ def package(x, *, raw=False):
                         if first is None and combat.get('player'):
                             first = n
                 payload.extend((combat, timing))
+                if x.status:
+                    status = x.status.rows.get(n)
+                    if status:
+                        groups = x.status_groups(n)
+                        for bit, group in enumerate(STATUS_GROUPS, 1 + len(COMBAT_GROUPS)):
+                            if group in groups:
+                                refs[-1] |= 1 << bit
+                                status_counts[group] += 1
+                                first_status.setdefault(group, n)
+                    payload.extend((status, links.get(n)))
             entry.pack_into(directory, n * entry.size, book.codes[n], bits, *refs)
             values.append(payload)
         pages.append(_encode(values))
     extra = {}
+    if x.status:
+        extra['status'] = _encode(dict(counts=list(status_counts.items()), first=first_status))
     if x.combat:
         extra['combat'] = _encode(dict(history=x.combat.history, starts=[[i] for i in x.combat.starts],
                                        counts=list(combat_counts.items()), first=first, checks=checks))
@@ -94,7 +132,12 @@ def package(x, *, raw=False):
 
 def render(x, *, raw=False):
     def asset(filename):
-        return (ASSETS / filename).read_text(encoding='utf-8')
+        source = (ASSETS / filename).read_text(encoding='utf-8')
+        # Omit optional hook lines to retain the exact v1-v4 script and CSP hashes.
+        if not x.status and filename.endswith('.js'):
+            source = ''.join(line for line in source.splitlines(keepends=True)
+                             if not line.rstrip().endswith('// @status-only'))
+        return source
 
     style = asset('inspector.css')
     scripts = ['index.js', 'detail.js', 'evidence.js']
@@ -104,6 +147,9 @@ def render(x, *, raw=False):
     if x.combat:
         style += asset('combat.css')
         scripts.append('combat.js')
+    if x.status:
+        style += asset('status.css')
+        scripts.append('status.js')
     scripts.append('inspector.js')
     script = "(() => {\n'use strict';\n" + '\n'.join(
         asset(f) for f in scripts) + '\n})();'
