@@ -27,6 +27,9 @@ The inspector reads the source files without starting a game or a server.
 **상태·출처**에서 기준 키, 뒤이은 신호, 다음 헤더와 지연 사망 참조를 따라가세요.
 v4를 포함하는 v5 형식입니다. 상태의 실제 제거와 효과 지속 시간은 미확정입니다.
 
+`--transition-evidence`는 v5를 포함하는 v6 형식입니다.
+[키 교체와 시간값 대조](STATUS_TRANSITIONS.md)에서 기존·추가 기준과 반례를 함께 볼 수 있습니다.
+
 ## 빠른 시작
 
 ```sh
