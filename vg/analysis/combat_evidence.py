@@ -11,6 +11,7 @@ import struct
 
 from .combat_pools import observed
 from .combat_subject import Subject
+from .combat_timing import PoolTiming
 from .combat_projectiles import FORMS, ProjectileChecks
 
 _SPAWNS = {0x03f2: (122, 126), 0x03f3: (746, 750)}
@@ -35,6 +36,7 @@ class CombatEvidence:
         self.unavailable = unavailable
         self.retain = retain
         self.counts = Counter()
+        self.timing = PoolTiming(retain)
         self.shots = ProjectileChecks(self.counts, retain)
         self.rows = {}
         self.history = defaultdict(list)
@@ -47,7 +49,7 @@ class CombatEvidence:
 
     def summary(self):
         return dict(scope='adjacent_words_and_same_section_reference_checks',
-                    unavailable=self.unavailable, counts=dict(self.counts),
+                    timing=self.timing.summary(), unavailable=self.unavailable, counts=dict(self.counts),
                     unpaired={k: self.counts[k + '.forecasts'] - self.counts[k + '.source_checks']
                               for k in ('hero', 'entity')}, applied_damage=None, applied_healing=None,
                     impact_assignment=None, cast_success=None, kill_credit=None, winner=None)
@@ -76,6 +78,7 @@ class CombatEvidence:
         if self.retain:
             self.rows[seq] = dict(review=reason)
         if actor is None:
+            self.timing.stop(None)
             self.shots.begin()
             self._recent.clear()
             self._actors.clear()
@@ -86,6 +89,8 @@ class CombatEvidence:
         self._prior.pop(actor, None)
         subject = self._actors.get(actor)
         if subject:
+            if subject.player:
+                self.timing.stop(subject.player)
             subject.stop()
             self._point(seq, subject)
             if self.retain:
@@ -94,7 +99,7 @@ class CombatEvidence:
             self._seen.add(actor)
             self._actors.pop(actor, None)
 
-    def _spawn(self, seq, op, p):
+    def _spawn(self, seq, op, p, time, training):
         if len(p) not in _SPAWNS[op]:
             return self._barrier(seq, 'spawn_width', _word(p, 8) if len(p) >= 12 else None, detach=True)
         who = _word(p, 8)
@@ -129,6 +134,7 @@ class CombatEvidence:
             if not 0 <= hp < math.inf:
                 return self._barrier(seq, 'entity_values', who)
             item.start((hp,), control=control if 0 <= control < math.inf else None)
+        self.timing.anchor(self._section, time, item, previous, training)
         self.counts[item.family + '.observations'] += 1
         compared = None
         if previous and (hero or len(p) == 122):
@@ -177,6 +183,7 @@ class CombatEvidence:
             return self._barrier(seq, 'invalid_arithmetic', who)
         if reason:
             return self._barrier(seq, reason, who)
+        self.timing.advance(item.player, time, op, p)
         src = crossing = None
         group = item.family
         if op == 0x041e:
@@ -206,9 +213,10 @@ class CombatEvidence:
                 row['crossing'] = crossing
             self._point(seq, item)
 
-    def observe(self, seq, section, record, *, gap=False):
+    def observe(self, seq, section, record, *, gap=False, training=None):
         if self.unavailable:
             return
+        self.timing.boundary(seq, section, record.timestamp, gap)
         if self._section != section:
             adjacent = self._section is not None and section == self._section + 1
             self._prior = self._actors if adjacent and not gap else {}
@@ -223,7 +231,7 @@ class CombatEvidence:
         if op not in TRACKED:
             return
         if op in _SPAWNS:
-            return self._spawn(seq, op, p)
+            return self._spawn(seq, op, p, record.timestamp, training)
         if op in FORMS:
             row = self.shots.propose(seq, record.timestamp, op, p, self._actors)
             if row:

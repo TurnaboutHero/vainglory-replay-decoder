@@ -31,6 +31,7 @@ COMBAT_GROUPS = {
     'hp-observed': 'observation', 'hp-step': 'step', 'hp-change': 'changed', 'hp-check': 'check',
     'zero-crossing': 'crossing', 'source-check': 'source_check', 'play': 'play',
     'projectile': 'projectile', 'impact-test': 'challenge', 'combat-review': 'review',
+    'hp-timing': 'timing', 'timing-distinct': 'distinct', 'combat-mismatch': 'mismatch',
 }
 PROGRESSION_GROUPS = {
     'skills': 'skill', 'profile': 'checks', 'progression-review': 'review', 'unexplained': 'unexplained',
@@ -116,7 +117,7 @@ class Inspection:
                 if self.training:
                     self.training.observe(seq, section, record, self.state.xp.trace.get(seq, ()), gap=seq in gaps)
                 if self.combat:
-                    self.combat.observe(seq, section, record, gap=seq in gaps)
+                    self.combat.observe(seq, section, record, gap=seq in gaps, training=self.training)
                 if seq in self.state.xp.trace:
                     self.intervals.observe(seq, record)
                 if record.opcode in LINK_OPS:
@@ -275,6 +276,8 @@ class Inspection:
         if self.combat:
             if seq in self.combat.rows:
                 row['combat'] = self.combat.rows[seq]
+            if seq in self.combat.timing.rows:
+                row['pool_timing'] = self.combat.timing.rows[seq]
             if snapshot:
                 row.update(combat_before=self.combat.seek(seq, before=True), combat_after=self.combat.seek(seq))
         if snapshot:
@@ -282,6 +285,18 @@ class Inspection:
         if raw:
             row['wire_hex'] = self.book.wire(seq).hex()
         return row
+
+    def combat_match(self, seq, group):
+        row = self.combat.rows.get(seq, {})
+        if group == 'hp-change':
+            return row.get('step', {}).get('changed', False)
+        if group == 'hp-timing':
+            return seq in self.combat.timing.rows
+        if group == 'timing-distinct':
+            return any(v['distinct'] for v in self.combat.timing.rows.get(seq, ()))
+        if group == 'combat-mismatch':
+            return row.get('review') in ('snapshot_mismatch', 'source_mismatch')
+        return COMBAT_GROUPS[group] in row
 
     def select(self, *, start=0, stop=None, section=None, tick=None, opcodes=(), payload_length=None,
                kind=None, group=None, reference=None, family=None, state_field=None, index=None):
@@ -318,13 +333,8 @@ class Inspection:
                 continue
             if group in PROGRESSION_GROUPS and not self.training.rows.get(seq, {}).get(PROGRESSION_GROUPS[group]):
                 continue
-            if group in COMBAT_GROUPS:
-                combat = self.combat.rows.get(seq, {})
-                if group == 'hp-change':
-                    if not combat.get('step', {}).get('changed'):
-                        continue
-                elif COMBAT_GROUPS[group] not in combat:
-                    continue
+            if group in COMBAT_GROUPS and not self.combat_match(seq, group):
+                continue
             if group == 'drift':
                 window = self.intervals.rows.get(seq)
                 if (not window or all(window['equal'])) and not any(
