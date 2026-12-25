@@ -8,6 +8,8 @@ function clearInputs() {
   for (const id of ['group', 'variant', 'ref', 'metric', 'family']) $(id).value = '';
 }
 function filterMatches(n, group) {
+  if (advancement && profileFilters.has(group))
+    return Boolean(advancement.rows.get(n)?.[profileFilters.get(group)[1]]);
   switch (group) {
     case 'drift': return hasDrift(n);
     case 'turret': return actions?.has(n);
@@ -26,6 +28,7 @@ function filterMatches(n, group) {
 }
 function applyFilters(keep = false) {
   const group = $('group').value, variantId = $('variant').value;
+  if (advancement && profileFilters.has(group)) tab = 'advancement';
   const family = $('family').value, key = $('metric').value;
   const metric = key ? bitFor(key) : 0;
   const query = $('ref').value.trim().toUpperCase();
@@ -327,7 +330,9 @@ async function init() {
   });
   density();
   const fromUrl = /^#record=(\d+)$/.exec(location.hash);
-  const initial = fromUrl ? Number(fromUrl[1]) : flags.findIndex(f => f & STATE);
+  if (advancement) tab = 'advancement';
+  const opening = advancement ? firstGrant : undefined;
+  const initial = fromUrl ? Number(fromUrl[1]) : opening ?? flags.findIndex(f => f & STATE);
   exact(initial >= 0 && initial < total ? initial : 0);
 }
 init().catch(() => {

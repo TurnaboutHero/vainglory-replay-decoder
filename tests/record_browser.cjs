@@ -53,6 +53,14 @@ p = d / 'packed.0.vgr'
 p.write_bytes(block() + block(1))
 export('packed.html', '--packed')
 (d/'boundary').write_text(str(len(block())), encoding='ascii')
+from tests.test_progression_evidence import hero as baseline, grant, step, close
+p = d / 'progression.0.vgr'
+p.write_bytes(anchor(0, 0) + roster(7) + roster(8) + baseline() + baseline(actor=8))
+# Both players close at #10, but the action observed at #9 belongs to P2.
+p.with_name('progression.1.vgr').write_bytes(
+    anchor(1, 1) + baseline(1) + baseline(1, actor=8, ranks=(0,0,1), xp=1)
+    + step(1, actor=8) + grant(1, actor=8) + close(2))
+export('progression.html', '--progression-evidence')
 `;
 
 async function test(browser, dir, width) {
@@ -190,6 +198,31 @@ async function test(browser, dir, width) {
     assert((await el('#facts').textContent()).includes('파일 내 오프셋'));
     await jump('physical',boundary+1);
     assert((await el('#notice').textContent()).includes('시작 위치'));
+    await fit();
+    await go('progression.html');
+    await at(9);
+    assert.equal(await el('.picker .token').textContent(), 'P2');
+    assert((await el('.target-slot').textContent()).includes('번호 8'));
+    await fit();
+    await run('.witness button[title="#10"]');
+    await at(10);
+    assert.equal(await el('.picker .token').textContent(), 'P2');
+    assert.equal(await el('#body table').count(), 2);
+    assert((await el('#body').textContent()).includes('묶음 끝'));
+    const file = page.waitForEvent('download');
+    await run('#save');
+    const check = JSON.parse(fs.readFileSync(await (await file).path(), 'utf8'));
+    assert.equal(check.advancement_before.profile, 'unobserved');
+    assert.equal(check.advancement_after.profile, 'wide_tick');
+    assert.deepEqual(check.advancement.checks[1].ranks.wide_tick_sources, [9]);
+    await run('.witness button[title="#9"]');
+    await at(9);
+    await el('#group').selectOption('profile');
+    await at(10);
+    await el('#group').selectOption('progression-review');
+    await page.waitForSelector('#detail', {state:'hidden'});
+    await el('#group').selectOption('skills');
+    await at(3);
     await fit();
     assert.deepEqual(errors, []);
     console.log('record inspector offline viewport',width,'passed');
