@@ -7,6 +7,7 @@ import hashlib
 from pathlib import Path
 import struct
 
+from vg.analysis.combat_evidence import CombatEvidence
 from vg.analysis.progression_evidence import ProgressionEvidence
 from vg.analysis.record_progression import IntervalChecks
 from vg.analysis.record_fields import REFERENCES, TYPES, layout, project, wire_fields
@@ -25,6 +26,12 @@ from .timeline_checks import MAX_GAP_SECONDS
 SCHEMA = 'decoder_v2.record_inspection.v1'
 EXTENDED_SCHEMA = 'decoder_v2.record_inspection.v2'
 PROGRESSION_SCHEMA = 'decoder_v2.record_inspection.v3'
+COMBAT_SCHEMA = 'decoder_v2.record_inspection.v4'
+COMBAT_GROUPS = {
+    'hp-observed': 'observation', 'hp-step': 'step', 'hp-change': 'changed', 'hp-check': 'check',
+    'zero-crossing': 'crossing', 'source-check': 'source_check', 'play': 'play',
+    'projectile': 'projectile', 'impact-test': 'challenge', 'combat-review': 'review',
+}
 PROGRESSION_GROUPS = {
     'skills': 'skill', 'profile': 'checks', 'progression-review': 'review', 'unexplained': 'unexplained',
     'synchronous-xp': 'synchronous_xp',
@@ -34,7 +41,8 @@ PROGRESSION_GROUPS = {
 class Inspection:
     """An immutable input snapshot plus local indexes. No client or network."""
 
-    def __init__(self, start: Path | str, *, packed=False, evidence=False, progression=False):
+    def __init__(self, start: Path | str, *, packed=False, evidence=False, progression=False, combat=False):
+        progression = progression or combat
         evidence = evidence or progression
         self.evidence = evidence
         self.schema = PROGRESSION_SCHEMA if progression else EXTENDED_SCHEMA if packed or evidence else SCHEMA
@@ -77,7 +85,7 @@ class Inspection:
         self.turrets = StructureTrace(self.book.clock.valid) if evidence else None
         self.vectors = VectorIndex(self.state.labels, self.state.profiles) if evidence else None
         self.intervals = IntervalChecks(self.state.xp.players) if evidence else None
-        self.training = None
+        self.training = self.combat = None
         if progression:
             unavailable = None if self.book.clock.valid else 'invalid_record_order'
             identities = {}
@@ -86,6 +94,9 @@ class Inspection:
                     identities[profile['key']] = (player.definition_index, profile['team'])
             self.training = ProgressionEvidence(self.state.xp.players, identities=identities,
                                                 unavailable=unavailable)
+            if combat:
+                self.schema = COMBAT_SCHEMA
+                self.combat = CombatEvidence(self.state.xp.players, identities=identities, unavailable=unavailable)
         self.links = None
         if evidence and self.book.clock.valid:
             self.links = LinkIndex(len(self.book))
@@ -104,14 +115,17 @@ class Inspection:
                     self.vectors.observe(seq, record)
                 if self.training:
                     self.training.observe(seq, section, record, self.state.xp.trace.get(seq, ()), gap=seq in gaps)
+                if self.combat:
+                    self.combat.observe(seq, section, record, gap=seq in gaps)
                 if seq in self.state.xp.trace:
                     self.intervals.observe(seq, record)
                 if record.opcode in LINK_OPS:
                     self.links.store(seq, tracker.observe(seq, record))
                 if record.opcode in MAP_OPS or self.turrets.pending:
                     self.turrets.observe(seq, record)
-        self.layouts = [layout(*form, evidence=evidence, progression=progression) for form in self.book.forms]
-        self.fields = [wire_fields(form, evidence=evidence, progression=progression) for form in self.book.forms]
+        self._profile = dict(evidence=evidence, progression=progression, combat=combat)
+        self.layouts = [layout(*form, **self._profile) for form in self.book.forms]
+        self.fields = [wire_fields(form, **self._profile) for form in self.book.forms]
         # First encounter in wire order gives deterministic, recording-local
         # aliases. A common number in different namespaces never links them.
         self._aliases = {k: {} for k in REFERENCES}
@@ -175,8 +189,7 @@ class Inspection:
         fields = self.fields[self.book.codes[seq]]
         if not fields:
             return []
-        return project(self.book.record(seq), fields, lambda k, n: self.alias(seq, k, n),
-                       evidence=self.evidence, progression=self.training is not None)
+        return project(self.book.record(seq), fields, lambda k, n: self.alias(seq, k, n), **self._profile)
 
     def summary(self, *, raw=False):
         book = self.book
@@ -220,6 +233,8 @@ class Inspection:
             summary['base_levels'] = dict(scope='progression_candidate', latest=self.levels.seek(len(book) - 1))
         if self.training:
             summary['progression_evidence'] = self.training.summary()
+        if self.combat:
+            summary['combat_evidence'] = self.combat.summary()
         return summary
 
     def row(self, seq: int, *, snapshot=False, raw=False):
@@ -257,6 +272,11 @@ class Inspection:
             if snapshot:
                 row.update(advancement_before=self.training.seek(seq, before=True),
                            advancement_after=self.training.seek(seq))
+        if self.combat:
+            if seq in self.combat.rows:
+                row['combat'] = self.combat.rows[seq]
+            if snapshot:
+                row.update(combat_before=self.combat.seek(seq, before=True), combat_after=self.combat.seek(seq))
         if snapshot:
             row.update(before=self.state.fields.seek(seq, before=True), after=self.state.fields.seek(seq))
         if raw:
@@ -277,8 +297,10 @@ class Inspection:
             a, b = self.book.tick_bounds(tick)
             start, stop = max(start, a), min(stop, b)
         if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret', 'linked', 'drift',
-                          *PROGRESSION_GROUPS):
+                          *PROGRESSION_GROUPS, *COMBAT_GROUPS):
             raise ValueError('unknown group')
+        if group in COMBAT_GROUPS and not self.combat:
+            raise ValueError('filter needs combat evidence')
         if group in PROGRESSION_GROUPS and not self.training:
             raise ValueError('filter needs progression evidence')
         if group in ('turret', 'linked', 'drift') and not self.evidence:
@@ -296,6 +318,13 @@ class Inspection:
                 continue
             if group in PROGRESSION_GROUPS and not self.training.rows.get(seq, {}).get(PROGRESSION_GROUPS[group]):
                 continue
+            if group in COMBAT_GROUPS:
+                combat = self.combat.rows.get(seq, {})
+                if group == 'hp-change':
+                    if not combat.get('step', {}).get('changed'):
+                        continue
+                elif COMBAT_GROUPS[group] not in combat:
+                    continue
             if group == 'drift':
                 window = self.intervals.rows.get(seq)
                 if (not window or all(window['equal'])) and not any(
