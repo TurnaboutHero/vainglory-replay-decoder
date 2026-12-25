@@ -27,3 +27,5 @@ No network requests from this prototype (restrictive CSP). Capture/import requir
 `node test_mobile_inbox.mjs` (Node 24 verified; synthetic fixture data only) validates snapshot construction, hash, filename/family matching, gaps, mutation identity, malformed input, and ZIP emission. The test creates a synthetic ZIP beside itself; remove it after inspecting with Python zipfile.
 
 `python test_mobile_inbox.py` requires Playwright and Chromium, and tests actual mobile-viewport file selection, IndexedDB save/reload, deduplication, download, and no network requests. This script was written but the local environment lacks a runnable Chromium, so those browser assertions and physical Android are **not yet verified**. Node core synthetic assertions (14) passed and independent Python ZIP CRC and three original bytes were verified.
+
+Attempted free Playwright Chromium runtime installation in an isolated temporary folder; official CDN returned HTTP 403 repeatedly. No browser UI assertions were executed. Do not interpret the core fixture results as an Android browser acceptance test.
