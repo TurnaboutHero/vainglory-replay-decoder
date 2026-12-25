@@ -9,6 +9,7 @@ import struct
 
 from vg.analysis.record_fields import REFERENCES, TYPES, layout, project, wire_fields
 from vg.analysis.record_links import LinkIndex, WireTracker, TRACKED as LINK_OPS
+from vg.analysis.snapshot_vectors import VectorIndex
 from vg.analysis.structure_trace import StructureTrace, TRACKED as MAP_OPS
 from vg.core.native_query import AuditedFrames
 from vg.core.replay_input import ReplayInputError, numbered_sections
@@ -66,6 +67,7 @@ class Inspection:
         self.state = StateIndex(self.book, state, history)
         self.levels = LevelIndex(self.state.xp) if evidence else None
         self.turrets = StructureTrace(self.book.clock.valid) if evidence else None
+        self.vectors = VectorIndex(self.state.labels, self.state.profiles) if evidence else None
         self.links = None
         if evidence and self.book.clock.valid:
             self.links = LinkIndex(len(self.book))
@@ -74,10 +76,13 @@ class Inspection:
             for seq, (section, record) in enumerate(frames.query.records()):
                 if record.offset == 0:
                     self.turrets.begin(seq, section)
+                    self.vectors.begin()
                     tracker.clear(adjacent=seq > 0)
                 if seq in gaps:
                     self.turrets.stop(seq, 'record_gap')
                     tracker.clear()
+                if record.opcode in (0x03f2, 0x03f3, 0x040b):
+                    self.vectors.observe(seq, record)
                 if record.opcode in LINK_OPS:
                     self.links.store(seq, tracker.observe(seq, record))
                 if record.opcode in MAP_OPS or self.turrets.pending:
@@ -186,6 +191,8 @@ class Inspection:
                 scope='earlier_numeric_matches_only', counts=dict(self.links.counts),
                 references=[dict(variant=v, fields=fields) for v, fields in self.prefix_checks.items()])
             summary['turrets'] = self.turrets.summary()
+            summary['hero_vectors'] = dict(scope='section_snapshot_only', position_verified=False,
+                                           checks=dict(self.vectors.checks))
             summary['base_levels'] = dict(scope='progression_candidate', latest=self.levels.seek(len(book) - 1))
         return summary
 
@@ -212,6 +219,8 @@ class Inspection:
             if seq in self.turrets.actions:
                 row['turret_action'] = self.turrets.actions[seq]
             if snapshot:
+                start = self.book.sections[position.section].start
+                row['vector_samples'] = self.vectors.seek(seq, start, self.book.gaps)
                 row.update(level_before=self.levels.seek(seq, before=True), level_after=self.levels.seek(seq))
                 row.update(turret_before=self.turrets.seek(seq, before=True), turret_after=self.turrets.seek(seq))
         if snapshot:

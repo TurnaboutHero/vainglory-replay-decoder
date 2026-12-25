@@ -133,7 +133,8 @@ for _width in (122, 126):
                   Field('side_byte', 121, 'u8')), 'spawn + motion and map checks')
 for _width in (746, 750):
     _EVIDENCE[0x03f3, _width] = (
-        'hero_snapshot', (*_HERO, Field('motion_key', 745, 'tag')), 'player_state + XP + motion comparison')
+        'hero_snapshot', (*_SPAWN, Field('side_byte', 15, 'u8'), *_vector(18), *_HERO[len(_SPAWN):],
+                          Field('motion_key', 745, 'tag')), 'player_state + XP + component comparison')
 for _form in ((0x043e, 22), (0x043f, 34), (0x043f, 38)):
     _EVIDENCE[_form] = ('status_words', (*_PAIR, Field('status_key', 10, 'status')),
                         'earlier spawn numbers + status-key comparison')
