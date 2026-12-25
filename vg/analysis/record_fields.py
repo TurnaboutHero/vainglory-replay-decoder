@@ -224,7 +224,18 @@ for _opcode, _name, _encoding in ((0x0441, 'timer_operand', 'f32'), (0x0443, 'qu
                             'status / same-section edit comparison')
 
 
-def _shape(form, evidence, progression, combat, status):
+_TRANSITIONS = {}
+for _width in (34, 38):
+    _form = 0x043f, _width
+    _kind, _fields, _ = _STATUS[_form]
+    _TRANSITIONS[_form] = (_kind, _fields + (Field('operand_18', 18, 'f32'), Field('operand_22', 22, 'f32')),
+                           'adjacent status words / unnamed binary32 candidates')
+
+
+def _shape(form, evidence, progression, combat, status, transitions):
+    if transitions and form in _TRANSITIONS:
+        return _TRANSITIONS[form]
+    status = status or transitions
     if status and form in _STATUS:
         return _STATUS[form]
     combat = combat or status
@@ -245,8 +256,9 @@ def _reference():
             for e in atlas['events']}
 
 
-def layout(opcode, width, *, evidence=False, progression=False, combat=False, status=False):
-    kind, fields, source = _shape((opcode, width), evidence, progression, combat, status)
+def layout(opcode, width, *, evidence=False, progression=False, combat=False, status=False, transitions=False):
+    status = status or transitions
+    kind, fields, source = _shape((opcode, width), evidence, progression, combat, status, transitions)
     name, ref_status, family, lengths = _reference().get(opcode, (None, 'outside_reference', None, set()))
     unparsed = []
     offset = 0
@@ -269,15 +281,16 @@ def layout(opcode, width, *, evidence=False, progression=False, combat=False, st
     return result
 
 
-def wire_fields(form, *, evidence=False, progression=False, combat=False, status=False):
-    return _shape(form, evidence, progression, combat, status)[1]
+def wire_fields(form, *, evidence=False, progression=False, combat=False, status=False, transitions=False):
+    return _shape(form, evidence, progression, combat, status, transitions)[1]
 
 
-def project(record: VGRRecord, fields, alias, *, evidence=False, progression=False, combat=False, status=False):
+def project(record: VGRRecord, fields, alias, *, evidence=False, progression=False, combat=False, status=False, transitions=False):
     """Return wire values aligned to a variant's fields, omitting raw identifiers."""
     if (record.content_length != 2 + len(record.payload)
             or fields != wire_fields((record.opcode, len(record.payload)), evidence=evidence,
-                                     progression=progression, combat=combat, status=status)):
+                                     progression=progression, combat=combat, status=status,
+                                     transitions=transitions)):
         raise ValueError('fields require an exact wire layout')
     native = decode_fields(record) if record.opcode in _NATIVE else {}
     values = []
