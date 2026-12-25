@@ -30,6 +30,7 @@ def _parser():
     p.add_argument('--format', choices=('summary', 'json', 'jsonl', 'html'),
                    help='summary by default, JSON for selectors, JSONL for streaming')
     p.add_argument('-o', '--output', type=Path, help='new file, optional .jsonl.gz compression')
+    p.add_argument('--field-evidence', action='store_true', help='include conditional research projections')
     p.add_argument('--packed', action='store_true',
                    help='inspect a single multi-section file with corroborated repeated headers')
     single = p.add_mutually_exclusive_group()
@@ -45,7 +46,7 @@ def _parser():
     p.add_argument('--opcode', type=_integer, action='append', help='repeatable, e.g. 0x0434')
     p.add_argument('--payload-length', type=_integer)
     p.add_argument('--kind', help='wire layout name from summary')
-    p.add_argument('--group', choices=('opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review'))
+    p.add_argument('--group', choices=('opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret'))
     p.add_argument('--ref', help='exact local alias such as P1, A4, I2')
     p.add_argument('--family', help='exact atlas reference_family, including unparsed layouts')
     p.add_argument('--index', type=_integer, help='wire index for attribute, resource or state bits')
@@ -157,6 +158,8 @@ def main(argv=None):
         p.error('HTML needs -o FILE')
     if a.limit == 0 or (a.format == 'json' and a.limit and a.limit > 1000):
         p.error('use a positive limit, at most 1000 for JSON')
+    if a.group == 'turret' and not a.field_evidence:
+        p.error('turret filter requires --field-evidence')
     if a.file_offset is not None and (not a.packed or a.section is not None):
         p.error('use --file-offset with --packed and without --section')
     if a.index is not None and a.index > 255:
@@ -169,7 +172,7 @@ def main(argv=None):
     if a.format == 'jsonl' and not a.output:
         p.error('streaming export needs -o FILE')
     try:
-        x = Inspection(a.start, packed=a.packed)
+        x = Inspection(a.start, packed=a.packed, evidence=a.field_evidence)
         if a.output:
             with _destination(x, a.output, compress) as file:
                 for chunk in _chunks(x, a):

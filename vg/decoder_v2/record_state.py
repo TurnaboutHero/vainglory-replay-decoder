@@ -164,6 +164,35 @@ def _snapshot(fields, seq, values, record, key, first, seeded):
             fields.note(seq, name, 'checkpoint_disagreement')
 
 
+class LevelIndex:
+    """An as-of view of existing XP evidence. Never repair drift with a later snapshot."""
+
+    def __init__(self, progression):
+        self.columns = {}
+        blocked = set()
+        for seq, events in progression.trace.items():
+            for key, action, values, info in events:
+                if key in blocked:
+                    continue
+                if action == 'stop' or action == 'check' and not all(info):
+                    blocked.add(key)
+                    entry = [seq, None, info if action == 'stop' else 'drift']
+                elif action in ('seed', 'check', 'delta_one', 'base_level_set', 'base_level_add'):
+                    entry = [seq, int(values[0]), action]
+                else:
+                    continue
+                self.columns.setdefault(key, []).append(entry)
+
+    def seek(self, seq, *, before=False):
+        out = {}
+        for key, values in self.columns.items():
+            i = bisect_right(values, seq - int(before), key=_BY_SEQ)
+            if i:
+                source, value, basis = values[i - 1]
+                out[key] = dict(candidate=value, source=source, basis=basis)
+        return out
+
+
 class StateIndex:
     def __init__(self, book, state, history):
         self.fields = FieldHistory(book)

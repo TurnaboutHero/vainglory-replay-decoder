@@ -8,12 +8,13 @@ from pathlib import Path
 import struct
 
 from vg.analysis.record_fields import REFERENCES, layout, project, wire_fields
+from vg.analysis.structure_trace import TRACKED, StructureTrace
 from vg.core.native_query import AuditedFrames
 from vg.core.replay_input import ReplayInputError, numbered_sections
 from vg.core.replay_output import ReportInputs, ReplayOutputError
 from .player_state import _read_player_state, _StateHistory
 from .record_ledger import Ledger
-from .record_state import StateIndex
+from .record_state import LevelIndex, StateIndex
 from .timeline_checks import MAX_GAP_SECONDS
 
 
@@ -24,8 +25,8 @@ EXTENDED_SCHEMA = 'decoder_v2.record_inspection.v2'
 class Inspection:
     """An immutable input snapshot plus local indexes. No client or network."""
 
-    def __init__(self, start: Path | str, *, packed=False):
-        self.schema = EXTENDED_SCHEMA if packed else SCHEMA
+    def __init__(self, start: Path | str, *, packed=False, evidence=False):
+        self.schema = EXTENDED_SCHEMA if packed or evidence else SCHEMA
         self.path = Path(start)
         self.paths = numbered_sections(self.path)
         files = tuple(path for _, path in self.paths)
@@ -61,6 +62,17 @@ class Inspection:
                     raise ReplayOutputError(path, 'source snapshot changed', 'input_changed')
         self.book = Ledger(frames)
         self.state = StateIndex(self.book, state, history)
+        self.levels = LevelIndex(self.state.xp) if evidence else None
+        self.turrets = StructureTrace(self.book.clock.valid) if evidence else None
+        if evidence and self.book.clock.valid:
+            gaps = set(self.book.gaps)
+            for seq, (section, record) in enumerate(frames.query.records()):
+                if record.offset == 0:
+                    self.turrets.begin(seq, section)
+                if seq in gaps:
+                    self.turrets.stop(seq, 'record_gap')
+                if record.opcode in TRACKED or self.turrets.pending:
+                    self.turrets.observe(seq, record)
         self.layouts = [layout(*form) for form in self.book.forms]
         self.fields = [wire_fields(form) for form in self.book.forms]
         # First encounter in wire order gives deterministic, recording-local
@@ -152,6 +164,9 @@ class Inspection:
         if self.packed:
             summary['packed'] = dict(section_offsets=list(self.packed.section_offsets), mode=self.packed.mode,
                                      end_requests=self.packed.end_requests, match_complete=None)
+        if self.turrets:
+            summary['turrets'] = self.turrets.summary()
+            summary['base_levels'] = dict(scope='progression_candidate', latest=self.levels.seek(len(book) - 1))
         return summary
 
     def row(self, seq: int, *, snapshot=False, raw=False):
@@ -171,6 +186,12 @@ class Inspection:
                     field['prior_spawn'] = prior
         if self.packed:
             row['file_offset'] = self.packed.section_offsets[position.section] + position.offset
+        if self.turrets:
+            if seq in self.turrets.actions:
+                row['turret_action'] = self.turrets.actions[seq]
+            if snapshot:
+                row.update(level_before=self.levels.seek(seq, before=True), level_after=self.levels.seek(seq))
+                row.update(turret_before=self.turrets.seek(seq, before=True), turret_after=self.turrets.seek(seq))
         if snapshot:
             row.update(before=self.state.fields.seek(seq, before=True), after=self.state.fields.seek(seq))
         if raw:
@@ -190,8 +211,10 @@ class Inspection:
         if tick is not None:
             a, b = self.book.tick_bounds(tick)
             start, stop = max(start, a), min(stop, b)
-        if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review'):
+        if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret'):
             raise ValueError('unknown group')
+        if group == 'turret' and not self.turrets:
+            raise ValueError('turret filter needs field evidence')
         valid = {i for i, desc in enumerate(self.layouts)
                  if (not opcodes or desc['opcode'] in opcodes)
                  and (payload_length is None or payload_length == desc['payload_length'])
@@ -202,6 +225,8 @@ class Inspection:
                  and (group != 'residual' or desc['unparsed'])}
         for seq in range(start, stop):
             if self.book.codes[seq] not in valid:
+                continue
+            if group == 'turret' and seq not in self.turrets.actions:
                 continue
             if group == 'state' and seq not in self.state.fields.at:
                 continue
