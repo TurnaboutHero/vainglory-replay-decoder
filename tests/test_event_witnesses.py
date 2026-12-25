@@ -279,3 +279,174 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(f.observer.counts['relay.side.checks'], 0)
         self.assertEqual(f.observer.counts['side.self'], 1)
         self.assertEqual(f.observer.counts['relay.stop.overlap'], 1)
+
+class ReturnTests(unittest.TestCase):
+    def begin(self):
+        from vg.analysis.event_returns import Returns
+        f = Feed()
+        f.observer = Returns()
+        f.section = 1
+        f.start(P4=spawn(4, hp=0, width=746))
+        return f
+
+    def test_d_pair_does_not_cross_an_untested_header(self):
+        f = self.begin()
+        a = f.add(11, *action(4, 1))
+        d = f.add(11, *unit(4, 42))
+        f.section = 2
+        f.start(P4=spawn(4, hp=0, width=746))
+        v = f.add(24, 0x0432, payload('Ifff', 4, 10, 0, 20, size=22))
+        row = f.observer.rows[v]['return_vector']
+        self.assertEqual((row['status'], row['action'], row['death']), ('paired', a, d))
+        self.assertIsNone(row['initial_xz'])
+        f.section = 3
+        f.start(P4=spawn(4, hp=200, width=746))
+        self.assertEqual(f.observer.counts['0432.zero.cap'], 1)
+        self.assertIsNone(f.observer.summary()['respawn'])
+        f.add(31, *action(4, 1))
+        f.add(31, *unit(4, 42))
+        f.section = 5
+        f.start()
+        v = f.add(51, 0x0432, payload('I', 4, size=22))
+        self.assertEqual(f.observer.rows[v]['return_vector']['status'], 'no_pair')
+
+    def test_ties_repeats_gaps_and_other_changes_are_not_a_reset(self):
+        for why in ('tie', 'duplicate', 'gap', 'lifetime', 'skin'):
+            f = self.begin()
+            f.add(11, *action(4, 1))
+            f.add(11, *unit(4, 42))
+            if why == 'duplicate':
+                f.add(11, *unit(4, 42))
+            if why == 'lifetime':
+                f.add(12, 0x040b, payload('I', 4, size=6))
+            if why == 'skin':
+                f.section = 2
+                p = bytearray(spawn(4, width=746))
+                p[7] = 9
+                f.start(P4=bytes(p))
+            f.add({'skin': 21, 'tie': 11}.get(why, 13), 0x0432,
+                  payload('I', 4, size=22), gap=why == 'gap')
+            self.assertEqual(f.observer.counts['0432.paired'], 0)
+        f = self.begin()
+        f.add(11, 0x0409, payload('I', 4, size=22))
+        f.add(11, *resource(4, 0, 25))
+        f.section = 2
+        f.start()
+        self.assertEqual(f.observer.counts['0409.zero.checks'], 0)
+
+    def test_only_one_distinct_vector_comparison(self):
+        for case, expected in [('exact', True), ('vertical', False), ('peer_tie', None),
+                               ('missing', None), ('repeat', None), ('invalid', None)]:
+            with self.subTest(case=case):
+                f = self.begin()
+                f.add(11, *action(4, 1))
+                f.add(11, *unit(4, 42))
+                marker = f.add(12, 0x0431, payload('I', 4, size=6))
+                p = payload('Ifff', 4, 4, 0, 2, size=22)
+                if case != 'missing':
+                    peer = f.add(13, 0x0409, p)
+                if case == 'repeat':
+                    f.add(13.5, 0x0409, p)
+                y = 1 if case == 'vertical' else float('nan') if case == 'invalid' else 0
+                n = f.add(13 if case == 'peer_tie' else 14, 0x0432,
+                          payload('Ifff', 4, 4, y, 2, size=22))
+                row = f.observer.rows[n]['return_vector']
+                self.assertIs(row['equal'], expected)
+                if expected is not None:
+                    self.assertEqual((row['marker'], row['peer']), (marker, peer))
+                    self.assertEqual(row['marker_order'], 'before')
+                self.assertEqual(f.observer.counts['peer.checks'], int(expected is not None))
+                self.assertIsNone(f.observer.summary()['world_position'])
+
+class EndpointTests(unittest.TestCase):
+    def begin(self, hp=150, pool=0):
+        from vg.analysis.event_endpoints import Endpoints
+        f = Feed()
+        f.observer = Endpoints()
+        f.section = 1
+        f.start(P4=self.header(hp, pool))
+        return f
+
+    @staticmethod
+    def header(hp, pool=0, balance=0., worth=0.):
+        p = bytearray(spawn(4, hp=hp, width=746))
+        struct.pack_into('>ff', p, 338, pool, pool)
+        struct.pack_into('>ff', p, 286, balance, worth)
+        return p
+
+    def close(self, f, *fields):
+        seq = f.n + 3
+        f.section += 1
+        f.start(P4=self.header(*fields))
+        return f.observer.rows.get(seq, {})
+
+    def test_one_signed_write_with_pool_and_second_write_control(self):
+        f = self.begin(pool=50)
+        n = f.add(12, *signed(4, 2, -70))
+        f.add(14, *resource(4, 0, 10))
+        self.assertNotIn(n, f.observer.rows)
+        r = self.close(f, 140)['health_window']
+        self.assertEqual((r['input'], r['before'], r['after']), (n, [150., 50., 0.], [140., 0., 0.]))
+        self.assertTrue(r['equal'])
+        self.assertFalse(r['omitted_equal'])
+        self.assertFalse(r['plain_equal'])
+        self.assertIsNone(f.observer.summary()['applied_damage'])
+
+    def test_clipped_heal_and_opposite_sign_are_not_hidden(self):
+        f = self.begin(200)
+        f.add(11, *signed(4, 4, 5))
+        r = self.close(f, 200)['health_window']
+        self.assertTrue(r['equal'] and r['omitted_equal'])
+        f = self.begin(150)
+        f.add(11, *signed(4, 2, -50))
+        r = self.close(f, 150)['health_window']
+        self.assertTrue(r['omitted_equal'])
+        self.assertFalse(r['equal'])
+
+    def test_ablating_an_ally_is_not_single_or_applied_damage(self):
+        f = self.begin()
+        f.add(11, *signed(4, 1, -25))
+        i = f.add(13, *signed(4, 5, -30))
+        r = self.close(f, 95)['health_window']
+        self.assertEqual((r['scope'], r['source'], r['input']), ('same_side', 'P5', i))
+        self.assertTrue(r['equal'])
+        self.assertFalse(r['omitted_equal'])
+
+    def test_omit_only_well_formed_score_companion_credits(self):
+        for clean in (True, False):
+            f = self.begin()
+            f.add(11, *resource(4, 6, 5))
+            n = f.add(12, *resource(4, 6, 100))
+            f.add(12, *unit(4, 41))
+            if not clean:
+                f.add(12)
+            f.add(12, *unit(4, 9))
+            f.add(13, *resource(4, 6, -10))
+            row = self.close(f, 150, 0, 95, 105)
+            if clean:
+                r = row['credit_window']
+                self.assertEqual(r['markers'], [[n, 'K']])
+                self.assertTrue(r['equal'])
+                self.assertFalse(r['omitted_equal'])
+                self.assertEqual(r['omitted'], [0., 5.])
+                self.assertIsNone(f.observer.summary()['awarded_gold'])
+            else:
+                self.assertNotIn('credit_window', row)
+
+    def test_missing_anchor_or_changed_capacity_cannot_confirm(self):
+        for case in ('capacity', 'gap', 'nan', 'edge', 'rebind', 'unsupported', 'multiple'):
+            f = self.begin()
+            f.add(10 if case == 'edge' else 11, *signed(4, 1, -50))
+            if case == 'capacity':
+                f.add(12, *resource(4, 1, 200))
+            if case == 'gap':
+                f.add(12, gap=True)
+            if case == 'nan':
+                f.add(12, *resource(4, 0, float('nan')))
+            if case == 'rebind':
+                f.add(12, 0x03f3, spawn(4, width=746))
+            if case == 'unsupported':
+                f.add(12, 0x041e, b'')
+            if case == 'multiple':
+                f.add(12, *signed(4, 3, -10))
+            self.assertNotIn('health_window', self.close(f, 100), case)
