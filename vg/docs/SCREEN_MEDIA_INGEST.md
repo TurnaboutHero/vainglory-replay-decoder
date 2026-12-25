@@ -58,3 +58,50 @@ local record-tick candidates:
 Reversals, gaps and uncovered boundary brackets withhold the candidate interval.
 An interval does not establish exact video time, gameplay event time, server
 tick, target, or official outcome. No definitive result is inferred.
+
+## Historical corpus benchmark (not new capture)
+
+All 21 retained paired archives available to the local evaluator were
+processed. Twenty produced distinct source-image and replay-scope receipts;
+one was excluded because replay framing could not establish a valid scope.
+The eligible 20 recordings contained 184 player rows, or 736 potential K/D/A
+and CS fields.
+
+| Candidate method | Consistent side mapping | Candidate players | Equal | Unequal | Withheld |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Parsed exact names | 10/20 | 76/184 | 225 | 3 | 508 |
+| Raw exact token in geometric row | 14/20 | 94/184 | 279 | 3 | 454 |
+| Descriptive larger exact-name coverage per game | 18/20 | 134/184 | 398 | 4 | 334 |
+
+The last row chooses the method with the greater exact unique identity
+coverage and consistent mapping, without looking at scores. It is not a
+prospectively validated classifier or independent ground truth. Only one
+game had a complete OCR roster candidate. Two games yielded no recognized
+KDA rows with either approach. Fifty unlinked players and 134 missing
+explicit CS OCR labels account for the 334 withheld fields in the last row.
+The four unequal candidate fields need independent visual review; they do
+not establish decoder errors. No source file, player name, screenshot, or
+private capture identity is included in this report. No new native replay
+playback or scoreboard capture was accomplished.
+
+### Manual review of four unequal candidate fields
+
+An evaluator inspected only the K/D/A digit crops from the original images,
+without looking at the expected or OCR digit values until the visual readings
+were recorded. A wider crop resolved a truncated final digit.
+
+- One field was an OCR truncation: the visually read number agreed with the
+  decoder. The original automated counts above are unchanged.
+- Three fields (two kill values and one death value across two historical
+  recordings) agreed with the OCR but differed from the decoded EOF value.
+  In each case the decoder value was one higher.
+- Those three cases are conditional visible-digit discrepancies, not
+  demonstrated decoder errors. Actor/side assignment still relies on the
+  exact OCR identity candidate, and final-screen stage and display time are
+  not independently established from these cropped digits. An earlier
+  scoreboard capture is a plausible but unverified explanation. A fresh
+  matched end-of-replay capture and independently mapped roster are needed.
+
+These reviews add no newly captured recordings and no independently verified
+new games. The OCR false-negative count is not substituted into the original
+benchmark, and the remaining three are not silently discarded or repaired.
