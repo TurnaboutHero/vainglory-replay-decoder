@@ -6,7 +6,7 @@ from pathlib import Path
 from string import Template
 import struct
 
-from .record_inspection import COMBAT_GROUPS, STATUS_GROUPS, TRANSITION_GROUPS
+from .record_inspection import COMBAT_GROUPS, SCORE_GROUPS, STATUS_GROUPS, TRANSITION_GROUPS
 from .timeline_view import _data, _digest
 
 
@@ -113,6 +113,14 @@ def package(x, *, raw=False):
             values.append(payload)
         pages.append(_encode(values))
     extra = {}
+    if x.scores:
+        # The v6 bit directory is full. A sparse index also avoids touching
+        # every lazy page when the user changes a score filter.
+        groups = {name: [] for name in SCORE_GROUPS}
+        for n in x.scores.rows:
+            for name in x.score_groups(n):
+                groups[name].append(n)
+        extra['scores'] = _encode(dict(rows=list(x.scores.rows.items()), groups=groups))
     if x.status:
         extra['status'] = _encode(dict(counts=list(status_counts.items()), first=first_status))
     if x.combat:
@@ -143,6 +151,9 @@ def render(x, *, raw=False):
         if not x.transitions and filename.endswith('.js'):
             source = ''.join(line for line in source.splitlines(keepends=True)
                              if not line.rstrip().endswith('// @transition-only'))
+        if not x.scores and filename.endswith('.js'):
+            source = ''.join(line for line in source.splitlines(keepends=True)
+                             if not line.rstrip().endswith('// @score-only'))
         return source
 
     style = asset('inspector.css')
@@ -159,6 +170,9 @@ def render(x, *, raw=False):
     if x.transitions:
         style += asset('transitions.css')
         scripts.append('transitions.js')
+    if x.scores:
+        style += asset('scores.css')
+        scripts.append('scores.js')
     scripts.append('inspector.js')
     script = "(() => {\n'use strict';\n" + '\n'.join(
         asset(f) for f in scripts) + '\n})();'

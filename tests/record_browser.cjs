@@ -98,6 +98,12 @@ for inverse, page in ((False, 'chains.html'), (True, 'losses.html')):
     export(page, '--transition-evidence')
 p.with_name('switch.1.vgr').write_bytes(b + b'x')
 export('chopped.html', '--transition-evidence')
+from tests.test_score_cli import sample as score_sample
+p = d / 'score.0.vgr'
+p.write_bytes(score_sample())
+export('scores.html', '--score-evidence')
+p.write_bytes(score_sample()+b'x')
+export('no-scores.html', '--score-evidence')
 `;
 
 async function test(browser, dir, width) {
@@ -445,6 +451,38 @@ async function test(browser, dir, width) {
     await at(5);
     assert((await el('#body').textContent()).includes('비교를 보류'));
     assert.equal(await el(pair).count(), 0);
+    await fit();
+    await go('scores.html');
+    await at(19);
+    assert.equal(await el('[data-tab="scores"]').getAttribute('aria-pressed'), 'true');
+    assert((await el('.score-strip').textContent()).includes('영웅 외'));
+    await fit();
+    await run('[data-score-jump="15"]');
+    await at(15);
+    await run('[data-score-jump="19"]');
+    await at(19);
+    await run('[data-score-filter="assist-prediction"]');
+    await at(23);
+    const firstWeight = page.waitForEvent('download');
+    await run('#save');
+    const prediction = JSON.parse(fs.readFileSync(await (await firstWeight).path(), 'utf8'));
+    assert.equal(prediction.score_evidence.forecast.remaining, 1);
+    assert(!('share' in prediction.score_evidence));
+    assert(!JSON.stringify(prediction).includes('HIDDEN_LABEL'));
+    await run('[data-score-jump="27"]');
+    await at(27);
+    assert((await el('.score-card').textContent()).includes('어시스트 입력 수'));
+    await run('.score-notes summary');
+    await fit();
+    await run('[data-score-jump="25"]');
+    await at(25);
+    await run('[data-score-filter="score-change"]');
+    await at(19);
+    await run('[data-tab="status"]');
+    assert.equal(await el('.score-card').count(), 0);
+    await go('no-scores.html', '#record=19');
+    await at(19);
+    assert((await el('#body').textContent()).includes('점수 연결을 보류'));
     await fit();
     assert.deepEqual(errors, []);
     console.log('record inspector offline viewport',width,'passed');
