@@ -25,7 +25,9 @@ from .timeline_checks import MAX_GAP_SECONDS
 SCHEMA = 'decoder_v2.record_inspection.v1'
 EXTENDED_SCHEMA = 'decoder_v2.record_inspection.v2'
 PROGRESSION_SCHEMA = 'decoder_v2.record_inspection.v3'
-PROGRESSION_GROUPS = {'skills': 'skill', 'profile': 'checks', 'progression-review': 'review'}
+PROGRESSION_GROUPS = {
+    'skills': 'skill', 'profile': 'checks', 'progression-review': 'review', 'unexplained': 'unexplained',
+}
 
 
 class Inspection:

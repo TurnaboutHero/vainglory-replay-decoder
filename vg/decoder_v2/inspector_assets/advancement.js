@@ -7,7 +7,8 @@ const profileLabels = {
 const profileFilters = new Map([
   ['skills', ['스킬 · 관측과 입력', 'skill']],
   ['profile', ['스킬 · XP 대조 완료', 'checks']],
-  ['progression-review', ['스킬 · XP 모순·중단', 'review']]
+  ['progression-review', ['스킬 · XP 모순·중단', 'review']],
+  ['unexplained', ['관측 변화 · 대응 연산 미확인', 'unexplained']]
 ]);
 const stopLabels = {
   record_gap: '기록 시각 공백', invalid_record_order: '정상 순서 미확인',
@@ -104,6 +105,16 @@ function advancementSteps(parent, n, key, controls) {
   }
   parent.append(line);
 }
+function showUnmatched(parent, check) {
+  const report = check.without_operand;
+  const desc = text(parent, '대응 연산이 확인되지 않은 관측 변화', 'evidence-title');
+  desc.append(el('br'), '두 관측 시각을 모두 포함한 범위 ', jumpLink(report.from), ' – ', jumpLink(check.through));
+  const add = table(parent, ['항목', '직전 관측', '이번 관측']);
+  for (const [key, pair] of Object.entries(report.changes)) {
+    add(key === 'rank_words' ? '스킬 단계' : names[key], ...pair.map(x => Array.isArray(x) ? x.join(' · ') : x));
+  }
+  text(parent, '현재 추적하는 해당 선수의 연산을 찾지 못했습니다. 기록 누락, 다른 동작, 킬 대상 등 원인은 미확정입니다.', 'warning');
+}
 function showAdvancement(row, parent) {
   const summary = meta.progression_evidence;
   const c = summary.counts;
@@ -119,7 +130,20 @@ function showAdvancement(row, parent) {
   parent.append(grid);
   if (res.stop) text(parent, '이 기록에서 중단 · ' + (stopLabels[res.stop] || res.stop), 'warning');
   else if (res.review) text(parent, '이전 대조를 포함하면 두 계열을 함께 설명하는 규칙이 없습니다.', 'warning');
-  const focus = res.skill?.player || res.checks?.[0]?.player;
+  const unexplained = res.checks?.filter(check => check.without_operand) || [];
+  if (unexplained.length) {
+    const pick = el('div', null, 'line witness');
+    pick.append(el('span', '대응 연산 미확인'));
+    for (const item of unexplained) {
+      pick.append(button(item.player, () => {
+        chosen = item.player;
+        drawDetail(row);
+        $('player')?.focus();
+      }, 'subtle'));
+    }
+    parent.append(pick);
+  }
+  const focus = unexplained[0]?.player || res.skill?.player || res.checks?.[0]?.player;
   const key = playerChooser(parent, row, true, focus);
   if (key) {
     const links = advancementNav.get(key);
@@ -151,6 +175,7 @@ function showAdvancement(row, parent) {
                   jumpLink(check.source), ' · 같은 기록 시각의 끝 ', jumpLink(check.through));
       text(parent, '조각 경계의 기록 시각 차이 ' + times(check.prior_time_gap) +
         ' · 다음 기록을 읽고 대조했습니다. ✓는 세 값이 모두 일치할 때 표시합니다.');
+      if (check.without_operand) showUnmatched(parent, check);
       compareTriples(parent, check.xp, '레벨 · 경험치', ['레벨', '현재 XP', '필요 XP']);
       if (check.ranks) compareTriples(parent, check.ranks, '스킬 단계 후보', ['첫 열', '둘째 열', '셋째 열']);
     } else if (res.checks || (res.skill && res.skill.player !== key)) {

@@ -61,6 +61,10 @@ p.with_name('progression.1.vgr').write_bytes(
     anchor(1, 1) + baseline(1) + baseline(1, actor=8, ranks=(0,0,1), xp=1)
     + step(1, actor=8) + grant(1, actor=8) + close(2))
 export('progression.html', '--progression-evidence')
+from tests.test_observation_windows import snapshot
+p.with_name('progression.2.vgr').write_bytes(
+    anchor(3, 3) + baseline(3) + snapshot(3, actor=8, ranks=(0,0,1), xp=1, counters=(0,0,0,3)) + close(4))
+export('changes.html', '--progression-evidence')
 `;
 
 async function test(browser, dir, width) {
@@ -223,6 +227,13 @@ async function test(browser, dir, width) {
     await page.waitForSelector('#detail', {state:'hidden'});
     await el('#group').selectOption('skills');
     await at(3);
+    await fit();
+    await go('changes.html');
+    await el('#group').selectOption('unexplained');
+    await at(14);
+    assert.equal(await el('.picker .token').textContent(), 'P2');
+    assert((await el('#body .warning').textContent()).includes('미확정'));
+    assert((await el('#body table').first().textContent()).includes('CS'));
     await fit();
     assert.deepEqual(errors, []);
     console.log('record inspector offline viewport',width,'passed');

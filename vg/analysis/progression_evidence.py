@@ -10,6 +10,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 import struct
 
+from vg.analysis.observation_windows import ObservationWindows
 from vg.core.native_gold import _float32
 
 
@@ -43,6 +44,7 @@ class _Point:
     grant_count: int
     previous: int
     prior_time_gap: float | None
+    previous_values: tuple
 
 
 class ProgressionEvidence:
@@ -59,6 +61,8 @@ class ProgressionEvidence:
         self._identities = identities
         self._received = set()
         self.barrier = None
+        self.windows = ObservationWindows(players)
+        self._start = None
         self.rows = {}
         self.changes = []
         self.skills = defaultdict(list)
@@ -112,6 +116,8 @@ class ProgressionEvidence:
             if self._section != section:
                 self._gap = None if self._time is None else record.timestamp - self._time
             self._section, self._time = section, record.timestamp
+            self._start = seq
+        self.windows.operand(seq, record)
         if not self._rank_stop and record.opcode in SKILL_OPS:
             self._grant(seq, record)
         for player, action, value, detail in events:
@@ -176,9 +182,11 @@ class ProgressionEvidence:
                 self.rows.setdefault(seq, {})['skill'] = dict(
                     kind='seed' if seed else 'observation', player=player,
                     selectors=slots, observed=observed, previous=previous)
+        seen = _baseline(p)
+        earlier = self.windows.snapshot(player, self._start, p, seen, ranks)
         if not seed:
-            self._pending[player] = _Point(seq, _baseline(p), step, self._wide[player].copy(),
-                                           ranks, counts, len(self._grants.get(player, ())), previous, self._gap)
+            self._pending[player] = _Point(seq, seen, step, self._wide[player].copy(), ranks, counts,
+                                           len(self._grants.get(player, ())), previous, self._gap, earlier)
 
     def _grant(self, seq, record):
         p = record.payload
@@ -247,10 +255,15 @@ class ProgressionEvidence:
                 check['ranks'] = dict(observed=point.ranks, step=point.counts, wide_tick=tail,
                                       matches=rank_matches, step_sources=grants[immediate:point.grant_count],
                                       wide_tick_sources=grants[complete:])
+            unmatched = self.windows.close(player, point.previous_values, inspect_ranks=not self._rank_stop)
+            if unmatched:
+                check['without_operand'] = unmatched
             checks.append(check)
         # All actors in a block share the prior, including a contradictory block.
         row = self.rows.setdefault(seq, {})
         row.update(checks=checks, prior_profile=prior_name)
+        if any('without_operand' in check for check in checks):
+            row['unexplained'] = True
         if (not self._xp_mask or not self._rank_stop and not (self._xp_mask & self._rank_mask)):
             row['review'] = True
         self._pending.clear()
@@ -284,6 +297,7 @@ class ProgressionEvidence:
                     application_verified=False, xp_profile=xp, rank_profile=rank, joint_profile=joint,
                     stop=self._stopped, rank_stop=self._rank_stop, counts=dict(self.counts),
                     pending_snapshots=len(self._pending),
+                    without_operand=dict(compared=dict(self.windows.compared), changed=dict(self.windows.changed)),
                     expected_players=len(self.players),
                     missing_latest_snapshots=len(self.players) - len(self._received),
                     pending_grants_by_profile=dict(step32=pending[0], wide_tick=pending[1]),
