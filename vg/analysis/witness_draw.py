@@ -42,9 +42,8 @@ def _key(x):
     return x
 
 
-def draw(rows, *, seed, guarded_families=(), guarded_prefixes=()):
-    """Final-screen sample first. Never top up from a different stratum."""
-    _key(seed)
+def _eligible(rows, guarded_families, guarded_prefixes):
+    """One representative per permitted family, before selecting any screen."""
     blocked = {_key(v) for v in guarded_families}
     protected = {_key(v) for v in guarded_prefixes}
     unique = {}
@@ -77,7 +76,13 @@ def draw(rows, *, seed, guarded_families=(), guarded_prefixes=()):
             frame[r.family] = r
             stats['eligible'] += 1
             stats['eligible' + str(r.players)] += 1
+    return frame, stats
 
+
+def draw(rows, *, seed, guarded_families=(), guarded_prefixes=()):
+    """Final-screen sample first. Never top up from a different stratum."""
+    _key(seed)
+    frame, stats = _eligible(rows, guarded_families, guarded_prefixes)
     picks, shortfall = [], {}
 
     def take(domain, size, goal, label, code):
