@@ -13,7 +13,7 @@ import tempfile
 from vg.core.packed_sections import PackedError
 from vg.core.replay_input import ReplayInputError
 from vg.core.replay_output import ReplayOutputError, validate_report_outputs
-from .record_inspection import COMBAT_GROUPS, Inspection, PROGRESSION_GROUPS, STATUS_GROUPS, TRANSITION_GROUPS
+from .record_inspection import COMBAT_GROUPS, Inspection, PROGRESSION_GROUPS, SCORE_GROUPS, STATUS_GROUPS, TRANSITION_GROUPS
 
 
 def _integer(value):
@@ -39,6 +39,8 @@ def _parser():
                    help='add status lifetimes, adjacent header tests and delayed source diagnostics')
     p.add_argument('--transition-evidence', action='store_true',
                    help='include status evidence and paired key, timing and auxiliary operand tests')
+    p.add_argument('--score-evidence', action='store_true',
+                   help='compare ordered death, resource and score operands without assigning kills')
     p.add_argument('--packed', action='store_true',
                    help='inspect a single multi-section file with corroborated repeated headers')
     single = p.add_mutually_exclusive_group()
@@ -55,7 +57,7 @@ def _parser():
     p.add_argument('--payload-length', type=_integer)
     p.add_argument('--kind', help='wire layout name from summary')
     p.add_argument('--group', choices=('opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret', 'linked', 'drift',
-                                      *PROGRESSION_GROUPS, *COMBAT_GROUPS, *STATUS_GROUPS, *TRANSITION_GROUPS))
+                                      *PROGRESSION_GROUPS, *COMBAT_GROUPS, *STATUS_GROUPS, *TRANSITION_GROUPS, *SCORE_GROUPS))
     p.add_argument('--ref', help='exact local alias such as P1, A4, I2')
     p.add_argument('--family', help='exact atlas reference_family, including unparsed layouts')
     p.add_argument('--index', type=_integer, help='wire index for attribute, resource or state bits')
@@ -167,6 +169,9 @@ def main(argv=None):
         p.error('HTML needs -o FILE')
     if a.limit == 0 or (a.format == 'json' and a.limit and a.limit > 1000):
         p.error('use a positive limit, at most 1000 for JSON')
+    if a.group in SCORE_GROUPS and not a.score_evidence:
+        p.error('filter requires --score-evidence')
+    a.transition_evidence |= a.score_evidence
     if a.group in TRANSITION_GROUPS and not a.transition_evidence:
         p.error('filter requires --transition-evidence')
     a.status_evidence |= a.transition_evidence
@@ -194,7 +199,7 @@ def main(argv=None):
     try:
         x = Inspection(a.start, packed=a.packed, evidence=a.field_evidence,
                        progression=a.progression_evidence, combat=a.combat_evidence, status=a.status_evidence,
-                       transitions=a.transition_evidence)
+                       transitions=a.transition_evidence, scores=a.score_evidence)
         if a.output:
             with _destination(x, a.output, compress) as file:
                 for chunk in _chunks(x, a):

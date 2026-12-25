@@ -12,6 +12,7 @@ from vg.analysis.progression_evidence import ProgressionEvidence
 from vg.analysis.record_progression import IntervalChecks
 from vg.analysis.record_fields import REFERENCES, TYPES, layout, project, wire_fields
 from vg.analysis.record_links import LinkIndex, WireTracker, TRACKED as LINK_OPS
+from vg.analysis.score_evidence import ScoreEvidence
 from vg.analysis.snapshot_vectors import VectorIndex
 from vg.analysis.status_evidence import StatusEvidence
 from vg.analysis.structure_trace import StructureTrace, TRACKED as MAP_OPS
@@ -30,6 +31,9 @@ PROGRESSION_SCHEMA = 'decoder_v2.record_inspection.v3'
 COMBAT_SCHEMA = 'decoder_v2.record_inspection.v4'
 STATUS_SCHEMA = 'decoder_v2.record_inspection.v5'
 TRANSITION_SCHEMA = 'decoder_v2.record_inspection.v6'
+SCORE_SCHEMA = 'decoder_v2.record_inspection.v7'
+SCORE_GROUPS = ('score-source', 'score-change', 'assist-prediction', 'assist-check',
+                'score-unit', 'score-pair', 'score-marker', 'score-cs', 'score-mismatch', 'score-held')
 TRANSITION_GROUPS = ('key-switch', 'timer-peer', 'transition-hurt', 'transition-held')
 STATUS_GROUPS = (
     'status-anchor', 'status-edit', 'status-marker', 'status-check', 'status-renewal', 'status-quantity',
@@ -51,7 +55,8 @@ class Inspection:
     """An immutable input snapshot plus local indexes. No client or network."""
 
     def __init__(self, start: Path | str, *, packed=False, evidence=False, progression=False, combat=False,
-                 status=False, transitions=False):
+                 status=False, transitions=False, scores=False):
+        transitions = transitions or scores
         status = status or transitions
         combat = combat or status
         progression = progression or combat
@@ -97,7 +102,7 @@ class Inspection:
         self.turrets = StructureTrace(self.book.clock.valid) if evidence else None
         self.vectors = VectorIndex(self.state.labels, self.state.profiles) if evidence else None
         self.intervals = IntervalChecks(self.state.xp.players) if evidence else None
-        self.training = self.combat = self.status = self.transitions = None
+        self.training = self.combat = self.status = self.transitions = self.scores = None
         if progression:
             unavailable = None if self.book.clock.valid else 'invalid_record_order'
             identities = {}
@@ -113,6 +118,9 @@ class Inspection:
                     self.schema = TRANSITION_SCHEMA if transitions else STATUS_SCHEMA
                     self.status = StatusEvidence(self.combat, transitions=transitions)
                     self.transitions = self.status.transitions
+                    if scores:
+                        self.schema = SCORE_SCHEMA
+                        self.scores = ScoreEvidence(self.state.xp.players, identities=identities, unavailable=unavailable)
         self.links = None
         if evidence and self.book.clock.valid:
             self.links = LinkIndex(len(self.book))
@@ -132,6 +140,8 @@ class Inspection:
                     self.vectors.observe(seq, record)
                 if self.training:
                     self.training.observe(seq, section, record, self.state.xp.trace.get(seq, ()), gap=seq in gaps)
+                if self.scores:
+                    self.scores.observe(seq, section, record, gap=seq in gaps)
                 if observer:
                     observer.observe(seq, section, record, gap=seq in gaps, training=self.training)
                 if seq in self.state.xp.trace:
@@ -257,6 +267,8 @@ class Inspection:
             summary['status_evidence'] = self.status.summary()
         if self.transitions:
             summary['transition_evidence'] = self.transitions.summary()
+        if self.scores:
+            summary['score_evidence'] = self.scores.summary()
         return summary
 
     def row(self, seq: int, *, snapshot=False, raw=False):
@@ -307,9 +319,35 @@ class Inspection:
             row['status_evidence'] = self.status.rows[seq]
         if self.transitions and seq in self.transitions.rows:
             row['transition_evidence'] = self.transitions.rows[seq]
+        if self.scores and seq in self.scores.rows:
+            row['score_evidence'] = self.scores.rows[seq]
         if raw:
             row['wire_hex'] = self.book.wire(seq).hex()
         return row
+
+    def score_groups(self, seq):
+        row = self.scores.rows.get(seq)
+        if not row:
+            return set()
+        groups = {tag for field, tag in (('score', 'score-unit'), ('companion', 'score-pair'),
+                  ('marker', 'score-marker'), ('forecast', 'assist-prediction'), ('share', 'assist-check'))
+                  if field in row}
+        route = row.get('route', {})
+        if 'marker' in route:
+            groups.add('score-source')
+            if route['raw_equal'] != route['marker_equal']:
+                groups.add('score-change')
+        elif route:
+            groups.add('score-cs')
+        if any(k in row for k in ('pair_hold', 'route_hold', 'held', 'assist_hold')):
+            groups.add('score-held')
+        if (row.get('companion', {}).get('status', 'match') != 'match'
+                or row.get('subject', {}).get('equal') is False
+                or row.get('share', {}).get('equal') is False
+                or row.get('share', {}).get('weights_complete') is False
+                or route.get('marker_equal', route.get('raw_equal')) is False):
+            groups.add('score-mismatch')
+        return groups
 
     def status_groups(self, seq):
         evidence = self.status.rows.get(seq)
@@ -390,8 +428,10 @@ class Inspection:
             a, b = self.book.tick_bounds(tick)
             start, stop = max(start, a), min(stop, b)
         if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret', 'linked', 'drift',
-                          *PROGRESSION_GROUPS, *COMBAT_GROUPS, *STATUS_GROUPS, *TRANSITION_GROUPS):
+                          *PROGRESSION_GROUPS, *COMBAT_GROUPS, *STATUS_GROUPS, *TRANSITION_GROUPS, *SCORE_GROUPS):
             raise ValueError('unknown group')
+        if group in SCORE_GROUPS and not self.scores:
+            raise ValueError('filter needs score evidence')
         if group in TRANSITION_GROUPS and not self.transitions:
             raise ValueError('filter needs transition evidence')
         if group in STATUS_GROUPS and not self.status:
@@ -412,6 +452,8 @@ class Inspection:
                  and (group != 'residual' or desc['unparsed'])}
         for seq in range(start, stop):
             if self.book.codes[seq] not in valid:
+                continue
+            if group in SCORE_GROUPS and group not in self.score_groups(seq):
                 continue
             if group in PROGRESSION_GROUPS and not self.training.rows.get(seq, {}).get(PROGRESSION_GROUPS[group]):
                 continue

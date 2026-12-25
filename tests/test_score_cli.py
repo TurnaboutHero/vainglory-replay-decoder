@@ -1,0 +1,74 @@
+"""Standalone score CLI tests. The synthetic roster is deliberately private."""
+import gzip
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from tests import test_combat_cli
+from tests.test_combat_evidence import action, signed, unit
+from tests.test_native_roster import anchor, roster
+from tests.test_score_evidence import assist, death, expire, kill, r, seats, team
+from vg.decoder_v2.record_inspection import Inspection
+
+
+def sample():
+    header = anchor() + b''.join(roster(i, b'HIDDEN_LABEL'+bytes([65+i]), team=team(i))
+                                for i in range(7, 13)) + seats() + unit(actor=20)
+    event = signed(.5) + action(source=20) + death() + r(6, 8, 10) + kill()
+    return header + event + assist(9) + assist(10) + expire()
+
+
+class ScoreCli(unittest.TestCase):
+    call = test_combat_cli.CombatCli.call
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name, 'test.0.vgr')
+        self.path.write_bytes(sample())
+
+    def test_same_record_order_and_unchanged_legacy_profiles(self):
+        old = Inspection(self.path, transitions=True)
+        new = Inspection(self.path, scores=True)
+        prior, after = old.summary(), new.summary()
+        self.assertEqual(self.call('--score-evidence'), json.loads(json.dumps(after)))
+        self.assertEqual(after.pop('score_evidence'), new.scores.summary())
+        self.assertTrue(after.pop('schema_version').endswith('.v7'))
+        self.assertTrue(prior.pop('schema_version').endswith('.v6'))
+        self.assertEqual(prior, after)
+        for n in range(len(old.book)):
+            row = new.row(n, snapshot=True)
+            self.assertEqual(row.pop('score_evidence', None), new.scores.rows.get(n))
+            self.assertEqual(row, old.row(n, snapshot=True))
+        with self.assertRaises(ValueError):
+            list(old.select(group='score-change'))
+        self.call('--transition-evidence', '--group', 'score-source', fail=True)
+
+    def test_filters_exact_tick_and_private_export(self):
+        x = Inspection(self.path, scores=True)
+        for group, n in [('score-unit', 4), ('score-pair', 4), ('score-source', 1),
+                         ('score-marker', 1), ('score-change', 1), ('assist-prediction', 1),
+                         ('assist-check', 1), ('score-held', 0), ('score-mismatch', 0),
+                         ('score-cs', 0)]:
+            self.assertEqual(len(list(x.select(group=group))), n, group)
+        at, = x.select(group='score-source')
+        tick = x.book.position(at).tick
+        record = self.call('--score-evidence', '--record', at, '--snapshot')['rows'][0]
+        self.assertEqual(record['score_evidence']['route']['movement'], 'help')
+        target = self.path.with_name('comparison.jsonl.gz')
+        self.call('--score-evidence', '--tick', tick, '--group', 'score-source',
+                  '--format', 'jsonl', '-o', target)
+        with gzip.open(target, 'rt') as stream:
+            payload = stream.read()
+            self.assertNotIn('HIDDEN_LABEL', payload)
+            self.assertNotIn('wire_hex', payload)
+            self.assertIn('"route"', payload)
+            for line in payload.splitlines():
+                json.loads(line)
+
+    def test_invalid_clock_never_yields_a_partial_join(self):
+        self.path.write_bytes(sample()+expire(.01))
+        r = self.call('--score-evidence')
+        self.assertEqual(r['score_evidence']['unavailable'], 'invalid_record_order')
+        self.assertFalse(r['score_evidence']['counts'])
