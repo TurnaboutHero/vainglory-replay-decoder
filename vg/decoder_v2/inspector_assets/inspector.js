@@ -9,6 +9,9 @@ function clearInputs() {
 }
 function filterMatches(n, group) {
   switch (group) {
+    case 'drift': return hasDrift(n);
+    case 'turret': return actions?.has(n);
+    case 'linked': return extended && dir.getUint32(n * stride + 20, true);
     case 'opaque': return !variant(n).fields.length;
     case 'typed': return !!variant(n).fields.length;
     case 'residual': return !!variant(n).unparsed.length;
@@ -38,7 +41,7 @@ function applyFilters(keep = false) {
       if (metric && group === 'review') {
         if (!notes.get(n)?.some(([f]) => f === key)) continue;
       } else if (metric && !((group === 'unchanged' ? same[n] : touched[n]) & metric)) continue;
-      if (refId && refAt(n) !== refId && refAt(n, 1) !== refId) continue;
+      if (refId && refAt(n) !== refId && refAt(n, 1) !== refId && (!extended || refAt(n, 2) !== refId)) continue;
       if (filterMatches(n, group)) {
         if (keep && n === cursor) index = found;
         selected[found++] = n;
@@ -121,7 +124,18 @@ function jump(e) {
   const q = $('where').value.trim(), axis = $('axis').value;
   try {
     let n;
-    if (axis === 'offset') {
+    if (axis === 'physical' && meta.packed) {
+      if (!/^\d+$/.test(q) || !Number.isSafeInteger(Number(q))) throw Error('바이트 번호를 입력하세요.');
+      const offset = Number(q);
+      let low = 0, high = total;
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        if (physicalAt(mid) < offset) low = mid + 1;
+        else high = mid;
+      }
+      if (low === total || physicalAt(low) !== offset) throw Error('파일 내 기록 시작 위치가 아닙니다.');
+      n = low;
+    } else if (axis === 'offset') {
       const match = /^(\d+)\s*[/,:]\s*(\d+)$/.exec(q);
       if (!match) throw Error('조각 번호와 오프셋을 0/120 형식으로 입력하세요.');
       const s = sections.find(p => p.number === match[1]);
@@ -175,6 +189,19 @@ function help(audit) {
   const p = $('help');
   p.replaceChildren();
   $('help-title').textContent = audit ? '바이트 검산' : '판독 기준';
+  if (extended) {
+    text(p, '수치 후보 포함 · 한 필드만 읽어도 한 건으로 셉니다. 게임 사건의 해석률이나 정확도를 뜻하지 않습니다.', 'note');
+    text(p, 'T는 짧은 태그, B는 상태 키, E는 투사체 키 후보입니다. 같은 별칭이 다시 나와도 연결 근거는 각 기록에서 별도로 확인하세요.');
+    text(p, '포탑 숫자는 상대 구조물의 사망 동작을 센 후보입니다. 벡터는 같은 조각에서 읽은 값이며 실제 이동 경로는 미확인입니다.');
+    if (audit) {
+      const usage = table(p, ['근거', '관측 수']);
+      usage('후보 포함 기록 / 전체', number(cover.typed_records) + ' / ' + number(total));
+      usage('경험치 구간 대조', number(meta.interval_checks.comparisons_per_field));
+      usage('영웅 벡터', number(meta.hero_vectors.checks.observed || 0));
+      for (const [key, value] of Object.entries(meta.wire_checks?.counts || {}))
+        usage(linkLabels[key] || key, number(value));
+    }
+  }
   if (audit) {
     const add = table(p, ['범위', '바이트']);
     for (const [k, v] of [['전체 입력', cover.bytes], ['헤더와 코드', cover.header_and_opcode_bytes],
@@ -214,6 +241,17 @@ async function init() {
   $('clock').textContent = mapped ? '시각 투영 가능' : clock.status === 'record_order_only' ? '기록 순서만' : '시계 보류';
   $('clock').className = mapped ? 'good' : 'caution';
   const issues = [];
+  if (meta.packed) {
+    $('axis').add(new Option('파일 오프셋', 'physical'));
+    issues.push('한 파일의 논리 조각 · 종료 요청 ' + meta.packed.end_requests + '건 · 경기 완결 미확인');
+  }
+  if (extended) {
+    $('group').add(new Option('포탑 후보 동작', 'turret'));
+    $('group').add(new Option('경험치 · 기준값 불일치', 'drift'));
+    $('group').add(new Option('선행 근거 연결', 'linked'));
+    $('ref').placeholder = 'P1, T1, B1';
+    for (const item of document.querySelectorAll('[data-research]')) item.hidden = false;
+  }
   if (meta.private_bytes) issues.push('비공개 원본 바이트 포함 · 공유 금지');
   if (meta.framing_issues.length || meta.missing_sections.length) issues.push('조각 누락 또는 손상 · 바이트 검산을 확인하세요.');
   if (!['accepted', 'record_order_only'].includes(clock.status)) issues.push('시계 근거 부족 · 선수 상태와 경기 시각 보류');
@@ -233,7 +271,7 @@ async function init() {
     for (const n of document.querySelectorAll('.toolbar, .track, .scale')) n.hidden = true;
     return;
   }
-  for (const [name, group, n] of [['필드 판독', 'typed', cover.typed_records], ['필드 미판독', 'opaque', cover.opaque_records],
+  for (const [name, group, n] of [[extended ? '필드 · 후보 포함' : '필드 판독', 'typed', cover.typed_records], ['필드 미판독', 'opaque', cover.opaque_records],
                                  ['선수 상태', 'state', cover.state_records], ['레벨 · XP', 'xp', model.size]]) {
     const b = button(name + '  ' + number(n), () => {
       const reset = $('group').value === group;
@@ -244,6 +282,7 @@ async function init() {
     b.dataset.group = group;
     $('legend').append(b);
   }
+  if (extended) setupEvidence();
   $('last').textContent = '#' + (total - 1) + ' 끝';
   $('scrub').max = total - 1;
   $('scrub').oninput = e => exact(Number(e.target.value));
@@ -266,13 +305,13 @@ async function init() {
   $('tickLast').onclick = () => exact(endOfTick(tickOf[cursor]));
   $('back').onclick = () => show(firstOnPage() - perPage);
   $('forward').onclick = () => show(firstOnPage() + perPage);
-  $('save').onclick = () => saveFile('record-' + cursor + '.json', JSON.stringify(selectedRow, null, 2));
+  $('save').onclick = () => saveFile('record-' + cursor + '.json', recordJSON(selectedRow, true));
   $('exportPage').onclick = async () => {
     const start = firstOnPage();
     const jobs = [];
     for (let i = start; i < Math.min(count(), start + perPage); i++) jobs.push(record(at(i)));
     const rows = await Promise.all(jobs);
-    saveFile('records-' + rows[0].seq + '.jsonl', rows.map(r => JSON.stringify(r)).join('\n') + '\n');
+    saveFile('records-' + rows[0].seq + '.jsonl', rows.map(r => recordJSON(r)).join('\n') + '\n');
   };
   for (const t of document.querySelectorAll('[data-tab]')) {
     if (t.dataset.tab === 'raw') t.hidden = !meta.private_bytes;

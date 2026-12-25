@@ -32,6 +32,10 @@ function refButton(label) {
 function showFields(row, parent) {
   const v = variant(row.seq);
   const key = row.fields.find(f => f.name === 'index')?.value;
+  if (v.projection) text(parent, '후보 필드 포함 · 수치와 참조의 일치만 비교합니다. 효과와 인과관계는 미확인입니다.', 'note');
+  if (row.link) showLink(parent, row.link);
+  if (v.kind === 'paired_word')
+    text(parent, '참고 클래스가 투사체와 연결됩니다. 발사·폭발의 실제 실행, 적중 대상과 피해량은 미확인입니다.');
   const variantText = v.reference_name ? ' · 참고 클래스 ' + v.reference_name : '';
   if (v.reference_family && !v.kind) text(parent, '참고 분류 ' + v.reference_family + ' · 실행 결과 미확인');
   text(parent, (v.source ? '근거 ' + v.source : '지원하는 필드 없음') + variantText);
@@ -153,6 +157,7 @@ function showModel(row, parent) {
       }
     }
   }
+  if (row.interval?.player === key) showInterval(parent, row.interval);
   parent.append(nav);
   const m = meta.progression;
   text(parent, '전체 선수 후속 대조 ' + number(m.comparisons_per_field) + '건 · 불일치가 있는 지점 ' +
@@ -175,6 +180,11 @@ function drawDetail(row) {
     box.append(el('dt', name), el('dd', value));
     facts.append(box);
   }
+  if (row.file_offset != null) {
+    const coordinate = el('div');
+    coordinate.append(el('dt', '파일 내 오프셋'), el('dd', number(row.file_offset) + ' B'));
+    facts.append(coordinate);
+  }
   const parent = $('body');
   parent.replaceChildren();
   for (const t of document.querySelectorAll('[data-tab]')) t.setAttribute('aria-pressed', t.dataset.tab === tab);
@@ -187,6 +197,8 @@ function drawDetail(row) {
   if (tab === 'fields') showFields(row, parent);
   if (tab === 'state') showState(row, parent);
   if (tab === 'xp') showModel(row, parent);
+  if (tab === 'evidence' && extended) showEvidence(row, parent);
+  if (tab === 'vectors' && extended) showVectors(row, parent);
   if (tab === 'raw' && meta.private_bytes) {
     text(parent, '비공개 · 헤더를 포함한 원본입니다. 공유하지 마세요.', 'warning');
     const bytes = row.wire_hex.match(/.{2}/g);

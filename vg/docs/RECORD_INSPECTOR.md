@@ -4,6 +4,15 @@ Inspect one lawfully held, readable recording. Python 3.12 or newer and the
 standard library are sufficient. Use an existing private output directory.
 The inspector reads the source files without starting a game or a server.
 
+## 선택 기능
+
+기본 명령은 기존 v1 JSON 형식을 유지합니다. [관측 근거 보기](RECORD_FIELD_EVIDENCE.md)를
+사용하려면 `--field-evidence`를 추가하세요. **포탑 · 레벨**에서 기록 전후를 비교하고
+**벡터**에서 이전 조각과 다음 조각의 실제 관측으로 이동할 수 있습니다.
+**레벨 · XP**의 구간 대조는 이전 계산이 처음 어긋난 기록을 찾는 데 씁니다.
+여러 구간이 한 파일 안에 기록된 경우만 `--packed`를 함께 사용하세요.
+후보 수치 하나가 있는 기록도 필드 수에 포함합니다. 승패와 경기 종료는 미확인입니다.
+
 ## 빠른 시작
 
 ```sh
@@ -124,7 +133,7 @@ in the entries themselves. After a gap the first supported observation is a base
 Gold is a recorded resource, and HUD-eligible item possession does not prove
 purchase, sale, use or on-screen order.
 
-## Narrow extensions and research boundaries
+## Default projections and research boundaries
 
 - [XP evidence](re_dictionary/progression_rewards/XP_BASELINE_DELTA.md) and
   [level actions](re_dictionary/progression_rewards/XP_HERO_LEVELS.md) define
@@ -144,7 +153,7 @@ purchase, sale, use or on-screen order.
   `03f2` or `03f3` carrying the same number, including ties. This is a
   numeric cross-reference only. No source/target direction, active lifetime,
   applied effect or duration is inferred. The 38-byte variant and 22-byte
-  `043e` remain opaque.
+  `043e` remain opaque by default. See [optional wire comparisons](RECORD_FIELD_EVIDENCE.md).
 - A death source can differ from a credited killer. An impact operand cannot
   quantify applied damage or healing. A movement class cannot establish a
   current position. Revivals, objectives and outcomes need independent

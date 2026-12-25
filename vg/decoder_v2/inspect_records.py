@@ -10,9 +10,10 @@ from pathlib import Path
 import sys
 import tempfile
 
+from vg.core.packed_sections import PackedError
 from vg.core.replay_input import ReplayInputError
 from vg.core.replay_output import ReplayOutputError, validate_report_outputs
-from .record_inspection import Inspection, SCHEMA
+from .record_inspection import Inspection
 
 
 def _integer(value):
@@ -29,7 +30,11 @@ def _parser():
     p.add_argument('--format', choices=('summary', 'json', 'jsonl', 'html'),
                    help='summary by default, JSON for selectors, JSONL for streaming')
     p.add_argument('-o', '--output', type=Path, help='new file, optional .jsonl.gz compression')
+    p.add_argument('--field-evidence', action='store_true', help='include conditional research projections')
+    p.add_argument('--packed', action='store_true',
+                   help='inspect a single multi-section file with corroborated repeated headers')
     single = p.add_mutually_exclusive_group()
+    single.add_argument('--file-offset', type=_integer, help='exact file boundary with --packed')
     single.add_argument('--record', type=_integer, help='global record index')
     single.add_argument('--offset', type=_integer, help='exact byte boundary within --section')
     single.add_argument('--tick', type=_integer, help='all records in one section-local timestamp group')
@@ -41,7 +46,7 @@ def _parser():
     p.add_argument('--opcode', type=_integer, action='append', help='repeatable, e.g. 0x0434')
     p.add_argument('--payload-length', type=_integer)
     p.add_argument('--kind', help='wire layout name from summary')
-    p.add_argument('--group', choices=('opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review'))
+    p.add_argument('--group', choices=('opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret', 'linked', 'drift'))
     p.add_argument('--ref', help='exact local alias such as P1, A4, I2')
     p.add_argument('--family', help='exact atlas reference_family, including unparsed layouts')
     p.add_argument('--index', type=_integer, help='wire index for attribute, resource or state bits')
@@ -56,6 +61,8 @@ def _parser():
 
 def _selection(x, args):
     exact = args.record
+    if args.file_offset is not None:
+        exact = x.locate_file(args.file_offset)
     if args.offset is not None:
         if args.section is None:
             raise ValueError('offset needs section')
@@ -94,7 +101,7 @@ def _chunks(x, a):
     if a.format == 'json':
         limit = a.limit if a.limit is not None else 100
         records = list(islice(seqs, limit + 1))
-        yield _dump(dict(schema_version=SCHEMA, clock=x.book.clock.status,
+        yield _dump(dict(schema_version=x.schema, clock=x.book.clock.status,
                          requested_record_time=a.record_time, requested_projected_time=a.projected_time,
                          rows=[row(n) for n in records[:limit]],
                          next_record=records[limit] if len(records) > limit else None))
@@ -139,7 +146,7 @@ def main(argv=None):
     p = _parser()
     a = p.parse_args(argv)
     a.filtered = any(getattr(a, name) is not None for name in (
-        'record', 'tick', 'section', 'offset', 'record_time', 'projected_time', 'from_record',
+        'record', 'file_offset', 'tick', 'section', 'offset', 'record_time', 'projected_time', 'from_record',
         'stop_before', 'opcode', 'payload_length', 'kind', 'group', 'ref', 'family', 'index', 'state_field'))
     selectors = a.filtered or a.limit is not None or a.snapshot
     a.format = a.format or ('json' if selectors else 'summary')
@@ -151,6 +158,10 @@ def main(argv=None):
         p.error('HTML needs -o FILE')
     if a.limit == 0 or (a.format == 'json' and a.limit and a.limit > 1000):
         p.error('use a positive limit, at most 1000 for JSON')
+    if a.group in ('turret', 'linked', 'drift') and not a.field_evidence:
+        p.error('filter requires --field-evidence')
+    if a.file_offset is not None and (not a.packed or a.section is not None):
+        p.error('use --file-offset with --packed and without --section')
     if a.index is not None and a.index > 255:
         p.error('index is unsigned 8-bit')
     if any(n > 0xffff for n in a.opcode or ()):
@@ -161,7 +172,7 @@ def main(argv=None):
     if a.format == 'jsonl' and not a.output:
         p.error('streaming export needs -o FILE')
     try:
-        x = Inspection(a.start)
+        x = Inspection(a.start, packed=a.packed, evidence=a.field_evidence)
         if a.output:
             with _destination(x, a.output, compress) as file:
                 for chunk in _chunks(x, a):
@@ -171,6 +182,8 @@ def main(argv=None):
             x.recheck()
             sys.stdout.write(result)
         return 0
+    except PackedError as exc:
+        print('packed inspection declined:', exc, 'omit --packed for structural review', file=sys.stderr)
     except (ReplayInputError, ReplayOutputError) as exc:
         print('inspection failed:', exc.code, file=sys.stderr)
     except (OSError, KeyError, IndexError, ValueError, OverflowError) as exc:

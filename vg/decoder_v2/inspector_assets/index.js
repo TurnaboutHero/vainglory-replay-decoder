@@ -5,6 +5,10 @@ $('dataset').remove();
 const {meta, refs, page_size: pageSize} = data;
 const {coverage: cover, variants, sections, clock} = meta;
 const total = cover.records;
+const extended = Boolean(data.research);
+const stride = extended ? 24 : 16;
+let research, actions;
+const physicalAt = n => meta.packed.section_offsets[part[n]] + offsets[n];
 const gapSet = new Set(clock.gaps_before);
 const mapped = clock.projected;
 const number = n => n.toLocaleString('ko-KR');
@@ -23,23 +27,28 @@ const button = (label, run, css = 'link') => {
   return b;
 };
 const titles = {
-  roster: '선수 연결', spawn: '생성 기록', hero_snapshot: '영웅 상태',
+  paired_word: '투사체 키 후보', roster: '선수 연결', spawn: '생성 기록', hero_snapshot: '영웅 상태',
   buff_reference_words: '버프 참조값', clock_anchor: '시계 기준점', resource_operand: '자원 연산', attribute_operand: '능력치 연산',
   death_action: '사망 동작', impact_operand: '충격 연산값', conditional_state_request: '상태 요청',
   destroy_request: '제거 요청', grant_operand: '지급 연산', consume_operand: '차감 연산',
   stack_operand: '수량 연산', state_bits: '상태 비트', end_request: '종료 요청',
   activation_message: '활성화 메시지', activation_request: '활성화 요청', sell_request: '판매 요청',
   level_request: '레벨 증가 요청', cooldown_operand: '재사용 연산', charge_operand: '충전 연산',
-  cooldown_sync_operand: '재사용 동기화'
+  cooldown_sync_operand: '재사용 동기화',
+  motion_pair: '태그 · 두 성분', motion_triple: '태그 · 세 성분', reference_triple: '참조 · 세 성분',
+  stop_triple: '참조 · 세 성분 대조', ability_words: '능력 참조값', reference_word: '참조값 후보',
+  status_words: '상태 참조 후보', status_update_words: '상태 키 대조'
 };
 const titleOf = v => titles[v.kind] || '필드 미판독';
 const stateLabels = {kills: '킬', deaths: '데스', assists: '어시스트', minion_kills: 'CS',
                      gold_balance: '잔여 골드', net_worth: '누적 골드', items: '관측 보유'};
-const names = {...stateLabels, actor: '주체 참조', victim_ref: '사망 주체', source_ref: '출처 참조',
+const names = {...stateLabels, component_1: '성분 1', component_2: '성분 2', component_3: '성분 3',
+  snapshot_operand: '상태값', snapshot_flag: '상태 플래그', side_byte: '진영 바이트',
+  status_key: '상태 키', motion_key: '짧은 태그', actor: '주체 참조', victim_ref: '사망 주체', source_ref: '출처 참조',
   first_ref: '첫 참조값', second_ref: '둘째 참조값', requested_delta: '요청 증가량', xp_progress: '레벨 내 XP', base_level: '기본 레벨',
   base_required: '기본 필요 XP', definition: '정의 번호', game_clock: '게임 시계',
   item_count: '아이템 수', index: '종류 번호', mode: '연산 모드', operand: '연산값',
-  layer: '층', gate: '복원 조건값', loop: '반복 경계', instance: '인스턴스', team_byte: '팀 바이트',
+  pair_key: '반복 키', layer: '층', gate: '복원 조건값', loop: '반복 경계', instance: '인스턴스', team_byte: '팀 바이트',
   requested_team: '요청 팀 값', reason: '사유 코드', slot: '슬롯', lookup: '조회 키'};
 const attrNames = {39: '필요 XP', 40: '레벨', 41: '킬', 42: '데스'};
 const resourceNames = {6: '잔여 골드', 7: '누적 골드', 8: '레벨 내 XP', 11: '어시스트', 14: 'CS'};
@@ -63,9 +72,9 @@ const tickOf = new Uint32Array(total), flags = new Uint8Array(total);
 const STATE = 1, SAME = 2, MODEL = 4, CHECK = 8;
 const touched = new Uint8Array(total), same = new Uint8Array(total);
 const bitFor = key => 1 << Object.keys(stateLabels).indexOf(key);
-const codeAt = n => dir.getUint32(n * 16, true);
-const timeAt = n => dir.getFloat32(n * 16 + 4, true);
-const refAt = (n, slot = 0) => dir.getUint32(n * 16 + 8 + slot * 4, true);
+const codeAt = n => dir.getUint32(n * stride, true);
+const timeAt = n => dir.getFloat32(n * stride + 4, true);
+const refAt = (n, slot = 0) => dir.getUint32(n * stride + 8 + slot * 4, true);
 const variant = n => variants[codeAt(n)];
 const segment = n => sections[part[n]];
 const endOfTick = tick => (ticks[tick + 1] ?? total) - 1;
@@ -84,7 +93,13 @@ function latest(rows, n) {
 }
 async function makeIndex() {
   dir = new DataView(await binary(data.directory));
-  if (dir.byteLength !== total * 16) throw Error('index');
+  if (dir.byteLength !== total * stride) throw Error('index');
+  if (extended) {
+    research = await unpack(data.research);
+    actions = new Map(research.actions);
+    research.intervals = new Map(research.intervals);
+    delete data.research;
+  }
   for (const [i, s] of sections.entries()) {
     let offset = 0;
     for (let n = s.start; n < s.stop; n++) {
@@ -141,7 +156,8 @@ function stateAt(n, before = false) {
 }
 async function record(n) {
   const s = segment(n), v = variant(n), tick = tickOf[n];
-  const packed = (await loadPage(Math.floor(n / pageSize)))[n % pageSize];
+  const item = (await loadPage(Math.floor(n / pageSize)))[n % pageSize];
+  const packed = extended ? item[0] : item;
   const values = meta.private_bytes ? packed[0] : packed;
   const fields = v.fields.map((f, i) => ({...f, value: values[i]}));
   for (const f of fields) {
@@ -154,10 +170,12 @@ async function record(n) {
   }
   const result = {type: 'record', recording: meta.recording, seq: n, section: s.number,
     index: n - s.start, offset: offsets[n], length: v.payload_length + 10,
-    opcode: v.opcode, payload_length: v.payload_length, timestamp_bits: dir.getUint32(n * 16 + 4, true),
+    opcode: v.opcode, payload_length: v.payload_length, timestamp_bits: dir.getUint32(n * stride + 4, true),
     record_time: timeAt(n), tick, tie: n - ticks[tick], projected_time: projected(n),
     variant: codeAt(n), kind: v.kind, fields, unparsed: v.unparsed, writes,
     notes: notes.get(n) || [], progression: model.get(n) || [], before: stateAt(n, true), after};
+  if (meta.packed) result.file_offset = physicalAt(n);
+  if (extended) addEvidence(result, item[1]);
   if (meta.private_bytes) result.wire_hex = packed[1];
   return result;
 }
@@ -181,6 +199,19 @@ function timeSeek(target, game) {
     if (clockAt(last) !== target && gapSet.has(end + 1)) throw Error('기록 공백 안에 있는 위치입니다.');
   }
   return end;
+}
+// JSON.stringify(-0) drops the sign. Preserve it for exact operand checks
+// in both downloads. Strings, keys and all other leaves use the JSON codec.
+function recordJSON(v, pretty = false, depth = 0) {
+  if (Object.is(v, -0)) return '-0.0';
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  const arr = Array.isArray(v);
+  const space = pretty ? ' ' : '';
+  const newline = n => pretty ? '\n' + '  '.repeat(n) : '';
+  const parts = Object.entries(v).filter(([, value]) => value !== undefined).map(([key, value]) =>
+    (arr ? '' : JSON.stringify(key) + ':' + space) + recordJSON(value, pretty, depth + 1));
+  const inside = parts.length ? newline(depth + 1) + parts.join(',' + newline(depth + 1)) + newline(depth) : '';
+  return arr ? '[' + inside + ']' : '{' + inside + '}';
 }
 function saveFile(file, content) {
   const link = el('a'), url = URL.createObjectURL(new Blob([content], {type: 'application/octet-stream'}));
