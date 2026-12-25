@@ -146,8 +146,26 @@ for _form in ((0x0403, 22), (0x0409, 22), (0x0416, 22), (0x0424, 6), (0x042c, 6)
     _EVIDENCE[_form] = ('reference_word', (_PAIR[0],), 'earlier spawn numbers')
 
 
-def _shape(form, evidence):
-    if evidence and form in _EVIDENCE:
+# Separate profile. The three ordered selector words are critical: an
+# observed selector of e.g. 8 may index the third counter, never slot 8
+# in a three-element array. Bytes after the two grant operands stay opaque.
+_PROGRESSION = {
+    (0x043a, 14): ('skill_grant', (_ACTOR, Field('selector', 4, 'u32')),
+                   'progression_rewards / ordered counter checks'),
+}
+for _width in (746, 750):
+    _kind, _fields, _source = _EVIDENCE[0x03f3, _width]
+    _extra = tuple(Field(f'{name}_{i}', start + i * 4, 'u32')
+                   for name, start in (('selector', 554), ('rank_word', 566)) for i in range(3))
+    _PROGRESSION[0x03f3, _width] = (
+        _kind, tuple(sorted(_fields + _extra, key=lambda f: f.offset)),
+        _source + ' + selector and rank checks')
+
+
+def _shape(form, evidence, progression):
+    if progression and form in _PROGRESSION:
+        return _PROGRESSION[form]
+    if (evidence or progression) and form in _EVIDENCE:
         return _EVIDENCE[form]
     return _LAYOUTS.get(form, (None, (), None))
 
@@ -160,8 +178,8 @@ def _reference():
             for e in atlas['events']}
 
 
-def layout(opcode, width, *, evidence=False):
-    kind, fields, source = _shape((opcode, width), evidence)
+def layout(opcode, width, *, evidence=False, progression=False):
+    kind, fields, source = _shape((opcode, width), evidence, progression)
     name, status, family, lengths = _reference().get(opcode, (None, 'outside_reference', None, set()))
     unparsed = []
     offset = 0
@@ -175,19 +193,20 @@ def layout(opcode, width, *, evidence=False):
                 reference_name=name, reference_family=family, reference_status=status, historical_length=width in lengths,
                 fields=[dict(name=f.name, start=f.offset, end=f.end, encoding=f.encoding) for f in fields],
                 unparsed=unparsed)
-    if evidence and (opcode, width) in _EVIDENCE:
+    if progression and (opcode, width) in _PROGRESSION or (evidence or progression) and (opcode, width) in _EVIDENCE:
         result['projection'] = 'wire_candidate'
     return result
 
 
-def wire_fields(form, *, evidence=False):
-    return _shape(form, evidence)[1]
+def wire_fields(form, *, evidence=False, progression=False):
+    return _shape(form, evidence, progression)[1]
 
 
-def project(record: VGRRecord, fields, alias, *, evidence=False):
+def project(record: VGRRecord, fields, alias, *, evidence=False, progression=False):
     """Return wire values aligned to a variant's fields, omitting raw identifiers."""
     if (record.content_length != 2 + len(record.payload)
-            or fields != wire_fields((record.opcode, len(record.payload)), evidence=evidence)):
+            or fields != wire_fields((record.opcode, len(record.payload)), evidence=evidence,
+                                     progression=progression)):
         raise ValueError('fields require an exact wire layout')
     native = decode_fields(record) if record.opcode in _NATIVE else {}
     values = []

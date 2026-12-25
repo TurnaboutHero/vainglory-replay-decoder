@@ -7,6 +7,7 @@ import hashlib
 from pathlib import Path
 import struct
 
+from vg.analysis.progression_evidence import ProgressionEvidence
 from vg.analysis.record_progression import IntervalChecks
 from vg.analysis.record_fields import REFERENCES, TYPES, layout, project, wire_fields
 from vg.analysis.record_links import LinkIndex, WireTracker, TRACKED as LINK_OPS
@@ -23,14 +24,17 @@ from .timeline_checks import MAX_GAP_SECONDS
 
 SCHEMA = 'decoder_v2.record_inspection.v1'
 EXTENDED_SCHEMA = 'decoder_v2.record_inspection.v2'
+PROGRESSION_SCHEMA = 'decoder_v2.record_inspection.v3'
+PROGRESSION_GROUPS = {'skills': 'skill', 'profile': 'checks', 'progression-review': 'review'}
 
 
 class Inspection:
     """An immutable input snapshot plus local indexes. No client or network."""
 
-    def __init__(self, start: Path | str, *, packed=False, evidence=False):
+    def __init__(self, start: Path | str, *, packed=False, evidence=False, progression=False):
+        evidence = evidence or progression
         self.evidence = evidence
-        self.schema = EXTENDED_SCHEMA if packed or evidence else SCHEMA
+        self.schema = PROGRESSION_SCHEMA if progression else EXTENDED_SCHEMA if packed or evidence else SCHEMA
         self.path = Path(start)
         self.paths = numbered_sections(self.path)
         files = tuple(path for _, path in self.paths)
@@ -70,6 +74,10 @@ class Inspection:
         self.turrets = StructureTrace(self.book.clock.valid) if evidence else None
         self.vectors = VectorIndex(self.state.labels, self.state.profiles) if evidence else None
         self.intervals = IntervalChecks(self.state.xp.players) if evidence else None
+        self.training = None
+        if progression:
+            unavailable = None if self.book.clock.valid else 'invalid_record_order'
+            self.training = ProgressionEvidence(self.state.xp.players, unavailable=unavailable)
         self.links = None
         if evidence and self.book.clock.valid:
             self.links = LinkIndex(len(self.book))
@@ -86,14 +94,16 @@ class Inspection:
                     tracker.clear()
                 if record.opcode in (0x03f2, 0x03f3, 0x040b):
                     self.vectors.observe(seq, record)
+                if self.training:
+                    self.training.observe(seq, section, record, self.state.xp.trace.get(seq, ()), gap=seq in gaps)
                 if seq in self.state.xp.trace:
                     self.intervals.observe(seq, record)
                 if record.opcode in LINK_OPS:
                     self.links.store(seq, tracker.observe(seq, record))
                 if record.opcode in MAP_OPS or self.turrets.pending:
                     self.turrets.observe(seq, record)
-        self.layouts = [layout(*form, evidence=evidence) for form in self.book.forms]
-        self.fields = [wire_fields(form, evidence=evidence) for form in self.book.forms]
+        self.layouts = [layout(*form, evidence=evidence, progression=progression) for form in self.book.forms]
+        self.fields = [wire_fields(form, evidence=evidence, progression=progression) for form in self.book.forms]
         # First encounter in wire order gives deterministic, recording-local
         # aliases. A common number in different namespaces never links them.
         self._aliases = {k: {} for k in REFERENCES}
@@ -158,7 +168,7 @@ class Inspection:
         if not fields:
             return []
         return project(self.book.record(seq), fields, lambda k, n: self.alias(seq, k, n),
-                       evidence=self.evidence)
+                       evidence=self.evidence, progression=self.training is not None)
 
     def summary(self, *, raw=False):
         book = self.book
@@ -200,6 +210,8 @@ class Inspection:
                                            checks=dict(self.vectors.checks))
             summary['interval_checks'] = self.intervals.summary()
             summary['base_levels'] = dict(scope='progression_candidate', latest=self.levels.seek(len(book) - 1))
+        if self.training:
+            summary['progression_evidence'] = self.training.summary()
         return summary
 
     def row(self, seq: int, *, snapshot=False, raw=False):
@@ -231,6 +243,12 @@ class Inspection:
                 row['vector_samples'] = self.vectors.seek(seq, start, self.book.gaps)
                 row.update(level_before=self.levels.seek(seq, before=True), level_after=self.levels.seek(seq))
                 row.update(turret_before=self.turrets.seek(seq, before=True), turret_after=self.turrets.seek(seq))
+        if self.training:
+            if seq in self.training.rows:
+                row['advancement'] = self.training.rows[seq]
+            if snapshot:
+                row.update(advancement_before=self.training.seek(seq, before=True),
+                           advancement_after=self.training.seek(seq))
         if snapshot:
             row.update(before=self.state.fields.seek(seq, before=True), after=self.state.fields.seek(seq))
         if raw:
@@ -250,8 +268,11 @@ class Inspection:
         if tick is not None:
             a, b = self.book.tick_bounds(tick)
             start, stop = max(start, a), min(stop, b)
-        if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret', 'linked', 'drift'):
+        if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret', 'linked', 'drift',
+                          *PROGRESSION_GROUPS):
             raise ValueError('unknown group')
+        if group in PROGRESSION_GROUPS and not self.training:
+            raise ValueError('filter needs progression evidence')
         if group in ('turret', 'linked', 'drift') and not self.evidence:
             raise ValueError('filter needs field evidence')
         valid = {i for i, desc in enumerate(self.layouts)
@@ -264,6 +285,8 @@ class Inspection:
                  and (group != 'residual' or desc['unparsed'])}
         for seq in range(start, stop):
             if self.book.codes[seq] not in valid:
+                continue
+            if group in PROGRESSION_GROUPS and not self.training.rows.get(seq, {}).get(PROGRESSION_GROUPS[group]):
                 continue
             if group == 'drift':
                 window = self.intervals.rows.get(seq)
