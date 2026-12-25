@@ -60,7 +60,10 @@ class StructureTrace:
         if self.pending:
             self.stop(seq, 'unconfirmed_zero')
             return
-        if self.section is not None and (not self.anchored or (not self.complete and (self.rows or self.section))):
+        # Initialization can take several empty sections. Never assume a
+        # section number is a match phase. Once *any* qualifying unit is seen,
+        # require the entire signature in that same section and all repeats.
+        if self.section is not None and (not self.anchored or (not self.complete and (self.rows or self.seeded))):
             self.stop(seq, 'incomplete_section')
             return
         self.section = number
@@ -139,7 +142,7 @@ class StructureTrace:
         # across sections. Neither vector sign nor a name assigns a side.
         unit = (definition, side, bytes(p[12:24]))
         if len(p) == 126:
-            if self.section > 1 or self.seeded or actor in self.units or flag != 0:
+            if self.seeded or actor in self.units or flag != 0:
                 self.stop(seq, 'unexpected_creation')
                 return
             self.units[actor] = unit
