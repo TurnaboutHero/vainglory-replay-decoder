@@ -36,6 +36,7 @@ async function loadStatus() {
   lifetime.counts = Object.fromEntries(counts);
   lifetime.opening = first['status-renewal'] ?? first['status-check'] ?? first['source-review']
     ?? first['status-anchor'] ?? first['delayed-source'];
+  setupTransitions(first); // @transition-only
   combat.first = lifetime.opening ?? combat.first;
   for (const [key, count] of counts) {
     $('group').add(new Option(statusNames[key] + ' · ' + number(count), key));
@@ -51,6 +52,7 @@ async function loadStatus() {
 function addStatus(row, values) {
   if (values[4]) row.status_evidence = values[4];
   if (values[5]) lifetime.links.set(row, values[5]);
+  if (values[6]) row.transition_evidence = values[6]; // @transition-only
 }
 function statusJump(parent, role, target, label, focus) {
   if (target == null) return;
@@ -96,6 +98,7 @@ function statusWord(box, row, word, route) {
     const timer = word.timer_kind === 'positive' ? poolCode(word.timer) :
       (word.timer == null ? '비유한 값' : poolCode(word.timer)) + ' · 계산 보류';
     text(box, '종류 후보 ' + field('type_word') + ' · 시간값 ' + timer + ' (' + bits + ') · 수량 ' + poolCode(word.quantity));
+    showOperands(box, field); // @transition-only
     if (word.reserved_peer) text(box, '둘째 참조는 예약값입니다. 개체에 연결하지 않습니다.');
     statusJump(feed, 'owner', word.owner_spawn, '첫 참조 생성');
     statusJump(feed, 'peer', word.peer_spawn, '둘째 참조 생성');
@@ -202,6 +205,7 @@ function statusWindow(box, row, list) {
     'status-marker-repeat': ['표식 뒤 같은 번호', q => q.repeat != null && !['plain', 'edited'].includes(q.group)],
     'status-marker': ['표식이 있는 키', q => !['plain', 'edited'].includes(q.group)]
   };
+  const comparisons = transitionScopes(row, scopes); // @transition-only
   const head = el('div', null, 'line pool-head');
   head.append(el('strong', '다음 구간 대조 · ' + number(list.length) + '개 키'));
   box.append(head);
@@ -230,6 +234,7 @@ function statusWindow(box, row, list) {
     back.disabled = !picker.selectedIndex;
     next.disabled = picker.selectedIndex === picker.length - 1;
     panel.replaceChildren();
+    showTransition(panel, comparisons.get(list[i].opening), row.seq, i); // @transition-only
     statusDetail(panel, list[i]);
   }
   function populate(target) {
@@ -247,6 +252,7 @@ function statusWindow(box, row, list) {
     move(0);
   }
   const filter = $('group').value;
+  chooseTransitionScope(row, scope, groups, filter); // @transition-only
   if (groups.has(filter)) scope.value = filter;
   scope.onchange = () => populate(null);
   picker.onchange = () => move(0);
@@ -273,9 +279,11 @@ function showStatus(row, parent) {
     statusJump(rail, 'later', route.later ?? combat.checks[row.seq], '후속 출처 대조');
     box.append(rail);
   }
+  transitionReturn(box, row.seq); // @transition-only
   if (r.status) statusWord(box, row, r.status, route);
   if (r.window) statusWindow(box, row, r.window);
   if (!row.status_evidence && !row.combat?.crossing) text(box, '이 기록에서 연결된 상태 근거가 없습니다. 아래 필터로 대조할 구간을 선택하세요.');
+  transitionSummary(box); // @transition-only
   statusFilters(box);
   text(box, '필터 숫자는 기록 수입니다. 구간 대조 기록 하나에 여러 키가 포함될 수 있습니다.');
 }

@@ -110,6 +110,10 @@ Add `--status-evidence` for [status key and delayed reference checks](vg/docs/ST
 Follow a key to the next section, compare timer and quantity candidates, and
 review conflicting references. Missing repeats leave removal and expiry unknown.
 
+Use `--transition-evidence` to [test key changes and timer alternatives](vg/docs/STATUS_TRANSITIONS.md).
+Inspect the preceding signals, the next observed header and cases where a new
+prediction breaks an earlier match. This optional profile includes the v5 checks.
+
 To check a collection offline, use a separate existing reports directory.
 
 ```sh

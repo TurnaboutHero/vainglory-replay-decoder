@@ -6,7 +6,7 @@ from pathlib import Path
 from string import Template
 import struct
 
-from .record_inspection import COMBAT_GROUPS, STATUS_GROUPS
+from .record_inspection import COMBAT_GROUPS, STATUS_GROUPS, TRANSITION_GROUPS
 from .timeline_view import _data, _digest
 
 
@@ -57,10 +57,11 @@ def package(x, *, raw=False):
     meta['framing_issues'] = [dict(issue, section=str(issue['section'])) for issue in book.issues]
     entry = _COMBAT if x.combat else _EXTENDED if x.evidence else _DIRECTORY
     combat_counts = dict.fromkeys(COMBAT_GROUPS, 0)
-    status_counts = dict.fromkeys(STATUS_GROUPS, 0)
+    groups_in_order = STATUS_GROUPS + (TRANSITION_GROUPS if x.transitions else ())
+    status_counts = dict.fromkeys(groups_in_order, 0)
     links = _navigation(x.status.rows) if x.status else {}
     first_status = {}
-    if 1 + len(COMBAT_GROUPS) + len(STATUS_GROUPS) > 32:
+    if 1 + len(COMBAT_GROUPS) + len(groups_in_order) > 32:
         raise ValueError('directory flag overflow')
     first = None
     checks = {}
@@ -100,12 +101,14 @@ def package(x, *, raw=False):
                     status = x.status.rows.get(n)
                     if status:
                         groups = x.status_groups(n)
-                        for bit, group in enumerate(STATUS_GROUPS, 1 + len(COMBAT_GROUPS)):
+                        for bit, group in enumerate(groups_in_order, 1 + len(COMBAT_GROUPS)):
                             if group in groups:
                                 refs[-1] |= 1 << bit
                                 status_counts[group] += 1
                                 first_status.setdefault(group, n)
                     payload.extend((status, links.get(n)))
+                    if x.transitions and n in x.transitions.rows:
+                        payload.append(x.transitions.rows[n])
             entry.pack_into(directory, n * entry.size, book.codes[n], bits, *refs)
             values.append(payload)
         pages.append(_encode(values))
@@ -137,6 +140,9 @@ def render(x, *, raw=False):
         if not x.status and filename.endswith('.js'):
             source = ''.join(line for line in source.splitlines(keepends=True)
                              if not line.rstrip().endswith('// @status-only'))
+        if not x.transitions and filename.endswith('.js'):
+            source = ''.join(line for line in source.splitlines(keepends=True)
+                             if not line.rstrip().endswith('// @transition-only'))
         return source
 
     style = asset('inspector.css')
@@ -150,6 +156,9 @@ def render(x, *, raw=False):
     if x.status:
         style += asset('status.css')
         scripts.append('status.js')
+    if x.transitions:
+        style += asset('transitions.css')
+        scripts.append('transitions.js')
     scripts.append('inspector.js')
     script = "(() => {\n'use strict';\n" + '\n'.join(
         asset(f) for f in scripts) + '\n})();'

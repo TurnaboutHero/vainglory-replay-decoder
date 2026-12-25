@@ -89,6 +89,15 @@ p.with_name('lifetime.1.vgr').write_bytes(b)
 export('status.html', '--status-evidence')
 p.with_name('lifetime.1.vgr').write_bytes(b + b'x')
 export('status-cut.html', '--status-evidence')
+from tests.test_transition_cli import transition_sample
+p = d / 'switch.0.vgr'
+for inverse, page in ((False, 'chains.html'), (True, 'losses.html')):
+    a, b = transition_sample(inverse)
+    p.write_bytes(a)
+    p.with_name('switch.1.vgr').write_bytes(b)
+    export(page, '--transition-evidence')
+p.with_name('switch.1.vgr').write_bytes(b + b'x')
+export('chopped.html', '--transition-evidence')
 `;
 
 async function test(browser, dir, width) {
@@ -387,6 +396,55 @@ async function test(browser, dir, width) {
     await go('status-cut.html', '#record=5');
     await at(5);
     assert((await el('#body').textContent()).includes('비교를 보류'));
+    await fit();
+    await go('chains.html');
+    await at(20);
+    const pair = '.transition-comparison';
+    assert.equal(await el('.status-scope').inputValue(), 'timer-peer');
+    assert.equal(await el(pair).getAttribute('data-opening'), '5');
+    assert((await el(pair).textContent()).includes('불일치 → 일치'));
+    assert.equal(await el('.transition-route b').count(), 3);
+    await run('.transition-calculation summary');
+    assert((await el('.transition-calculation').textContent()).includes('허용차  0.05초'));
+    await run('[data-transition-jump="candidate"]');
+    await at(12);
+    assert((await el('#body').textContent()).includes('보조 수치'));
+    await run('[data-status-jump="transition-return"]');
+    await at(20);
+    assert.equal(await el(pair).getAttribute('data-opening'), '5');
+    await run('[data-status-filter="key-switch"]');
+    await page.waitForSelector(pair + '[data-opening="6"]');
+    await run('[data-transition-jump="selected"]');
+    await at(9);
+    await run('[data-status-jump="transition-return"]');
+    await at(20);
+    assert.equal(await el(selector).inputValue(), '1');
+    await run('[data-status-filter="transition-held"]');
+    await page.waitForSelector(pair + '[data-opening="7"]');
+    assert((await el(pair).textContent()).includes('±0.05초'));
+    await run('.transition-summary summary');
+    assert((await el('.transition-summary').textContent()).includes('끝이 가장 늦은'));
+    await fit();
+    await go('losses.html');
+    await at(20);
+    await run('[data-status-filter="transition-hurt"]');
+    await page.waitForFunction(()=>document.querySelector('.status-scope')?.value === 'transition-hurt');
+    assert.equal(await el(selector + ' option').count(), 2);
+    assert((await el(pair).textContent()).includes('일치 → 불일치'));
+    await run('[aria-label="다음 키"]');
+    assert((await el(pair).textContent()).includes('일치 → 불일치'));
+    const checkFile = page.waitForEvent('download');
+    await run('#save');
+    const checked = JSON.parse(fs.readFileSync(await (await checkFile).path(), 'utf8'));
+    assert.equal(checked.transition_evidence[0].timing.after, false);
+    assert.equal(checked.transition_evidence[1].key.after, false);
+    assert.equal(checked.transition_evidence[2].key.after, null);
+    assert(!JSON.stringify(checked).includes('HIDDEN_LABEL'));
+    await fit();
+    await go('chopped.html', '#record=5');
+    await at(5);
+    assert((await el('#body').textContent()).includes('비교를 보류'));
+    assert.equal(await el(pair).count(), 0);
     await fit();
     assert.deepEqual(errors, []);
     console.log('record inspector offline viewport',width,'passed');
