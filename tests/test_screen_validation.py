@@ -148,3 +148,27 @@ class ScreenValidationTests(unittest.TestCase):
         self.assertEqual(result['left'][2]['status'],'withheld')
         self.assertEqual(result['right'][0]['status'],'withheld')
         self.assertEqual(result['right'][1]['kills'],0)
+
+    def test_non_png_rejected_and_no_receipt_written(self):
+        self.img.write_bytes(b'not a real image')
+        with self.assertRaises(OSError):
+            self.make_receipt()
+        self.assertFalse(self.receipt.exists())
+
+    def test_no_capture_when_foreground_guard_fails(self):
+        target = self.root / 'new.png'
+        with patch.object(sv.sys, 'platform', 'win32'), patch.object(sv, '_foreground',
+                side_effect=RuntimeError('Explicit game PID is not the foreground window')):
+            with self.assertRaisesRegex(RuntimeError, 'not the foreground'):
+                sv.capture_windows(self.replay, 1234, target, self.receipt, 'final_screen', delay=0)
+        self.assertFalse(target.exists())
+        self.assertFalse(self.receipt.exists())
+
+    def test_capture_rejects_foreground_switch_without_output(self):
+        target = self.root / 'new.png'
+        with patch.object(sv.sys, 'platform', 'win32'), patch.object(sv, '_foreground',
+                side_effect=[10, 11]), patch('PIL.ImageGrab.grab', return_value=Image.new('RGB',(10,10),'blue')):
+            with self.assertRaisesRegex(RuntimeError, 'switched during capture'):
+                sv.capture_windows(self.replay, 1234, target, self.receipt, 'final_screen', delay=0)
+        self.assertFalse(target.exists())
+        self.assertFalse(self.receipt.exists())

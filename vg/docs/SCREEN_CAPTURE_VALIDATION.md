@@ -11,7 +11,7 @@ paths in an existing private directory.
 
 Use a normal, authorized replay playback and display the required screen.
 Find the PID of your existing Vainglory game instance:
- 
+
     Get-Process Vainglory | Select-Object Id, ProcessName
 
 With the game visible, launch the command below from a terminal and return to
