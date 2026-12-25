@@ -117,10 +117,11 @@ def package(x, *, raw=False):
         # The v6 bit directory is full. A sparse index also avoids touching
         # every lazy page when the user changes a score filter.
         groups = {name: [] for name in SCORE_GROUPS}
-        for n in x.scores.rows:
+        indices = x.score_indices()
+        for n in indices:
             for name in x.score_groups(n):
                 groups[name].append(n)
-        extra['scores'] = _encode(dict(rows=list(x.scores.rows.items()), groups=groups))
+        extra['scores'] = _encode(dict(rows=[[n, x.score_row(n)] for n in indices], groups=groups))
     if x.status:
         extra['status'] = _encode(dict(counts=list(status_counts.items()), first=first_status))
     if x.combat:

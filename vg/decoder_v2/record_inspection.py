@@ -13,6 +13,7 @@ from vg.analysis.record_progression import IntervalChecks
 from vg.analysis.record_fields import REFERENCES, TYPES, layout, project, wire_fields
 from vg.analysis.record_links import LinkIndex, WireTracker, TRACKED as LINK_OPS
 from vg.analysis.score_evidence import ScoreEvidence
+from vg.analysis.score_context import ActorContext
 from vg.analysis.snapshot_vectors import VectorIndex
 from vg.analysis.status_evidence import StatusEvidence
 from vg.analysis.structure_trace import StructureTrace, TRACKED as MAP_OPS
@@ -33,7 +34,8 @@ STATUS_SCHEMA = 'decoder_v2.record_inspection.v5'
 TRANSITION_SCHEMA = 'decoder_v2.record_inspection.v6'
 SCORE_SCHEMA = 'decoder_v2.record_inspection.v7'
 SCORE_GROUPS = ('score-source', 'score-change', 'assist-prediction', 'assist-check',
-                'score-unit', 'score-pair', 'score-marker', 'score-cs', 'score-mismatch', 'score-held')
+                'score-unit', 'score-pair', 'score-marker', 'score-cs', 'score-mismatch', 'score-held',
+                'actor-prior', 'actor-check', 'actor-difference', 'actor-held')
 TRANSITION_GROUPS = ('key-switch', 'timer-peer', 'transition-hurt', 'transition-held')
 STATUS_GROUPS = (
     'status-anchor', 'status-edit', 'status-marker', 'status-check', 'status-renewal', 'status-quantity',
@@ -103,6 +105,7 @@ class Inspection:
         self.vectors = VectorIndex(self.state.labels, self.state.profiles) if evidence else None
         self.intervals = IntervalChecks(self.state.xp.players) if evidence else None
         self.training = self.combat = self.status = self.transitions = self.scores = None
+        self.actor_context = None
         if progression:
             unavailable = None if self.book.clock.valid else 'invalid_record_order'
             identities = {}
@@ -120,6 +123,7 @@ class Inspection:
                     self.transitions = self.status.transitions
                     if scores:
                         self.schema = SCORE_SCHEMA
+                        self.actor_context = ActorContext()
                         self.scores = ScoreEvidence(self.state.xp.players, identities=identities, unavailable=unavailable)
         self.links = None
         if evidence and self.book.clock.valid:
@@ -142,6 +146,8 @@ class Inspection:
                     self.training.observe(seq, section, record, self.state.xp.trace.get(seq, ()), gap=seq in gaps)
                 if self.scores:
                     self.scores.observe(seq, section, record, gap=seq in gaps)
+                    self.actor_context.observe(seq, section, record, self.scores,
+                                               self.scores.rows.get(seq, {}), gap=seq in gaps)
                 if observer:
                     observer.observe(seq, section, record, gap=seq in gaps, training=self.training)
                 if seq in self.state.xp.trace:
@@ -268,7 +274,7 @@ class Inspection:
         if self.transitions:
             summary['transition_evidence'] = self.transitions.summary()
         if self.scores:
-            summary['score_evidence'] = self.scores.summary()
+            summary['score_evidence'] = dict(self.scores.summary(), actor_context=self.actor_context.summary())
         return summary
 
     def row(self, seq: int, *, snapshot=False, raw=False):
@@ -319,19 +325,36 @@ class Inspection:
             row['status_evidence'] = self.status.rows[seq]
         if self.transitions and seq in self.transitions.rows:
             row['transition_evidence'] = self.transitions.rows[seq]
-        if self.scores and seq in self.scores.rows:
-            row['score_evidence'] = self.scores.rows[seq]
+        if self.scores and (comparison := self.score_row(seq)):
+            row['score_evidence'] = comparison
         if raw:
             row['wire_hex'] = self.book.wire(seq).hex()
         return row
 
+    def score_row(self, seq):
+        operands = self.scores.rows.get(seq)
+        context = self.actor_context.rows.get(seq)
+        return dict(operands or {}, context=context) if context else operands
+
+    def score_indices(self):
+        return sorted(self.scores.rows.keys() | self.actor_context.rows.keys())
+
     def score_groups(self, seq):
-        row = self.scores.rows.get(seq)
+        row = self.score_row(seq)
         if not row:
             return set()
         groups = {tag for field, tag in (('score', 'score-unit'), ('companion', 'score-pair'),
                   ('marker', 'score-marker'), ('forecast', 'assist-prediction'), ('share', 'assist-check'))
                   if field in row}
+        context = row.get('context', {})
+        if 'prior' in context:
+            groups.add('actor-prior')
+        if 'hold' in context:
+            groups.add('actor-held')
+        if 'check' in context:
+            groups.add('actor-check')
+            if not context['check']['equal']:
+                groups.add('actor-difference')
         route = row.get('route', {})
         if 'marker' in route:
             groups.add('score-source')

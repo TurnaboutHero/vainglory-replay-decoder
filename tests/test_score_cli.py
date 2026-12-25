@@ -33,7 +33,9 @@ class ScoreCli(unittest.TestCase):
         new = Inspection(self.path, scores=True)
         prior, after = old.summary(), new.summary()
         self.assertEqual(self.call('--score-evidence'), json.loads(json.dumps(after)))
-        self.assertEqual(after.pop('score_evidence'), new.scores.summary())
+        evidence = after.pop('score_evidence')
+        self.assertEqual(evidence.pop('actor_context'), new.actor_context.summary())
+        self.assertEqual(evidence, new.scores.summary())
         self.assertTrue(after.pop('schema_version').endswith('.v7'))
         self.assertTrue(prior.pop('schema_version').endswith('.v6'))
         self.assertEqual(prior, after)
@@ -72,3 +74,35 @@ class ScoreCli(unittest.TestCase):
         r = self.call('--score-evidence')
         self.assertEqual(r['score_evidence']['unavailable'], 'invalid_record_order')
         self.assertFalse(r['score_evidence']['counts'])
+
+
+def long_sample():
+    fixture = anchor() + b''.join(roster(i, b'LOCAL'+bytes([65+i]), team=team(i))
+                                  for i in range(7, 13)) + seats() + unit(actor=20)
+    event = (signed(2.) + signed(4., source=9) + signed(6., source=10) + action(6., source=20)
+             + death(6.) + r(6, 8, 10, t=6.) + kill(t=6.) + assist(9, t=6.) + assist(10, t=6.))
+    return fixture + event + expire(6.2)
+
+
+class EarlierInputs(unittest.TestCase):
+    call = test_combat_cli.CombatCli.call
+    setUp = ScoreCli.setUp
+
+    def test_prior_and_independent_closure_selectors(self):
+        self.path.write_bytes(long_sample())
+        x = Inspection(self.path, scores=True)
+        first, = x.select(group='actor-prior')
+        end, = x.select(group='actor-check')
+        self.assertGreater(end, first)
+        self.assertEqual(list(x.select(group='actor-difference')), [end])
+        self.assertEqual(x.actor_context.counts['plus_tied.helps'], 1)
+        self.assertFalse(x.actor_context.counts['earlier.exact'])
+        self.assertEqual(list(x.select(group='actor-held')), [])
+        early = self.call('--score-evidence', '--record', first)['rows'][0]['score_evidence']
+        self.assertNotIn('check', early['context'])
+        self.assertEqual(len(early['context']['prior']['inputs']), 2)
+        self.assertEqual(len(early['context']['prior']['tied']), 1)
+        self.assertNotIn('LOCAL', json.dumps(early))
+        late = self.call('--score-evidence', '--record', end)['rows'][0]['score_evidence']
+        self.assertEqual(late['context']['check']['opening'], first)
+        self.assertEqual(len(late['context']['check']['recipients']), 3)

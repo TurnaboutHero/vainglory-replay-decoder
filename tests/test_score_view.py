@@ -28,6 +28,16 @@ class ScoreView(unittest.TestCase):
                 self.assertEqual(after.row(n)['score_evidence'], item)
                 self.assertNotIn('next', item)
 
+    def test_additional_comparisons_preserve_the_sparse_union_and_order(self):
+        self.path.write_bytes(test_score_cli.long_sample())
+        x = Inspection(self.path, scores=True)
+        index = json.loads(gzip.decompress(b64decode(package(x)['scores'])))
+        self.assertEqual([n for n, _ in index['rows']], x.score_indices())
+        for n, data in index['rows']:
+            self.assertEqual(x.row(n)['score_evidence'], data)
+        for name in SCORE_GROUPS:
+            self.assertEqual(list(x.select(group=name)), index['groups'][name])
+
     def test_score_tab_is_fully_opt_in(self):
         before = render(Inspection(self.path, transitions=True))
         page = render(Inspection(self.path, scores=True))
