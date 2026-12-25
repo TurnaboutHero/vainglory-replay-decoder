@@ -98,12 +98,14 @@ for inverse, page in ((False, 'chains.html'), (True, 'losses.html')):
     export(page, '--transition-evidence')
 p.with_name('switch.1.vgr').write_bytes(b + b'x')
 export('chopped.html', '--transition-evidence')
-from tests.test_score_cli import sample as score_sample
+from tests.test_score_cli import sample as score_sample, long_sample
 p = d / 'score.0.vgr'
 p.write_bytes(score_sample())
 export('scores.html', '--score-evidence')
 p.write_bytes(score_sample()+b'x')
 export('no-scores.html', '--score-evidence')
+p.write_bytes(long_sample())
+export('earlier.html', '--score-evidence')
 `;
 
 async function test(browser, dir, width) {
@@ -480,6 +482,26 @@ async function test(browser, dir, width) {
     await at(19);
     await run('[data-tab="status"]');
     assert.equal(await el('.score-card').count(), 0);
+    await go('earlier.html', '#record=17');
+    await at(17);
+    assert((await el('.score-card').textContent()).includes('앞선 5초'));
+    await run('[data-score-jump="14"]');
+    await at(14);
+    await run('[data-score-jump="17"]');
+    await at(17);
+    await run('[data-score-jump="29"]');
+    await at(29);
+    assert((await el('.score-card').textContent()).includes('누락 1명'));
+    await fit();
+    await run('[data-score-filter="actor-difference"]');
+    await at(29);
+    await run('[data-score-jump="17"]');
+    await at(17);
+    await run('[data-score-filter="actor-prior"]');
+    await at(17);
+    await run('.score-notes summary');
+    assert((await el('.score-notes').textContent()).includes('발신 후보'));
+    await fit();
     await go('no-scores.html', '#record=19');
     await at(19);
     assert((await el('#body').textContent()).includes('점수 연결을 보류'));

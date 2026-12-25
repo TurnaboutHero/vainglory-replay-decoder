@@ -3,11 +3,15 @@
 const scorePanel = {rows: new Map(), filters: new Map(), links: new Map()};
 const scoreLabels = {
   'score-source': '킬 칸 수신자', 'score-change': '두 후보가 갈린 기록',
+  'actor-prior': '앞선 5초', 'actor-check': 'K·A 수신자 대조',
+  'actor-difference': '선수 집합 차이', 'actor-held': '5초 대조 보류',
   'assist-prediction': '첫 보조값', 'assist-check': '어시스트 묶음',
   'score-unit': '점수 +1', 'score-pair': '직후 자원 대조', 'score-marker': '골드 입력 후보',
   'score-cs': 'CS 칸 수신자', 'score-mismatch': '불일치', 'score-held': '대조 보류'
 };
 const scoreReasons = {
+  recipient: '팀 또는 수신자 중복', order: '카운터 순서', unresolved: '확인되지 않은 참조',
+  no_k: 'K 입력 미확인', no_d: 'D 입력 미확인',
   gap: '시각 공백', section: '구간 경계', width: '지원 밖 길이', repeated: '수신자 중복',
   counter: '다른 점수 입력', subject: '사망 주체 불일치', overlap: '다른 사망 기록',
   team: '진영 충돌', capacity: '진영 인원 범위 밖', overflow: '인원 초과', roster: '명단 근거 부족',
@@ -32,6 +36,9 @@ async function loadScores() {
     links.get(n).push([target, label]);
   }
   for (const [n, s] of rows) {
+    for (const [, id] of s.context?.prior?.inputs || []) later(id, n, '이후 발신 후보');
+    later(s.context?.check?.opening, n, 'K·A 대조');
+    later(s.context?.hold?.opening, n, '5초 대조 보류');
     later(s.companion?.counter, n, '직후 대조');
     later(s.route?.action, n, '수신자 대조');
     later(s.route?.marker, n, '수신자 대조');
@@ -91,7 +98,11 @@ function showScores(row, parent) {
   }
   const jumps = el('div', null, 'line score-jumps');
   const card = el('section', null, 'score-card');
-  const jump = (n, name) => scoreJump(jumps, n, name);
+  const linked = new Set();
+  const jump = (n, name) => {
+    if (!linked.has(n)) scoreJump(jumps, n, name);
+    linked.add(n);
+  };
   const tone = v => v ? 'good' : 'caution';
   const check = v => v ? '일치' : '불일치';
   const header = (label, badge) => {
@@ -99,6 +110,35 @@ function showScores(row, parent) {
     line.append(el('strong', label), el('span', badge));
     card.append(line);
   };
+  const cx = s.context || {};
+  const names = xs => xs.length ? xs.join(' · ') : '없음';
+  if (cx.prior) {
+    const p = cx.prior;
+    header('앞선 5초의 발신 후보', '대상 ' + p.subject);
+    text(card, '시각이 앞선 음수 입력 · ' + names(p.inputs.map(([who]) => who)));
+    text(card, '같은 시각의 별도 입력 · ' + names(p.tied));
+    text(card, '수신자 대조에는 앞선 시각만 씁니다. 같은 선수의 반복 입력은 한 번 셉니다.');
+    for (const [who, n] of p.inputs) jump(n, who + ' 음수 입력');
+  }
+  if (cx.check) {
+    const h = cx.check;
+    const players = h.recipients.map(([p]) => p);
+    const missed = players.filter(p => !h.expected.includes(p));
+    const extra = h.expected.filter(p => !players.includes(p));
+    header('앞선 5초와 K·A 수신자', check(h.equal));
+    scoreStrip(card, [['후보', h.expected.length + '명'], ['관측', players.length + '명'],
+      ['일치', players.length - missed.length + '명', tone(h.equal)]]);
+    text(card, '발신 후보 · ' + names(h.expected));
+    text(card, 'K·A 수신자 · ' + names(players));
+    if (!h.equal) text(card, '누락 ' + missed.length + '명 (' + names(missed) + ') · 추가 ' +
+      extra.length + '명 (' + names(extra) + ')', 'warning');
+    jump(h.opening, '앞선 근거'); jump(h.death, 'D 입력');
+    h.recipients.forEach(([p, n], i) => jump(n, p + (i ? ' A +1' : ' K +1')));
+  }
+  if (cx.hold) {
+    text(card, '앞선 5초 대조 보류 · ' + (scoreReasons[cx.hold.reason] || '판독 범위 밖'), 'warning');
+    jump(cx.hold.opening, '앞선 근거');
+  }
   const q = s.route;
   if (q && q.marker != null) {
     header('다음 킬 카운터를 받은 선수', q.later ? '다음 기록 시각' : '같은 기록 시각');
@@ -163,6 +203,7 @@ function showScores(row, parent) {
   if (!card.childElementCount) text(card, '이 행에는 점수 대조가 없습니다. 아래에서 이동할 기록을 고르세요.');
   if (jumps.childElementCount) card.append(jumps);
   parent.append(card);
+  if (c['held.width']) text(parent, '지원하지 않는 길이의 입력이 섞여 있어 일부 대조를 보류했습니다.', 'warning');
   text(parent, '숫자 입력의 순서와 수신자를 대조합니다. 실제 킬·피해량·보상 배분은 미확정입니다.');
   scoreControls(parent);
   const all = el('details', null, 'score-notes');
@@ -175,8 +216,22 @@ function showScores(row, parent) {
     frac('CS.source_equal', 'CS.source_checks') + ' · 각 값은 비교 가능한 건수 기준입니다.');
   text(all, '같은 조각 안에서 시작 시각과 바로 다음 기록 시각만 봅니다. ' +
     '최대 0.1초이며 공백과 수명 경계를 넘지 않습니다. 보조 입력은 각각 직후 한 행만 봅니다.');
+  const ac = meta.score_evidence.actor_context;
+  const u = key => number(ac.counts[key] || 0);
+  text(all, '앞선 5초 · 영웅 사망 기록 ' + u('actions') + '건 중 ' +
+    u('checks') + '건 대조 · 발신 후보와 K·A 수신자 전체 일치 ' + u('earlier.exact') + '건');
+  text(all, '관측 수신자 ' + u('recipients') + '명 중 ' + u('earlier.hit') +
+    '명 포함 · 누락 ' + u('earlier.missing') + '명 · 추가 ' + u('earlier.extra') + '명 (구간별 합계)');
+  text(all, '같은 시각도 포함할 때 전체 일치로 바뀐 구간 ' + u('plus_tied.helps') +
+    '건 · 불일치로 바뀐 구간 ' + u('plus_tied.hurts') + '건');
+  text(all, '5초 관측 부족 ' + u('skip.history') + '건 · 수명 근거 부족 ' + u('skip.lifetime') +
+    '건 · 명단 근거 부족 ' + u('skip.roster') + '건 · 시작 후 미완료 ' +
+    number((ac.counts.open || 0) - (ac.counts.checks || 0)) + '건');
+  text(all, 'K +1 ' + countAt('K.unit') + '건 중 ' + countAt('K.paired') + '건만 출처와 골드 후보를 모두 대조했습니다. 영웅 외 출처 ' +
+    countAt('K.nonhero.paired') + '건, 골드 입력의 기록 시각이 앞선 경우 ' + countAt('K.marker_earlier_stamp') + '건입니다.');
+  if (c['held.width']) text(all, '지원하지 않는 길이 ' + countAt('held.width') + '건에서 대조를 중단했습니다.', 'warning');
   const pending = meta.score_evidence.pending;
-  if (Object.values(pending).some(Boolean))
+  if (ac.pending || Object.values(pending).some(Boolean))
     text(all, '마지막에 닫히지 않은 검사가 있어 분모에서 제외했습니다.', 'warning');
   parent.append(all);
 }
