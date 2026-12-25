@@ -61,7 +61,8 @@ class Relays:
         self.counts[prefix + 'stop.' + reason] += 1
         for name in trial.tests:
             self.counts[prefix + name + ('.absent' if reason == 'timeout' else '.held')] += 1
-        self._add(seq, 'relay_stops', dict(opening=trial.seq, reason=reason, tests=sorted(trial.tests)))
+        self._add(seq, 'relay_stops', dict(opening=trial.seq, kind=trial.kind,
+                                           reason=reason, tests=sorted(trial.tests)))
 
     def _cut(self, seq, reason):
         for key in list(self.pending):
@@ -163,7 +164,7 @@ class Relays:
                 self.counts['relay.prior_input'] += 1
         self.pending[key] = _Trial(kind, seq, t, keys, players)
         self.counts[kind + '.open'] += 1
-        if self.retain and kind != 'control':
+        if self.retain:
             self.rows.setdefault(seq, {})['relay'] = dict(
                 kind=kind, actors=list(players), previous=previous, prior_input=prior_input)
 
@@ -195,7 +196,7 @@ class Relays:
         d[prefix + 'alternative_c'] += source == c
         d[prefix + 'target_b'] += target == b
         d[prefix + 'target_c'] += target == c
-        if q.kind != 'control' and self.retain:
+        if self.retain:
             item = dict(opening=q.seq, kind=q.kind, name=name, equal=same,
                         tied=t == q.time, source=source, recipient=target,
                         target='b' if target == b else 'c' if target == c else 'other')

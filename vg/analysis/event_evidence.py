@@ -8,7 +8,7 @@ from .event_sides import SideCounters
 
 EVENT_GROUPS = (
     'contact-multi', 'contact-check', 'contact-change', 'relay-root', 'relay-chain',
-    'relay-check', 'same-side', 'return-pair', 'return-vector', 'return-health',
+    'relay-check', 'relay-control', 'same-side', 'return-pair', 'return-vector', 'return-health',
     'health-window', 'credit-window', 'pool-window', 'side-check', 'event-review', 'event-held',
 )
 
@@ -31,13 +31,18 @@ def groups(row):
         result.add('event-held')
     if 'relay' in row:
         relay = row['relay']
-        result.add('relay-chain' if relay['kind'] == 'relay' else 'relay-root')
+        result.add({'relay': 'relay-chain', 'direct': 'relay-root', 'control': 'relay-control'}[relay['kind']])
         if relay['previous'] and not relay['previous']['equal']:
             result.add('event-review')
-    if 'relay_checks' in row:
-        result.add('relay-check')
-        if any(not check['equal'] for check in row['relay_checks']):
-            result.add('event-review')
+    for check in row.get('relay_checks', ()):
+        if check['kind'] == 'control':
+            result.add('relay-control')
+        else:
+            result.add('relay-check')
+            if not check['equal']:
+                result.add('event-review')
+    if any(item['kind'] == 'control' for item in row.get('relay_stops', ())):
+        result.add('relay-control')
     if 'same_side' in row:
         result.add('same-side')
     if 'side_stops' in row or 'side_blocked' in row:

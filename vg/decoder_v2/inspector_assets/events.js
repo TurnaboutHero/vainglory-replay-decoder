@@ -3,14 +3,14 @@ const eventPanel = {rows: new Map(), filters: new Map(), later: new Map()};
 const eventLabels = {
   'contact-multi': '동시각 복수 입력', 'contact-check': '발신 후보 대조',
   'contact-change': '체력 0 기준 차이', 'relay-root': '첫 참조',
-  'relay-chain': '세 참조 연결', 'relay-check': '후속 입력', 'same-side': '같은 진영 입력',
+  'relay-chain': '세 참조 연결', 'relay-check': '후속 입력', 'relay-control': '비교용 93', 'same-side': '같은 진영 입력',
   'return-pair': '좌표 세 값 대조', 'return-vector': '좌표 후보',
   'return-health': '전후 체력 관측', 'health-window': '체력·보호량',
   'side-check': '같은 진영과 K·A', 'pool-window': '4·5번 직접 입력',
   'credit-window': '골드 입력', 'event-review': '불일치·효과 불분명', 'event-held': '대조 보류'
 };
 const eventReasons = {
-  ...scoreReasons, edge: '관측 시작 경계', repeat_action: '동작 중복', repeat_marker: '중간 기록 중복',
+  ...scoreReasons, overlap: '다른 입력과 겹침', edge: '관측 시작 경계', repeat_action: '동작 중복', repeat_marker: '중간 기록 중복',
   repeat_peer: '좌표 후보 중복', nonfinite: '유효하지 않은 수', timeout: '5초 내 관측 없음'
 };
 const eventVerdict = ok => ok == null ? '보류' : ok ? '일치' : '불일치';
@@ -247,15 +247,16 @@ function showEvents(row, parent) {
   }
   if (e.relay) {
     const r = e.relay;
-    header(r.kind === 'relay' ? '세 참조 연결' : '첫 참조', r.actors.join(' · '));
+    header(({relay: '세 참조 연결', direct: '첫 참조', control: '비교용 93'})[r.kind], r.actors.join(' · '));
     describe('A · B · C는 항목 순서입니다. 아래 연결만으로 스킬 사용이나 피해 적용을 판정할 수 없습니다.');
-    describe('직전 후보와의 관계 · ' + (r.previous ? eventVerdict(r.previous.equal) +
+    if (r.kind === 'control') describe('형식이 비슷한 코드 93의 대조군입니다. 코드 94의 짝으로 세지 않습니다.');
+    else describe('직전 후보와의 관계 · ' + (r.previous ? eventVerdict(r.previous.equal) +
       (r.previous.tied ? ' · 같은 시각' : '') : '비교 불가'));
     jump(r.previous?.seq, '직전 후보'); jump(r.prior_input, '직전 입력');
   }
   const tests = {first: 'C로 간 첫 음수 입력', target: 'C로 간 코드 10', source: 'A의 코드 10', side: '같은 진영 발신'};
   for (const r of e.relay_checks || []) {
-    header(tests[r.name], eventVerdict(r.equal), status(r.equal));
+    header((r.kind === 'control' ? '비교용 93 · ' : '') + tests[r.name], eventVerdict(r.equal), status(r.equal));
     const [a, b, c] = eventPanel.rows.get(r.opening).relay.actors;
     describe('A ' + a + ' · B ' + b + ' · C ' + c + '  /  ' +
       (r.name === 'side' ? '발신 후보 B' : r.name === 'source' ? '수신 후보 C' : '발신 후보 A'));
@@ -263,7 +264,7 @@ function showEvents(row, parent) {
     jump(r.opening, '참조 출발점');
   }
   for (const r of e.relay_stops || []) {
-    header('후속 입력 검사 종료', eventReasons[r.reason] || '관측 한계');
+    header(r.kind === 'control' ? '비교용 93 종료' : '후속 입력 검사 종료', eventReasons[r.reason] || '관측 한계');
     describe(r.tests.map(k => tests[k]).join(' · '));
     jump(r.opening, '참조 출발점');
   }

@@ -61,7 +61,7 @@ def extended_example():
     def emit(t, cue):
         return packet(*cue, t)
 
-    b += (emit(11, resource(7, 5, 7)) + emit(12, resource(7, 4, 11)) +
+    b += (emit(10.5, shot(8, 8, 11, 0, kind=93)) + emit(11, resource(7, 5, 7)) + emit(12, resource(7, 4, 11)) +
           emit(14, signed(11, 12, -5)) + emit(14, action(11, 8)) +
           emit(14, unit(11, 42)) + emit(14, unit(8, 41)) + emit(14, unit(12, 11)) + expire(14.2) + expire(17))
     return a, b, header(20) + expire(20.2)

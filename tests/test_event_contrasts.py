@@ -127,6 +127,39 @@ class SideCounterTests(unittest.TestCase):
         self.assertFalse(item['equal']['all'])
 
 
+class ControlTests(unittest.TestCase):
+    def test_control_stops_and_observations_have_their_own_opening(self):
+        from tests.test_event_witnesses import shot
+        f = Feed(definition=243, observer=EventEvidence)
+        i = f.add(1, *shot(1, 1, 5, 0, kind=93))
+        j = f.add(1.2, *signed(5, 2, -2))
+        k = f.add(6.1)
+        events = f.observer
+        self.assertEqual(events.rows[i]['relay']['kind'], 'control')
+        self.assertEqual(events.groups(i), {'relay-control'})
+        self.assertEqual(events.groups(j), {'relay-control'})
+        self.assertIn('relay-control', events.groups(k))
+        for seq, name in ((j, 'relay_checks'), (k, 'relay_stops')):
+            for item in events.rows[seq][name]:
+                self.assertEqual((item['kind'], item['opening']), ('control', i))
+        self.assertNotIn('relay-root', events.groups(i))
+        self.assertNotIn('relay-check', events.groups(j))
+        self.assertNotIn('event-review', events.groups(j))
+        self.assertFalse(events.summary()['relays']['pending'])
+
+    def test_mixed_checks_stay_separate_on_one_closing_row(self):
+        from tests.test_event_witnesses import shot
+        f = Feed(definition=243, observer=EventEvidence)
+        f.add(1, *shot(1, 1, 5, 0, kind=93))
+        f.add(1.1, *shot(1, 1, 5, 0))
+        j = f.add(2, *signed(5, 1, -2))
+        self.assertEqual(f.observer.groups(j), {'relay-control', 'relay-check'})
+        rows = f.observer.rows[j]['relay_checks']
+        self.assertEqual({r['kind'] for r in rows}, {'direct', 'control'})
+        self.assertTrue(all(r['equal'] for r in rows))
+        self.assertEqual(len(rows), 6)
+
+
 class FieldTests(unittest.TestCase):
     def test_binary32_fields_separate_wrong_word_from_unobserved_effects(self):
         from vg.analysis.endpoint_fields import differences
