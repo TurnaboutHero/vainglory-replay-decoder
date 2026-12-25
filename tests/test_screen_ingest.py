@@ -127,3 +127,21 @@ class IngestTests(unittest.TestCase):
         self.assertEqual(len(result["samples"]),1)
         self.assertFalse(result["continuous_video_verified"])
         self.assertFalse(result["accepted_for_index"])
+
+    def test_raw_row_name_geometry_is_independent_of_scores(self):
+        from vg.ocr.tournament_ocr import Token
+        players=[]
+        tokens=[]
+        for i in range(6):
+            left=i<3
+            player=SimpleNamespace(name=f"player{i}",team=None,team_id=1 if left else 2,
+                 field_status={k:SimpleNamespace(status="supported") for k in ("team_id","kda","minion_kills")},
+                 kills=i,deaths=1,assists=2,minion_kills=99)
+            players.append(player)
+            x=100 if left else 600
+            y=100+60*(i%3)
+            tokens.extend([Token(player.name,x,y,40,12,1),Token(f"{i}/1/2",x+100,y,30,12,1)])
+        r=si.raw_row_alignment(tokens,1000,1000,players)
+        self.assertTrue(r["complete_ocr_roster_candidate"])
+        self.assertEqual(r["comparison_counts"],dict(withheld=6,equal=18))
+        self.assertFalse(r["accepted_for_index"])
