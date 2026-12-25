@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 
 from vg.analysis.combat_evidence import CombatEvidence
+from vg.analysis.event_evidence import EVENT_GROUPS, EventEvidence
 from vg.analysis.progression_evidence import ProgressionEvidence
 from vg.analysis.record_progression import IntervalChecks
 from vg.analysis.record_fields import REFERENCES, TYPES, layout, project, wire_fields
@@ -34,6 +35,7 @@ COMBAT_SCHEMA = 'decoder_v2.record_inspection.v4'
 STATUS_SCHEMA = 'decoder_v2.record_inspection.v5'
 TRANSITION_SCHEMA = 'decoder_v2.record_inspection.v6'
 SCORE_SCHEMA = 'decoder_v2.record_inspection.v7'
+EVENT_SCHEMA = 'decoder_v2.record_inspection.v8'
 SCORE_GROUPS = ('score-source', 'score-change', 'assist-prediction', 'assist-check',
                 'score-unit', 'score-pair', 'score-marker', 'score-cs', 'score-mismatch', 'score-held',
                 'actor-prior', 'actor-check', 'actor-difference', 'actor-held',
@@ -59,7 +61,8 @@ class Inspection:
     """An immutable input snapshot plus local indexes. No client or network."""
 
     def __init__(self, start: Path | str, *, packed=False, evidence=False, progression=False, combat=False,
-                 status=False, transitions=False, scores=False):
+                 status=False, transitions=False, scores=False, events=False):
+        scores = scores or events
         transitions = transitions or scores
         status = status or transitions
         combat = combat or status
@@ -107,7 +110,7 @@ class Inspection:
         self.vectors = VectorIndex(self.state.labels, self.state.profiles) if evidence else None
         self.intervals = IntervalChecks(self.state.xp.players) if evidence else None
         self.training = self.combat = self.status = self.transitions = self.scores = None
-        self.actor_context = self.amounts = None
+        self.actor_context = self.amounts = self.events = None
         if progression:
             unavailable = None if self.book.clock.valid else 'invalid_record_order'
             identities = {}
@@ -128,6 +131,9 @@ class Inspection:
                         self.actor_context = ActorContext()
                         self.amounts = Amounts()
                         self.scores = ScoreEvidence(self.state.xp.players, identities=identities, unavailable=unavailable)
+        if events:
+            self.schema = EVENT_SCHEMA
+            self.events = EventEvidence(self.scores)
         self.links = None
         if evidence and self.book.clock.valid:
             self.links = LinkIndex(len(self.book))
@@ -154,6 +160,9 @@ class Inspection:
                     self.amounts.observe(seq, section, self.scores, operands, gap=seq in gaps)
                 if observer:
                     observer.observe(seq, section, record, gap=seq in gaps, training=self.training)
+                if self.events:
+                    self.events.observe(seq, section, record, self.scores, self.combat,
+                                        self.actor_context.rows.get(seq, {}), gap=seq in gaps)
                 if seq in self.state.xp.trace:
                     self.intervals.observe(seq, record)
                 if record.opcode in LINK_OPS:
@@ -280,6 +289,8 @@ class Inspection:
         if self.scores:
             summary['score_evidence'] = dict(self.scores.summary(), actor_context=self.actor_context.summary(),
                                              amounts=self.amounts.summary())
+        if self.events:
+            summary['event_evidence'] = self.events.summary()
         return summary
 
     def row(self, seq: int, *, snapshot=False, raw=False):
@@ -332,6 +343,8 @@ class Inspection:
             row['transition_evidence'] = self.transitions.rows[seq]
         if self.scores and (comparison := self.score_row(seq)):
             row['score_evidence'] = comparison
+        if self.events and seq in self.events.rows:
+            row['event_evidence'] = self.events.rows[seq]
         if raw:
             row['wire_hex'] = self.book.wire(seq).hex()
         return row
@@ -470,8 +483,10 @@ class Inspection:
             a, b = self.book.tick_bounds(tick)
             start, stop = max(start, a), min(stop, b)
         if group not in (None, 'opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret', 'linked', 'drift',
-                          *PROGRESSION_GROUPS, *COMBAT_GROUPS, *STATUS_GROUPS, *TRANSITION_GROUPS, *SCORE_GROUPS):
+                          *PROGRESSION_GROUPS, *COMBAT_GROUPS, *STATUS_GROUPS, *TRANSITION_GROUPS, *SCORE_GROUPS, *EVENT_GROUPS):
             raise ValueError('unknown group')
+        if group in EVENT_GROUPS and not self.events:
+            raise ValueError('filter needs event evidence')
         if group in SCORE_GROUPS and not self.scores:
             raise ValueError('filter needs score evidence')
         if group in TRANSITION_GROUPS and not self.transitions:
@@ -494,6 +509,8 @@ class Inspection:
                  and (group != 'residual' or desc['unparsed'])}
         for seq in range(start, stop):
             if self.book.codes[seq] not in valid:
+                continue
+            if group in EVENT_GROUPS and group not in self.events.groups(seq):
                 continue
             if group in SCORE_GROUPS and group not in self.score_groups(seq):
                 continue

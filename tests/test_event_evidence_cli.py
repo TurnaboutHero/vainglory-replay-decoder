@@ -1,0 +1,110 @@
+"""End-to-end ordered examples with invented actors, times and amounts."""
+import gzip
+import json
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+
+from tests import test_combat_cli
+from tests.test_event_witnesses import play, shot, signed
+from tests.test_native_roster import anchor, packet, roster, spawn
+from tests.test_score_evidence import assist, death, expire, kill, r, team
+from vg.decoder_v2.record_inspection import Inspection
+
+
+def example():
+    def definition(i):
+        return 243 if i == 8 else 150 + i
+
+    def header(t):
+        start = anchor(t, game=t)
+        result = bytearray(start)
+        if not t:
+            for i in range(7, 13):
+                result.extend(roster(i, b'LOCAL_ONLY_' + bytes([65+i]), definition(i), team=team(i)))
+        for i in range(7, 13):
+            p = bytearray(spawn(i, definition=definition(i), time=t, extra=0 if t else 4)[10:])
+            p[15], p[745] = team(i), i
+            struct.pack_into('>3f', p, 18, i, 1, 2)
+            hp = {7: 200, 11: 110, 12: 145}.get(i, 150) if t else 150
+            struct.pack_into('>2f', p, 42, hp, 200)
+            struct.pack_into('>I', p, 705, 1)
+            if t and i in (8, 9):
+                value = 70 if i == 8 else 35
+                struct.pack_into('>2f', p, 286, value, value)
+            result.extend(packet(0x03f3, p, t))
+        return bytes(result)
+
+    def op(spec, t):
+        return packet(*spec, t)
+
+    triple = struct.pack('>Ifff6x', 7, 7, 2, 2)
+    first = (header(0) + op(play(8, 7), 1) + op(shot(8, 8, 7, 0), 2) +
+             op(signed(7, 8, -20), 3) + op(shot(8, 7, 11, 1), 3) +
+             op(signed(11, 8, -40), 4) + op(signed(12, 7, -5), 4.5) +
+             op(signed(7, 8, -131), 6) + op(signed(7, 9, -1), 6) +
+             packet(0x0430, struct.pack('>II6x', 7, 8), 6) +
+             death(6) + r(6, 8, 70, 6) + kill(t=6) + assist(9, amount=1, t=6) +
+             expire(6.25) + packet(0x0431, struct.pack('>I2x', 7), 7) +
+             packet(0x0409, triple, 8) + packet(0x0432, triple, 9))
+    return first, header(10) + expire(10.2)
+
+
+class WitnessCli(unittest.TestCase):
+    call = test_combat_cli.CombatCli.call
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name, 'event.0.vgr')
+        self.other = self.path.with_name('event.1.vgr')
+        a, b = example()
+        self.path.write_bytes(a)
+        self.other.write_bytes(b)
+
+    def test_same_v7_data_at_every_record(self):
+        before = Inspection(self.path, scores=True)
+        after = Inspection(self.path, events=True)
+        summary = after.summary()
+        self.assertEqual(self.call('--event-evidence'), json.loads(json.dumps(summary)))
+        self.assertIsNone(summary.pop('event_evidence')['applied_damage'])
+        self.assertTrue(summary['schema_version'].endswith('.v8'))
+        summary['schema_version'] = before.schema
+        self.assertEqual(summary, before.summary())
+        for n in range(len(after.book)):
+            row = after.row(n, snapshot=True)
+            self.assertEqual(row.pop('event_evidence', {}), after.events.rows.get(n, {}))
+            self.assertEqual(row, before.row(n, snapshot=True))
+        self.call('--score-evidence', '--group', 'return-pair', fail=True)
+        with self.assertRaises(ValueError):
+            list(before.select(group='return-pair'))
+
+    def test_sparse_groups_jumps_tick_and_no_raw(self):
+        x = Inspection(self.path, events=True)
+        for group, count in [('contact-multi', 1), ('contact-check', 1), ('contact-change', 1),
+                             ('relay-root', 1), ('relay-chain', 1), ('same-side', 1),
+                             ('return-pair', 1), ('health-window', 2), ('credit-window', 2)]:
+            self.assertEqual(len(list(x.select(group=group))), count, group)
+        end, = x.select(group='return-pair')
+        result = self.call('--event-evidence', '--record', end, '--snapshot')['rows'][0]
+        pair = result['event_evidence']['return_vector']
+        self.assertLess(pair['action'], pair['peer'])
+        self.assertEqual(x.book.record(pair['peer']).opcode, 0x0409)
+        self.assertTrue(pair['equal'])
+        self.assertFalse(x.events.rows[next(x.select(group='contact-check'))]['contact_check']['equal']['through'])
+        destination = self.path.with_suffix('.jsonl.gz')
+        self.call('--event-evidence', '--group', 'return-pair', '--tick', x.book.position(end).tick,
+                  '--format', 'jsonl', '-o', destination)
+        with gzip.open(destination, 'rt') as f:
+            rows = f.read()
+        self.assertNotIn('LOCAL_ONLY_', rows)
+        self.assertNotIn('wire_hex', rows)
+        self.assertEqual(sum('return_vector' in line for line in rows.splitlines()), 1)
+
+    def test_unsupported_order_has_no_witness_rows(self):
+        self.other.write_bytes(example()[1] + expire(1))
+        x = Inspection(self.path, events=True)
+        self.assertEqual(x.summary()['event_evidence']['unavailable'], 'invalid_record_order')
+        self.assertFalse(x.events.rows)
+        self.assertEqual(list(x.select(group='event-review')), [])
