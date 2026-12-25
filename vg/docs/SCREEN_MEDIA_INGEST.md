@@ -105,3 +105,55 @@ were recorded. A wider crop resolved a truncated final digit.
 These reviews add no newly captured recordings and no independently verified
 new games. The OCR false-negative count is not substituted into the original
 benchmark, and the remaining three are not silently discarded or repaired.
+
+## Follow-up: two incorrectly declared final screens were in-play
+
+The original benchmark is preserved as a historical OCR-candidate experiment,
+not a valid terminal-comparison denominator. The two archived source images
+containing the three visually confirmed EOF +1 discrepancies were reviewed in
+full. Both visibly show an in-play scoreboard: surrender action, social and
+close controls, respawn countdowns, and no terminal result banner. The clocks
+were 18:55 and 25:51 respectively. The original image and replay scope were
+checked against their intake receipts.
+
+An independent full-screen visual transcription was frozen before reading
+the full decoded timelines. Nine roster names in each recording matched
+exactly, with independent, consistent native team ID mapping from the screen
+sides. One unusual glyph in the remaining name was not confidently transcribed
+before lookup; that row is excluded from the strict result rather than joined
+by score. All supported K/D/A and CS fields of the nine exact identity rows
+were checked together.
+
+| In-play screen | Strict visible fields | Matching common projected interval (seconds) | Matching ticks in displayed-second bucket | Record gaps >5s | Global projection reversals |
+| --- | ---: | --- | ---: | ---: | ---: |
+| 18:55 | 36/36 | 1132.850 to 1147.103 | 23/23 | 0 | 12 |
+| 25:51 | 36/36 | 1544.837 to 1569.249 | 16/16 | 0 | 33 |
+
+The first matching interval ends before projected 1147.135; two initially
+reported K/D +1 EOF increments occur at that later boundary. The second
+matching interval ends before projected 1569.433; the initially reported
+kill +1 occurs at projected 1570.354. Comparing all strict fields against
+EOF instead gives four and five field discrepancies respectively (including
+the previously detected three). The displayed clocks are inside the common
+matching projected intervals, with all reachable tick candidates in each
+whole-second bucket matching the strict state.
+
+The second screen's displayed 1551 seconds is outside the recording-time
+coverage (ends at 1487.454 seconds), but inside its projected game-clock
+coverage. Neither local matching interval nor anchor projection establishes
+an exact render or server tick. Global projection reversals are retained
+and therefore the conservative generic clock selector continues to withhold
+these as unambiguous exact cutoffs. These two observations strongly support
+the stage/timing mismatch explanation, not a decoder repair or a proof of
+all-event accuracy. No new screenshots were captured.
+
+The stage guard now classifies an OCR screenshot as a terminal candidate only
+with a positive recognized result banner and aligned clock, and rejects an
+explicit in-play action/footer even if the filename or caller claims final.
+Absent or ambiguous terminal cues withhold EOF comparisons, rather than
+silently labeling a midgame snapshot as final. Stage classification is still
+an OCR candidate, not independent authentication. Manual frozen EOF
+comparison additionally requires terminal_screen_confirmed=true and a
+positive terminal_cue (victory_banner, defeat_banner, or
+explicit_terminal_result_summary). A screenshot captured during a live game
+must use the mid_scoreboard stage and bounded interval workflow.

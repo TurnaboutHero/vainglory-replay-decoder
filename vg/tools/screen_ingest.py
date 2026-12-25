@@ -228,14 +228,41 @@ def raw_row_alignment(tokens,width,height,players):
     return report
 
 
+def classify_scoreboard_stage(tokens, parsed, width, height):
+    """Detect explicit terminal evidence; missing terminal cues never permit EOF.
+
+    A surrender button is not an end banner. Language/OCR uncertainty leads
+    to withheld, not a guess based on file name, declared stage, or score.
+    """
+    from vg.ocr.tournament_ocr import _is_kda
+    rows=[t for t in tokens if _is_kda(t.text)]
+    last=max((t.y for t in rows),default=height)
+    footer={_normalize(t.text) for t in tokens if t.y>last}
+    surrender={"surrender","投降","항복"}
+    social={"social","社交","소셜"}
+    close={"close","关闭","關閉","닫기"}
+    in_play=bool(footer&surrender and footer&(social|close))
+    info=parsed.get("match_info",{})
+    result=info.get("result_display")
+    time=info.get("duration_seconds")
+    paired=any(t.x<width/2 for t in rows) and any(t.x>=width/2 for t in rows)
+    if in_play:
+        return dict(status="in_play_candidate",basis="surrender_action_and_footer",terminal_eof_permitted=False)
+    if paired and isinstance(result,str) and result and type(time) is int and time>=0:
+        return dict(status="terminal_candidate",basis="recognized_result_banner_and_aligned_clock",
+                    terminal_eof_permitted=True)
+    return dict(status="unclassified",basis="no_unambiguous_terminal_banner_and_clock",
+                terminal_eof_permitted=False)
+
+
 def ocr_align(replay,screenshot,receipt_file,output,*,language="ko",reader=None):
     from vg.decoder_v2.player_state import decode_player_state
     from vg.ocr.tournament_ocr import _parse_image,_tokenize
     replay,screenshot,receipt_file,output=map(Path,(replay,screenshot,receipt_file,output))
     inputs=ReportInputs(files=(screenshot,receipt_file),replays=(replay,))
     receipt=sv._validate(replay,screenshot,receipt_file)
-    if receipt["capture_stage"]!="final_screen":
-        raise ValueError("OCR EOF candidate needs a final-screen stage declaration")
+    if receipt["capture_stage"] not in ("final_screen","mid_scoreboard"):
+        raise ValueError("OCR roster candidate requires scoreboard stage")
     if reader is None:
         import easyocr
         reader=easyocr.Reader(["en"] if language=="en" else [language,"en"],gpu=False,verbose=False,download_enabled=False)
@@ -243,10 +270,14 @@ def ocr_align(replay,screenshot,receipt_file,output,*,language="ko",reader=None)
     state=decode_player_state(replay)
     size=receipt["image_size"]
     parsed=_parse_image(tokens,*size)
+    stage=classify_scoreboard_stage(tokens,parsed,*size)
+    permitted=(receipt["capture_stage"]=="final_screen" and stage["terminal_eof_permitted"])
     report=dict(schema="vg.screen-ocr-roster-candidates.v1",capture=receipt,
-                native_support=state.support_status,
-                parsed_name_candidate=candidate_alignment(parsed,state.players),
-                raw_name_token_candidate=raw_row_alignment(tokens,*size,state.players),
+                native_support=state.support_status,stage_classification=stage,
+                comparison_status="candidate_only" if permitted else "withheld_stage",
+                parsed_name_candidate=candidate_alignment(parsed,state.players) if permitted else None,
+                raw_name_token_candidate=raw_row_alignment(tokens,*size,state.players) if permitted else None,
+                withheld_fields=0 if permitted else len(state.players)*4,
                 historical_or_new="not_asserted",review_required=True,accepted_for_index=False)
     inputs.recheck()
     sv._publish(inputs,output,sv._json(report))
@@ -272,6 +303,8 @@ def compare_frozen(replay, screenshot, receipt_file, prediction_file, observatio
         raise ValueError("Manual clock differs from capture declaration")
     if obs.get("replay_scope") != receipt["replay_scope"] or obs.get("screenshot_sha256") != receipt["screenshot_sha256"]:
         raise ValueError("Manual observation different scope or screen")
+    if obs.get("terminal_screen_confirmed") is not True or obs.get("terminal_cue") not in ("victory_banner","defeat_banner","explicit_terminal_result_summary"):
+        raise ValueError("Independent terminal screen confirmation and positive cue required")
     if obs.get("provenance", {}).get("transcription_method") != "manual_visual":
         raise ValueError("Independent manual visual transcription required")
     if obs.get("independently_checked_both_rosters") is not True:
@@ -391,7 +424,8 @@ def main(argv=None):
                    frame_index=args.frame_index, display_time=args.display_time)
         elif args.cmd == "ocr-align":
             result=ocr_align(args.replay,args.screenshot,args.receipt,args.output,language=args.language)
-            print(json.dumps(result["parsed_name_candidate"]))
+            print(json.dumps({"status":result["comparison_status"],"stage":result["stage_classification"],"candidate":result["parsed_name_candidate"]}))
+            return 1 if result["comparison_status"]=="withheld_stage" else 0
         elif args.cmd == "capture-series":
             result = capture_series(args.replay,args.pid,args.directory,count=args.count,interval=args.interval,delay=args.delay)
             print(json.dumps({"status":result["status"],"samples":len(result["samples"])}))
