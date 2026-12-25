@@ -12,10 +12,10 @@ from tests.test_score_evidence import assist, death, expire, kill, r, seats, tea
 from vg.decoder_v2.record_inspection import Inspection
 
 
-def sample():
+def sample(marker=10):
     header = anchor() + b''.join(roster(i, b'HIDDEN_LABEL'+bytes([65+i]), team=team(i))
                                 for i in range(7, 13)) + seats() + unit(actor=20)
-    event = signed(.5) + action(source=20) + death() + r(6, 8, 10) + kill()
+    event = signed(.5) + action(source=20) + death() + r(6, 8, marker) + kill()
     return header + event + assist(9) + assist(10) + expire()
 
 
@@ -35,13 +35,17 @@ class ScoreCli(unittest.TestCase):
         self.assertEqual(self.call('--score-evidence'), json.loads(json.dumps(after)))
         evidence = after.pop('score_evidence')
         self.assertEqual(evidence.pop('actor_context'), new.actor_context.summary())
+        self.assertEqual(evidence.pop('amounts'), new.amounts.summary())
         self.assertEqual(evidence, new.scores.summary())
         self.assertTrue(after.pop('schema_version').endswith('.v7'))
         self.assertTrue(prior.pop('schema_version').endswith('.v6'))
         self.assertEqual(prior, after)
         for n in range(len(old.book)):
             row = new.row(n, snapshot=True)
-            self.assertEqual(row.pop('score_evidence', None), new.scores.rows.get(n))
+            current = row.pop('score_evidence', None)
+            if current is not None:
+                self.assertEqual(current.pop('amounts', None), new.amounts.rows.get(n))
+            self.assertEqual(current, new.scores.rows.get(n))
             self.assertEqual(row, old.row(n, snapshot=True))
         with self.assertRaises(ValueError):
             list(old.select(group='score-change'))
@@ -69,11 +73,29 @@ class ScoreCli(unittest.TestCase):
             for line in payload.splitlines():
                 json.loads(line)
 
+    def test_amount_guess_is_frozen_before_the_first_weight(self):
+        # Original sample deliberately has no fit.
+        unmatched = Inspection(self.path, scores=True)
+        self.assertEqual(list(unmatched.select(group='amount-review')), [22])
+        self.path.write_bytes(sample(140))
+        x = Inspection(self.path, scores=True)
+        self.assertEqual(list(x.select(group='amount-prior')), [22])
+        self.assertEqual(list(x.select(group='amount-review')), [])
+        def amounts(n):
+            record = self.call('--score-evidence', '--record', n)['rows'][0]
+            return record['score_evidence']['amounts']
+        self.assertEqual(set(amounts(22)), {'amount'})
+        self.assertEqual(amounts(22)['amount']['n'], 2)
+        self.assertEqual(amounts(23)['weight_check']['first'], 22)
+        self.assertTrue(amounts(27)['count_check']['equal'])
+        self.assertIsNone(x.summary()['score_evidence']['amounts']['awarded'])
+
     def test_invalid_clock_never_yields_a_partial_join(self):
         self.path.write_bytes(sample()+expire(.01))
         r = self.call('--score-evidence')
         self.assertEqual(r['score_evidence']['unavailable'], 'invalid_record_order')
         self.assertFalse(r['score_evidence']['counts'])
+        self.assertFalse(r['score_evidence']['amounts']['counts'])
 
 
 def long_sample():

@@ -21,7 +21,10 @@ class ScoreView(unittest.TestCase):
             self.assertEqual(old['directory'], new['directory'])
             self.assertEqual(old['pages'], new['pages'])
             index = json.loads(gzip.decompress(b64decode(new['scores'])))
-            self.assertEqual(dict(index['rows']), after.scores.rows)
+            merged = {n: dict(v) for n, v in index['rows']}
+            extracted = {n: v.pop('amounts') for n, v in merged.items() if 'amounts' in v}
+            self.assertEqual(extracted, after.amounts.rows)
+            self.assertEqual(merged, after.scores.rows)
             self.assertEqual({key: list(after.select(group=key)) for key in SCORE_GROUPS}, index['groups'])
             self.assertNotIn('HIDDEN_LABEL', json.dumps(index))
             for n, item in index['rows']:
