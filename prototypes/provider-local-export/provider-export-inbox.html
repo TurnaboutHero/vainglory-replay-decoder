@@ -1,0 +1,141 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'"><title>VGR 내보내기 수신 실험</title><style>
+:root{color-scheme:dark;font:16px system-ui}*{box-sizing:border-box}body{max-width:760px;margin:auto;padding:24px;background:#111827;color:#f1f5f9}h1{font-size:1.7rem}p{line-height:1.6;color:#cbd5e1}button,input{font:inherit}button{padding:12px 16px;border:1px solid #64748b;background:#334155;color:white;border-radius:8px;min-height:44px;margin:4px}button:disabled{opacity:.5}.card{border:1px solid #334155;border-radius:12px;padding:16px;margin:12px 0;overflow-wrap:anywhere}#status{white-space:pre-line}.warn{color:#fcd34d}label{display:block;margin:10px 0}input{max-width:100%}small{color:#94a3b8}
+</style></head><body>
+<h1>VGR 내보내기 수신 실험</h1><p>게임이 내보냈거나 직접 보관한 파일을 한 번 선택하면, 이 브라우저에 원본을 복사하고 SHA-256으로 중복을 확인합니다. 서버 전송은 없습니다.</p>
+<div class="card"><p class="warn">이 앱은 Android/data 내부를 자동으로 읽지 않습니다. 게임의 리플레이 원본 내보내기 또는 사용자가 접근 가능한 폴더가 필요합니다. 파일은 다음 경기 전에 선택하세요.</p>
+<label for="files">VGR 조각 및 관련 replayManifest 파일 또는 내보낸 ZIP 하나 선택</label><input id="files" type="file" multiple accept=".vgr,.txt,.zip"><br><button id="import" disabled>검증 후 로컬 보관</button><button id="persist">브라우저 보관 보호 요청</button><p id="status" role="status" aria-live="polite">보관함을 여는 중…</p><small>최대 1000개, 합계 256 MiB. ZIP은 저장 방식(STORE)과 원본 한 경기만 지원합니다.</small></div>
+<h2>저장된 스냅샷</h2><p>연속된 번호는 파일 구조만 확인합니다. 실제 경기 완료와 모든 조각 보존을 보장하지 않습니다. 브라우저 데이터 삭제·저장공간 압박에 대비해 ZIP으로 내려받으세요.</p><div id="queue"></div>
+<script>
+'use strict';
+const LIMIT=256*1024*1024, COUNT=1000, enc=new TextEncoder();
+const $=id=>document.getElementById(id);
+const status=s=>{$('status').textContent=s};
+const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
+const sha=async b=>hex(await crypto.subtle.digest('SHA-256',b));
+const safe=/^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$/;
+const section=/^(.+)\.(0|[1-9][0-9]{0,5})\.vgr$/;
+const manifest=/^replayManifest-([A-Za-z0-9._-]+)\.txt$/;
+const pair=/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+async function inspect(files){
+  if(!files.length||files.length>COUNT||files.reduce((s,f)=>s+f.size,0)>LIMIT)throw Error('선택한 파일 개수 또는 크기 제한 초과');
+  const names=new Set(), groups=new Map(), manifests=[];
+  for(const f of files){
+    if(!safe.test(f.name)||names.has(f.name)||!f.size)throw Error('파일명 중복, 비정상 이름 또는 빈 파일: '+f.name);
+    names.add(f.name);
+    const m=section.exec(f.name), x=manifest.exec(f.name);
+    if(!m&&!x)throw Error('지원하지 않는 파일: '+f.name);
+    // Snapshot bytes immediately; do not rely on a later read from the original provider.
+    const bytes=await f.arrayBuffer(), digest=await sha(bytes);
+    if(bytes.byteLength!==f.size)throw Error('파일이 선택 후 변경됨: '+f.name);
+    const entry={name:f.name,size:bytes.byteLength,sha256:digest,blob:new Blob([bytes])};
+    if(m){const a=groups.get(m[1])||[]; a.push({...entry,index:Number(m[2])});groups.set(m[1],a)}
+    else manifests.push({...entry,identifier:x[1]});
+  }
+  if(!groups.size)throw Error('VGR 조각이 없습니다');
+  const result=[];
+  for(const [family,parts] of groups){
+    parts.sort((a,b)=>a.index-b.index);
+    const p=pair.exec(family), ids=new Set([family,...(p?[p[1],p[2]]:[])]);
+    const matches=manifests.filter(x=>ids.has(x.identifier));
+    if(matches.length>1)throw Error('관련 매니페스트가 여러 개입니다: '+family);
+    if(matches.some(m=>[...groups.keys()].filter(g=>{const q=pair.exec(g);return g===m.identifier||!!(q&&(q[1]===m.identifier||q[2]===m.identifier))}).length>1))throw Error('여러 리플레이에 매니페스트가 겹칩니다');
+    const entries=[...parts,...matches].map(({name,size,sha256,blob})=>({name,size,sha256,blob}));
+    const identity=await sha(enc.encode(JSON.stringify(entries.map(({name,size,sha256})=>[name,size,sha256]))));
+    result.push({id:identity,family,entries,count:parts.length,contiguous:parts.every((e,i)=>e.index===i),manifest:matches.length===1,created:new Date().toISOString()});
+  }
+  if(manifests.some(m=>!result.some(r=>r.entries.some(e=>e.name===m.name))))throw Error('대응하는 리플레이가 없는 매니페스트');
+  return result;
+}
+const openDB=()=>new Promise((resolve,reject)=>{const r=indexedDB.open('vgr-provider-export-inbox-v1',1);r.onupgradeneeded=()=>r.result.createObjectStore('snapshots',{keyPath:'id'});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+let db;
+function addSnapshots(rows){return new Promise((resolve,reject)=>{
+  const tx=db.transaction('snapshots','readwrite'), s=tx.objectStore('snapshots');let added=0,duplicate=0;
+  for(const row of rows){const g=s.get(row.id);g.onsuccess=()=>{if(g.result){duplicate++;if(row.sourceZip&&!g.result.sourceZip)s.put(row)}else{s.add(row);added++}}}
+  tx.oncomplete=()=>resolve({added,duplicate});tx.onerror=tx.onabort=()=>reject(tx.error||Error('저장 취소'));
+})}
+function list(){return new Promise((resolve,reject)=>{const r=db.transaction('snapshots').objectStore('snapshots').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
+const table=Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});
+function crc(a){let c=0xffffffff;for(const b of a)c=table[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0}
+function hdr(size,signature){const a=new Uint8Array(size),v=new DataView(a.buffer);v.setUint32(0,signature,true);return [a,v]}
+async function zip(row){
+  const all=[],central=[];let pos=0,len=0;
+  for(const e of row.entries){
+    const a=new Uint8Array(await e.blob.arrayBuffer());if(a.length!==e.size||await sha(a)!==e.sha256)throw Error('보관 파일 무결성 오류: '+e.name);
+    const n=enc.encode(e.name),c=crc(a),[h,v]=hdr(30,0x04034b50),[d,w]=hdr(46,0x02014b50);
+    v.setUint16(4,20,true);v.setUint32(14,c,true);v.setUint32(18,a.length,true);v.setUint32(22,a.length,true);v.setUint16(26,n.length,true);
+    w.setUint16(4,20,true);w.setUint16(6,20,true);w.setUint32(16,c,true);w.setUint32(20,a.length,true);w.setUint32(24,a.length,true);w.setUint16(28,n.length,true);w.setUint32(42,pos,true);
+    all.push(h,n,a);central.push(d,n);pos+=h.length+n.length+a.length;len+=d.length+n.length;
+  }
+  const [end,v]=hdr(22,0x06054b50);v.setUint16(8,row.entries.length,true);v.setUint16(10,row.entries.length,true);v.setUint32(12,len,true);v.setUint32(16,pos,true);
+  return new Blob([...all,...central,end],{type:'application/zip'});
+}
+'use strict';
+// Contract reader for explicitly selected local stored ZIPs. Never opens URLs or filesystem paths.
+const CONTRACT='vgr-export-v1.json', MAX_BUNDLE=256*1024*1024+1024*1024;
+const utf8=new TextDecoder('utf-8',{fatal:true});
+async function unpackExport(file){
+  if(!file.size||file.size>MAX_BUNDLE)throw Error('ZIP 크기 제한 초과');
+  const bytes=new Uint8Array(await file.arrayBuffer()),v=new DataView(bytes.buffer),end=bytes.length-22;
+  const bad=()=>{throw Error('지원하지 않는 ZIP 형식 (단일 STORE ZIP 필요)')};
+  if(end<0||v.getUint32(end,true)!==0x06054b50||
+    v.getUint16(end+4,true)||v.getUint16(end+6,true)||v.getUint16(end+20,true))bad();
+  const n=v.getUint16(end+10,true),length=v.getUint32(end+12,true),offset=v.getUint32(end+16,true);
+  if(!n||n>COUNT+1||n!==v.getUint16(end+8,true)||offset+length!==end)bad();
+  let p=offset,q=0,total=0; const entries=new Map(),chunks=[];
+  for(let i=0;i<n;i++){
+    if(p+46>end||v.getUint32(p,true)!==0x02014b50)bad();
+    const flags=v.getUint16(p+8,true),method=v.getUint16(p+10,true),checksum=v.getUint32(p+16,true),
+      compressed=v.getUint32(p+20,true),size=v.getUint32(p+24,true),nl=v.getUint16(p+28,true),
+      extra=v.getUint16(p+30,true),comment=v.getUint16(p+32,true),disk=v.getUint16(p+34,true),
+      ext=v.getUint32(p+38,true),local=v.getUint32(p+42,true);
+    const type=(ext>>>16)&0xf000;
+    if((flags&~0x800)||method||compressed!==size||!size||extra||comment||disk||
+      (type!==0&&type!==0x8000)||p+46+nl>end||local!==q)bad();
+    const name=utf8.decode(bytes.slice(p+46,p+46+nl));
+    if(!safe.test(name)||entries.has(name)||(!section.test(name)&&!manifest.test(name)&&name!==CONTRACT))bad();
+    if(local+30+nl+size>offset||v.getUint32(local,true)!==0x04034b50||
+      v.getUint16(local+6,true)!==flags||v.getUint16(local+8,true)!==method||
+      v.getUint32(local+14,true)!==checksum||v.getUint32(local+18,true)!==compressed||
+      v.getUint32(local+22,true)!==size||v.getUint16(local+26,true)!==nl||v.getUint16(local+28,true)||
+      utf8.decode(bytes.slice(local+30,local+30+nl))!==name)bad();
+    const data=bytes.slice(local+30+nl,local+30+nl+size);if(crc(data)!==checksum)throw Error('ZIP CRC 오류: '+name);
+    if(name===CONTRACT){if(size>256*1024)bad()}
+    else {total+=size;if(total>LIMIT||chunks.length>=COUNT)bad();chunks.push(new File([data],name))}
+    entries.set(name,data);p+=46+nl;q=local+30+nl+size;
+  }
+  if(p!==end||q!==offset||!chunks.length)bad();
+  // Reuse #48 family matching rules, but restrict the provider export to one recording.
+  const rows=await inspect(chunks);if(rows.length!==1)throw Error('한 ZIP에는 한 경기의 원본만 포함해야 합니다');
+  const r=rows[0];let declared=null;
+  if(entries.has(CONTRACT)){
+    let m;try{m=JSON.parse(utf8.decode(entries.get(CONTRACT)))}catch{throw Error('내보내기 계약 파일 오류')}
+    if(!m||typeof m!=='object'||Array.isArray(m)||Object.keys(m).sort().join(',')!=='files,format,sealed'||
+      m.format!=='vgr-local-export-v1'||typeof m.sealed!=='boolean'||!Array.isArray(m.files)||m.files.length!==r.entries.length)
+      throw Error('지원하지 않는 내보내기 계약');
+    const seen=new Set();
+    for(const f of m.files){
+      if(!f||typeof f!=='object'||Array.isArray(f)||Object.keys(f).sort().join(',')!=='name,sha256,size'||
+        typeof f.name!=='string'||seen.has(f.name))throw Error('계약 파일 목록 오류');
+      const e=r.entries.find(e=>e.name===f.name);
+      if(!e||f.size!==e.size||f.sha256!==e.sha256)throw Error('계약 SHA-256/크기 불일치: '+f.name);
+      seen.add(f.name);
+    }
+    declared=m.sealed; // self-declared by producer; not authenticated, not verified final game.
+  }
+  return {row:r,declared,sourceZip:new Blob([bytes],{type:'application/zip'})};
+}
+
+async function download(row){
+  try{const b=row.sourceZip||await zip(row);if(row.sourceZip&&await sha(await b.arrayBuffer())!==row.id)throw Error('원본 ZIP 무결성 오류');const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download='vgr-'+row.id.slice(0,16)+'.zip';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);status('검증한 ZIP 내려받기 요청 완료. 다운로드 결과를 확인하세요.')}
+  catch(e){status('내보내기 실패: '+e.message)}
+}
+async function render(){
+  const q=$('queue');q.replaceChildren();const rows=(await list()).sort((a,b)=>b.created.localeCompare(a.created));
+  if(!rows.length){q.textContent='아직 보관한 파일이 없습니다.';return}
+  for(const r of rows){const div=document.createElement('div');div.className='card';const p=document.createElement('p');p.textContent=r.family+' · '+r.count+'개 · '+(r.contiguous?'번호 연속':'번호 누락: 불완전')+' · '+(r.manifest?'매니페스트 있음':'매니페스트 없음')+(r.sourceZip?' · 원본 ZIP 확인'+(r.declared===null?' (계약 없음)':' (생산자 종료 선언: '+(r.declared?'예':'아니오')+', 미인증)'):'');const time=document.createElement('small');time.textContent=r.created+' / '+r.id.slice(0,12);const b=document.createElement('button');b.textContent='원본 ZIP 내려받기';b.onclick=()=>download(r);div.append(p,time,document.createElement('br'),b);q.append(div)}
+}
+$('files').onchange=()=>{$('import').disabled=!db||!$('files').files.length};
+$('import').onclick=async()=>{const button=$('import');button.disabled=true;try{status('파일 복사와 SHA-256 검증 중…');const selected=[...$('files').files];let result;if(selected.some(x=>/\.zip$/i.test(x.name))){if(selected.length!==1)throw Error('ZIP 한 개만 선택하세요');const b=await unpackExport(selected[0]);result=[{...b.row,id:await sha(await b.sourceZip.arrayBuffer()),sourceZip:b.sourceZip,declared:b.declared}]}else result=await inspect(selected);const r=await addSnapshots(result);await render();status('로컬 저장 '+r.added+'건, 동일 스냅샷 '+r.duplicate+'건. 번호 누락 '+result.filter(x=>!x.contiguous).length+'건. 경기 완료 여부는 검증되지 않았습니다.');$('files').value=''}catch(e){status('보관 실패 (원본 변경 없음): '+e.message)}finally{button.disabled=!$('files').files.length}};
+$('persist').onclick=async()=>{try{const p=await navigator.storage?.persist?.();status(p?'브라우저가 지속 보관을 허용했습니다. 그래도 ZIP 백업을 권장합니다.':'지속 보관이 보장되지 않습니다. ZIP을 내려받으세요.')}catch(e){status('보관 보호 요청 실패: '+e.message)}};
+(async()=>{try{if(!crypto.subtle)throw Error('HTTPS 또는 localhost에서 실행해야 합니다');db=await openDB();await render();status('로컬 보관함 준비 완료. 파일을 선택하세요.');$('import').disabled=!$('files').files.length}catch(e){status('보관함 열기 실패: '+e.message)}})();
+</script></body></html>
