@@ -6,7 +6,8 @@ const {meta, refs, page_size: pageSize} = data;
 const {coverage: cover, variants, sections, clock} = meta;
 const total = cover.records;
 const extended = Boolean(data.research);
-const stride = extended ? 24 : 16;
+const stride = data.combat ? 32 : extended ? 24 : 16;
+let combat;
 let research, actions, advancement;
 const physicalAt = n => meta.packed.section_offsets[part[n]] + offsets[n];
 const gapSet = new Set(clock.gaps_before);
@@ -100,6 +101,7 @@ async function makeIndex() {
     research.intervals = new Map(research.intervals);
     delete data.research;
     if (data.advancement) await loadAdvancement();
+    if (data.combat) await loadCombat();
   }
   for (const [i, s] of sections.entries()) {
     let offset = 0;
@@ -178,6 +180,7 @@ async function record(n) {
   if (meta.packed) result.file_offset = physicalAt(n);
   if (extended) addEvidence(result, item[1]);
   if (advancement) addAdvancement(result);
+  if (combat) addCombat(result, item);
   if (meta.private_bytes) result.wire_hex = packed[1];
   return result;
 }

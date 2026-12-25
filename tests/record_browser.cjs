@@ -69,6 +69,18 @@ from tests.test_synchronous_xp import headers, group
 p = d / 'sync.0.vgr'
 p.write_bytes(headers() + group(1) + group(2.25) + close(3))
 export('sync.html', '--progression-evidence')
+from tests.test_combat_cli import sample
+from tests.test_combat_evidence import signed, player
+a, b = sample()
+p = d / 'combat.0.vgr'
+p.write_bytes(a)
+p.with_name('combat.1.vgr').write_bytes(b[:-len(close(2.5))] + signed(2, -1) + close(2.5))
+p.with_name('combat.2.vgr').write_bytes(anchor(3, 103) + player(3, hp=2) + close(3.5))
+export('combat.html', '--combat-evidence')
+p.with_name('combat.2.vgr').write_bytes(anchor(3, 103) + player(3, hp=2 + 2**-22) + close(3.5))
+export('precision.html', '--combat-evidence')
+p.with_name('combat.2.vgr').write_bytes(anchor(3, 1))
+export('broken.html', '--combat-evidence')
 `;
 
 async function test(browser, dir, width) {
@@ -249,6 +261,64 @@ async function test(browser, dir, width) {
     await run('#body .witness button:has-text("P3 #21")');
     await at(21);
     assert.equal(await el('[data-tab="fields"]').getAttribute('aria-pressed'), 'true');
+    await go('combat.html');
+    await at(10);
+    assert.equal(await el('[data-tab="combat"]').getAttribute('aria-pressed'), 'true');
+    assert((await el('#body').textContent()).includes('사망 기록의 출처 대조'));
+    await fit();
+    await run('[data-jump="9"]');
+    await at(9);
+    assert((await el('#body').textContent()).includes('영점 도달'));
+    await run('[data-jump="10"]');
+    await at(10);
+    await run('[data-pool-filter="projectile"]');
+    await at(7);
+    await el('#ref').fill('T2'); // fifth reference in the extended directory
+    await at(7);
+    assert((await el('#body').textContent()).includes('투사체 참조 대조'));
+    await run('[data-jump="6"]');
+    await at(6);
+    await run('[data-pool-filter="timing-distinct"]');
+    await at(18);
+    await run('.pool-overview summary');
+    await fit();
+    const download = page.waitForEvent('download');
+    await run('#save');
+    const timing = JSON.parse(fs.readFileSync(await (await download).path(), 'utf8'));
+    assert.deepEqual(timing.pool_timing[0].matches, [true, false]);
+    assert.equal(timing.combat_before.P1.value[0], 2);
+    assert.equal(timing.combat_after.P1.source, 17);
+    assert(!JSON.stringify(timing).includes('HIDDEN_LABEL'));
+    await el('#group').selectOption('combat-mismatch');
+    await at(13);
+    await fit();
+    // Opening another bookmark in the same file does not reload the page.
+    await page.goto(pathToFileURL(path.join(dir, 'combat.html')).href + '#record=17');
+    await at(17);
+    assert.equal(await el('#group').inputValue(), '');
+    assert.equal(await el('#detail').getAttribute('data-record'), '17');
+    await page.goto(pathToFileURL(path.join(dir, 'combat.html')).href + '#record=70000');
+    await page.waitForFunction(() => document.getElementById('notice').textContent.includes('벗어'));
+    assert.equal(await el('#detail').getAttribute('data-record'), '17');
+    assert(page.url().endsWith('#record=17'));
+    await page.goto(pathToFileURL(path.join(dir, 'combat.html')).href + '#record=0');
+    await at(0);
+    const jumpFile = page.waitForEvent('download');
+    await run('#save');
+    const firstRow = JSON.parse(fs.readFileSync(await (await jumpFile).path(), 'utf8'));
+    assert.equal(firstRow.seq, 0);
+    await page.goto(pathToFileURL(path.join(dir, 'combat.html')).href + '#record=3.5');
+    await page.waitForFunction(() => location.hash === '#record=0');
+    assert.equal(await el('#detail').getAttribute('data-record'), '0');
+    await go('precision.html', '#record=17');
+    await at(17);
+    // The two distinct f32 words would both be rounded to "2" at four decimals.
+    assert((await el('#body').textContent()).includes('2.000000238418579'));
+    await fit();
+    await go('broken.html', '#record=9');
+    await at(9);
+    assert((await el('#body').textContent()).includes('계산을 보류'));
+    await fit();
     assert.deepEqual(errors, []);
     console.log('record inspector offline viewport',width,'passed');
   } finally { await context.close(); }

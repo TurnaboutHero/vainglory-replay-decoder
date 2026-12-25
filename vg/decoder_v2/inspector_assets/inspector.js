@@ -4,16 +4,21 @@ const count = () => result === null ? total : result.length;
 const at = i => result === null ? i : result[i];
 const firstOnPage = () => Math.floor(focusIndex / perPage) * perPage;
 const note = message => { $('notice').textContent = message; };
+function rememberRecord(n) {
+  try { history.replaceState(null, '', '#record=' + n); } catch { /* optional file URL bookmark */ }
+}
 function clearInputs() {
   for (const id of ['group', 'variant', 'ref', 'metric', 'family']) $(id).value = '';
 }
 function filterMatches(n, group) {
+  if (combat && combat.flags.has(group))
+    return dir.getUint32(n * stride + 28, true) & combat.flags.get(group);
   if (advancement && profileFilters.has(group))
     return Boolean(advancement.rows.get(n)?.[profileFilters.get(group)[1]]);
   switch (group) {
     case 'drift': return hasDrift(n);
     case 'turret': return actions?.has(n);
-    case 'linked': return extended && dir.getUint32(n * stride + 20, true);
+    case 'linked': return extended && (dir.getUint32(n * stride + stride - 4, true) & 1);
     case 'opaque': return !variant(n).fields.length;
     case 'typed': return !!variant(n).fields.length;
     case 'residual': return !!variant(n).unparsed.length;
@@ -29,6 +34,7 @@ function filterMatches(n, group) {
 function applyFilters(keep = false) {
   const group = $('group').value, variantId = $('variant').value;
   if (advancement && profileFilters.has(group)) tab = 'advancement';
+  if (combat && combat.flags.has(group)) tab = 'combat';
   const family = $('family').value, key = $('metric').value;
   const metric = key ? bitFor(key) : 0;
   const query = $('ref').value.trim().toUpperCase();
@@ -44,7 +50,8 @@ function applyFilters(keep = false) {
       if (metric && group === 'review') {
         if (!notes.get(n)?.some(([f]) => f === key)) continue;
       } else if (metric && !((group === 'unchanged' ? same[n] : touched[n]) & metric)) continue;
-      if (refId && refAt(n) !== refId && refAt(n, 1) !== refId && (!extended || refAt(n, 2) !== refId)) continue;
+      if (refId && refAt(n) !== refId && refAt(n, 1) !== refId && (!extended || refAt(n, 2) !== refId)
+          && (!combat || (refAt(n, 3) !== refId && refAt(n, 4) !== refId))) continue;
       if (filterMatches(n, group)) {
         if (keep && n === cursor) index = found;
         selected[found++] = n;
@@ -119,7 +126,7 @@ function show(i) {
     drawDetail(row);
     $('save').disabled = false;
     $('detail').removeAttribute('aria-busy');
-    try { history.replaceState(null, '', '#record=' + n); } catch { /* optional file URL bookmark */ }
+    rememberRecord(n);
   }).catch(fail);
 }
 function jump(e) {
@@ -329,9 +336,25 @@ async function init() {
     }
   });
   density();
-  const fromUrl = /^#record=(\d+)$/.exec(location.hash);
+  const bookmark = /^#record=(\d+)$/;
+  const fromUrl = bookmark.exec(location.hash);
+  // Opening a second bookmark of this file need not reload the document.
+  // replaceState in show() does not itself dispatch a hashchange.
+  window.addEventListener('hashchange', event => {
+    const hash = new URL(event.newURL).hash;
+    if (!hash.startsWith('#record=')) return;
+    const request = bookmark.exec(hash);
+    const n = request ? Number(request[1]) : NaN;
+    if (!Number.isSafeInteger(n) || n >= total) {
+      rememberRecord(cursor);
+      note('기록 번호가 범위를 벗어났습니다.');
+      return;
+    }
+    exact(n);
+  });
   if (advancement) tab = 'advancement';
-  const opening = advancement ? firstGrant : undefined;
+  if (combat) tab = 'combat';
+  const opening = combat?.first ?? (advancement ? firstGrant : undefined);
   const initial = fromUrl ? Number(fromUrl[1]) : opening ?? flags.findIndex(f => f & STATE);
   exact(initial >= 0 && initial < total ? initial : 0);
 }

@@ -194,6 +194,7 @@ function drawDetail(row) {
     unbased_operation:'연산 기준값 미확인', checkpoint_disagreement:'반복 관측과 기존 상태의 값 차이'};
   for (const [field, reason] of row.notes)
     text(parent, (names[field] || field) + ' · ' + reasons[reason] + ' · 새 기준값으로 사용하지 않았습니다.', 'warning');
+  if (tab === 'combat' && combat) showCombat(row, parent);
   if (tab === 'advancement' && advancement) showAdvancement(row, parent);
   if (tab === 'fields') showFields(row, parent);
   if (tab === 'state') showState(row, parent);

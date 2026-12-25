@@ -6,6 +6,7 @@ from pathlib import Path
 from string import Template
 import struct
 
+from .record_inspection import COMBAT_GROUPS
 from .timeline_view import _data, _digest
 
 
@@ -13,6 +14,9 @@ ASSETS = Path(__file__).with_name('inspector_assets')
 PAGE = 1024
 _DIRECTORY = struct.Struct('<IIII')
 _EXTENDED = struct.Struct('<IIIIII')  # plus a third alias and a prior-link flag
+
+
+_COMBAT = struct.Struct('<8I')  # up to five aliases, final word = flags
 
 
 def _encode(data):
@@ -30,7 +34,10 @@ def package(x, *, raw=False):
         part['number'] = str(part['number'])
     meta['missing_sections'] = [[str(lo), str(hi)] for lo, hi in book.missing]
     meta['framing_issues'] = [dict(issue, section=str(issue['section'])) for issue in book.issues]
-    entry = _EXTENDED if x.evidence else _DIRECTORY
+    entry = _COMBAT if x.combat else _EXTENDED if x.evidence else _DIRECTORY
+    combat_counts = dict.fromkeys(COMBAT_GROUPS, 0)
+    first = None
+    checks = {}
     directory = bytearray(entry.size * len(book))
     names = {'': 0}
     pages = []
@@ -40,7 +47,7 @@ def package(x, *, raw=False):
             wire = book.wire(n)
             row = x.values(n)
             refs = [names.setdefault(v, len(names)) for v in row if isinstance(v, str)]
-            slots = 3 if x.evidence else 2
+            slots = 5 if x.combat else 3 if x.evidence else 2
             if len(refs) > slots:
                 raise ValueError('reference directory needs a new schema')
             refs.extend([0] * (slots - len(refs)))
@@ -50,10 +57,26 @@ def package(x, *, raw=False):
                 link = x.links.get(n) if x.links else None
                 refs.append(int(link is not None and link['source'] is not None))
                 payload = [payload, link]
+            if x.combat:
+                combat = x.combat.rows.get(n)
+                timing = x.combat.timing.rows.get(n)
+                if combat or timing:
+                    for bit, group in enumerate(COMBAT_GROUPS, 1):
+                        if x.combat_match(n, group):
+                            refs[-1] |= 1 << bit
+                            combat_counts[group] += 1
+                    if combat and 'source_check' in combat:
+                        checks[combat['source_check']['crossing']] = n
+                        if first is None and combat.get('player'):
+                            first = n
+                payload.extend((combat, timing))
             entry.pack_into(directory, n * entry.size, book.codes[n], bits, *refs)
             values.append(payload)
         pages.append(_encode(values))
     extra = {}
+    if x.combat:
+        extra['combat'] = _encode(dict(history=x.combat.history, starts=[[i] for i in x.combat.starts],
+                                       counts=list(combat_counts.items()), first=first, checks=checks))
     if x.training:
         steps = x.training
         extra['advancement'] = _encode(dict(rows=list(steps.rows.items()), skills=steps.skills,
@@ -78,6 +101,9 @@ def render(x, *, raw=False):
     if x.training:
         style += asset('advancement.css')
         scripts.append('advancement.js')
+    if x.combat:
+        style += asset('combat.css')
+        scripts.append('combat.js')
     scripts.append('inspector.js')
     script = "(() => {\n'use strict';\n" + '\n'.join(
         asset(f) for f in scripts) + '\n})();'
