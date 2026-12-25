@@ -162,10 +162,45 @@ for _width in (746, 750):
         _source + ' + selector and rank checks')
 
 
-def _shape(form, evidence, progression):
-    if progression and form in _PROGRESSION:
+# Combat is also opt-in. Keep every older prefix unchanged. The extra
+# health words are observations, not a promise that the action applied.
+_COMBAT = {
+    (0x0425, 6): ('target_word', (Field('target_ref', 0, 'actor'),), 'combat / target word'),
+}
+
+
+def _extend(form, extra, source):
+    name, fields, _ = _PROGRESSION.get(form) or _EVIDENCE.get(form) or _LAYOUTS[form]
+    _COMBAT[form] = name, tuple(sorted(fields + extra, key=lambda f: f.offset)), source
+
+
+for _width in (746, 750):
+    _extend((0x03f3, _width), tuple(Field(key, offset, 'f32') for offset, key in (
+        (42, 'health_word'), (46, 'capacity_base'), (50, 'capacity_bonus'),
+        (54, 'capacity_scale'), (58, 'alternate_pool'), (338, 'pool_4'),
+        (342, 'pool_4_mirror'), (346, 'pool_5'))), 'hero observation / resource and capacity checks')
+for _width in (122, 126):
+    _extend((0x03f2, _width), (Field('entity_control_word', 40, 'f32'),),
+            'entity +36 scalar vs adjacent +40 control')
+_extend((0x041d, 14), (Field('presentation_a', 10, 'u8'), Field('presentation_b', 11, 'u8')),
+        'resource_wire / raw flags')
+_extend((0x041e, 22), (Field('presentation_a', 14, 'u8', 'native_byte14_raw'),
+                       Field('presentation_b', 15, 'u8', 'native_byte15_raw')), 'impact_wire / raw flags')
+_extend((0x0415, 14), (Field('ability_index', 8, 'u8'),), 'play / target prefix')
+_extend((0x0416, 22), (*_vector(4), Field('ability_index', 16, 'u8')), 'play / vector prefix')
+_extend((0x041a, 14), (Field('original_slot', 4, 'u32'), Field('replacement_slot', 8, 'u32'),
+                       Field('override_control', 12, 'u8')), 'combat / override proposal')
+_extend((0x041b, 14), (Field('original_slot', 4, 'u32'),), 'combat / override clear proposal')
+_extend((0x0424, 6), (Field('request_flag', 4, 'u8'),), 'combat / target request')
+_extend((0x0432, 22), _vector(4), 'respawn_recall / vector prefix')
+
+
+def _shape(form, evidence, progression, combat):
+    if combat and form in _COMBAT:
+        return _COMBAT[form]
+    if (progression or combat) and form in _PROGRESSION:
         return _PROGRESSION[form]
-    if (evidence or progression) and form in _EVIDENCE:
+    if (evidence or progression or combat) and form in _EVIDENCE:
         return _EVIDENCE[form]
     return _LAYOUTS.get(form, (None, (), None))
 
@@ -178,8 +213,8 @@ def _reference():
             for e in atlas['events']}
 
 
-def layout(opcode, width, *, evidence=False, progression=False):
-    kind, fields, source = _shape((opcode, width), evidence, progression)
+def layout(opcode, width, *, evidence=False, progression=False, combat=False):
+    kind, fields, source = _shape((opcode, width), evidence, progression, combat)
     name, status, family, lengths = _reference().get(opcode, (None, 'outside_reference', None, set()))
     unparsed = []
     offset = 0
@@ -193,21 +228,22 @@ def layout(opcode, width, *, evidence=False, progression=False):
                 reference_name=name, reference_family=family, reference_status=status, historical_length=width in lengths,
                 fields=[dict(name=f.name, start=f.offset, end=f.end, encoding=f.encoding) for f in fields],
                 unparsed=unparsed)
-    if ((progression and (opcode, width) in _PROGRESSION)
-            or ((evidence or progression) and (opcode, width) in _EVIDENCE)):
+    if ((combat and (opcode, width) in _COMBAT)
+            or ((progression or combat) and (opcode, width) in _PROGRESSION)
+            or ((evidence or progression or combat) and (opcode, width) in _EVIDENCE)):
         result['projection'] = 'wire_candidate'
     return result
 
 
-def wire_fields(form, *, evidence=False, progression=False):
-    return _shape(form, evidence, progression)[1]
+def wire_fields(form, *, evidence=False, progression=False, combat=False):
+    return _shape(form, evidence, progression, combat)[1]
 
 
-def project(record: VGRRecord, fields, alias, *, evidence=False, progression=False):
+def project(record: VGRRecord, fields, alias, *, evidence=False, progression=False, combat=False):
     """Return wire values aligned to a variant's fields, omitting raw identifiers."""
     if (record.content_length != 2 + len(record.payload)
             or fields != wire_fields((record.opcode, len(record.payload)), evidence=evidence,
-                                     progression=progression)):
+                                     progression=progression, combat=combat)):
         raise ValueError('fields require an exact wire layout')
     native = decode_fields(record) if record.opcode in _NATIVE else {}
     values = []
