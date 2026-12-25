@@ -13,6 +13,7 @@ from vg.core.native_query import AuditedFrames, GameTime, RecordTime, finite_sec
 from vg.core.native_roster import NativeRosterResult, read_native_roster
 from vg.core.recording_identity import RecordingIdentitySummary, summarize_recording_identity
 from vg.core.native_stats import NativePlayerStats, read_native_stats
+from vg.core.packed_sections import PackedError, PackedSections, scan_packed
 from vg.core.replay_input import replay_sections, select_replay
 from vg.core.replay_output import ReportInputs, ReplayOutputError
 from vg.core.stat_evidence import end_match_requests, end_record_count, frame_scope
@@ -246,6 +247,7 @@ def checked_reader_results(reader, ids, record_boundary):
 class _StateHistory:
     """Optional, per-decode provisional changes. Publish only supported fields."""
 
+    packed: PackedSections | None = None
     frames: AuditedFrames = field(init=False)
     roster: NativeRosterResult = field(init=False)
     writes: list[tuple[int, int, NativePlayerStats | NativeGoldPlayer]] = field(default_factory=list)
@@ -301,6 +303,7 @@ def _read_player_state(
     runtime_evidence: dict | None = None,
     playback_speed: float | None = None,
     history: _StateHistory | None = None,
+    packed: bool = False,
 ) -> PlayerStateResult:
     """Use one audited recording for the normal state and optional timeline."""
     at_record_time = cutoff.seconds if isinstance(cutoff, RecordTime) else None
@@ -314,9 +317,20 @@ def _read_player_state(
     for source, (_, path) in zip(sources, sections):
         if identities.get(path) != source.sha256:
             raise ReplayOutputError(path, 'Loaded replay differs from preflight bytes', 'input_changed')
+    if packed:
+        from .timeline_checks import MAX_GAP_SECONDS
+        if len(frames) != 1 or history is None or cutoff is not None:
+            raise PackedError('packed inspection requires a single file and a full history')
+        data = frames[0][1]
+        history.packed = scan_packed(data, gap_limit=MAX_GAP_SECONDS)
+        frames = history.packed.split(data)
+        sources = tuple(StateSource(number, str(replay), hashlib.sha256(part).hexdigest(), len(part))
+                        for number, part in frames)
     replay_scope = frame_scope(frames)
     frames = AuditedFrames(frames, cutoff)
     query = frames.query
+    if packed and (not query.valid or not query.audit.game_time_mapping_valid):
+        raise PackedError('unsupported packed clock')
     boundary = _boundary(query.record_boundary)
     roster = read_native_roster(frames, cutoff)
     if history is not None:

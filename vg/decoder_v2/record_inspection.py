@@ -1,5 +1,6 @@
 """Public API joining the wire index, typed projections and sparse state."""
 
+from bisect import bisect_right
 from collections import Counter
 from dataclasses import asdict
 import hashlib
@@ -17,12 +18,14 @@ from .timeline_checks import MAX_GAP_SECONDS
 
 
 SCHEMA = 'decoder_v2.record_inspection.v1'
+EXTENDED_SCHEMA = 'decoder_v2.record_inspection.v2'
 
 
 class Inspection:
     """An immutable input snapshot plus local indexes. No client or network."""
 
-    def __init__(self, start: Path | str):
+    def __init__(self, start: Path | str, *, packed=False):
+        self.schema = EXTENDED_SCHEMA if packed else SCHEMA
         self.path = Path(start)
         self.paths = numbered_sections(self.path)
         files = tuple(path for _, path in self.paths)
@@ -32,9 +35,9 @@ class Inspection:
         self.inputs = ReportInputs(files=files, reserved_replays=(self.path,))
         history = _StateHistory()
         try:
-            state = _read_player_state(self.path, history=history)
+            state = _read_player_state(self.path, history=history, packed=packed)
         except ReplayInputError as exc:
-            if exc.code not in ('replay_empty', 'replay_malformed'):
+            if packed or exc.code not in ('replay_empty', 'replay_malformed'):
                 raise
             # Normal product readers reject an empty section or malformed
             # start. Retain the admissible prefixes for structural inspection.
@@ -44,9 +47,18 @@ class Inspection:
                 raise
         frames = history.frames
         self.recheck()
-        for (section, data), (n, path), identity in zip(frames, self.paths, self.inputs.identities, strict=True):
-            if section != n or identity is None or hashlib.sha256(data).hexdigest() != identity.digest:
-                raise ReplayOutputError(path, 'source snapshot changed', 'input_changed')
+        self.packed = history.packed
+        if self.packed:
+            digest = hashlib.sha256()
+            for _, data in frames:
+                digest.update(data)
+            identity, = self.inputs.identities
+            if identity is None or digest.hexdigest() != identity.digest:
+                raise ReplayOutputError(self.path, 'source snapshot changed', 'input_changed')
+        else:
+            for (section, data), (n, path), identity in zip(frames, self.paths, self.inputs.identities, strict=True):
+                if section != n or identity is None or hashlib.sha256(data).hexdigest() != identity.digest:
+                    raise ReplayOutputError(path, 'source snapshot changed', 'input_changed')
         self.book = Ledger(frames)
         self.state = StateIndex(self.book, state, history)
         self.layouts = [layout(*form) for form in self.book.forms]
@@ -84,6 +96,16 @@ class Inspection:
         if self.paths != numbered_sections(self.path):
             raise ReplayOutputError(self.path, 'section set changed', 'input_changed')
 
+    def locate_file(self, offset):
+        """Locate an exact original file boundary in packed mode."""
+        if self.packed is None:
+            raise ValueError('file offset requires packed mode')
+        starts = self.packed.section_offsets
+        section = bisect_right(starts, offset) - 1
+        if section < 0:
+            raise KeyError('negative offset')
+        return self.book.locate(section, offset - starts[section])
+
     def alias(self, seq, namespace, value):
         if value in (0, 0xffffffff):
             return 'zero' if value == 0 else 'sentinel'
@@ -109,8 +131,8 @@ class Inspection:
             typed += count if n else 0
             typed_bytes += count * n
             variants.append(dict(**desc, count=count))
-        return dict(
-            schema_version=SCHEMA, recording=book.scope if raw else 'R1', private_bytes=raw,
+        summary = dict(
+            schema_version=self.schema, recording=book.scope if raw else 'R1', private_bytes=raw,
             producer_build=None, server_tick=None, winner=None, duration_seconds=None,
             coverage=dict(sections=len(book.sections), records=len(book), ticks=book.tick_count,
                           opcodes=len({op for op, width in book.forms}), variants=len(book.forms),
@@ -127,6 +149,11 @@ class Inspection:
             players=self.state.profiles, progression=self.state.xp.summary(), variants=variants,
             sections=[asdict(section) for section in book.sections.values()])
 
+        if self.packed:
+            summary['packed'] = dict(section_offsets=list(self.packed.section_offsets), mode=self.packed.mode,
+                                     end_requests=self.packed.end_requests, match_complete=None)
+        return summary
+
     def row(self, seq: int, *, snapshot=False, raw=False):
         """JSON-friendly record with exact source position and optional two-sided state."""
         position = self.book.position(seq)
@@ -142,6 +169,8 @@ class Inspection:
                 prior = self.spawns.get(field['value'])
                 if prior is not None and prior < seq:
                     field['prior_spawn'] = prior
+        if self.packed:
+            row['file_offset'] = self.packed.section_offsets[position.section] + position.offset
         if snapshot:
             row.update(before=self.state.fields.seek(seq, before=True), after=self.state.fields.seek(seq))
         if raw:
