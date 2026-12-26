@@ -22,6 +22,14 @@ def run(wheel: Path) -> None:
         names = set(archive.namelist())
         assert "vg/core/native_inventory_definitions.json" in names
         assert "vg/core/native_roster_definitions.json" in names
+        # Use an explicit boundary even when building from a previously used tree.
+        assert len(archive.namelist()) == len(names)
+        for name in names:
+            if name.startswith("vg/"):
+                assert name.startswith(("vg/core/", "vg/analysis/", "vg/decoder_v2/", "vg/scoreboard/"))
+                assert (ROOT / name).read_bytes() == archive.read(name), name
+        assert "vg/core/vgr_watcher.py" not in names
+        assert "vg/analysis/batch_report.py" not in names
         assert "vg/decoder_v2/timeline_assets/page.html" in names
         assert "vg/decoder_v2/comparison_assets/viewer.js" in names
         assert "vg/decoder_v2/evidence_assets/label.css" in names

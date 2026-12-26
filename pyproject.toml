@@ -24,14 +24,21 @@ vgr-review = "vg.decoder_v2.review_evidence:main"
 
 [tool.setuptools]
 include-package-data = false
+packages = ["vg.analysis", "vg.core", "vg.decoder_v2", "vg.scoreboard"]
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["vg", "vg.core", "vg.decoder_v2", "vg.analysis", "vg.tools", "vg.tools.*", "vg.ocr"]
-namespaces = true
+[tool.setuptools.cmdclass]
+build_py = "product_build.ProductBuild"
 
 [tool.setuptools.package-data]
 "vg.core" = ["native_inventory_definitions.json", "native_roster_definitions.json"]
-"vg.decoder_v2" = ["timeline_assets/*.html", "timeline_assets/*.css", "timeline_assets/*.js", "comparison_assets/*.html", "comparison_assets/*.css", "comparison_assets/*.js", "evidence_assets/*.html", "evidence_assets/*.css", "evidence_assets/*.js"]
-"vg.tools.clock_probe" = ["clock_probe.js", "probe-manifest.json"]
-"vg.tools.player_state_capture" = ["*.js"]
+"vg.decoder_v2" = [
+    "timeline_assets/comparison_jump.js", "timeline_assets/flow.css", "timeline_assets/flow.html",
+    "timeline_assets/flow.js", "timeline_assets/growth.css", "timeline_assets/growth.html",
+    "timeline_assets/growth.js", "timeline_assets/growth_chart.js",
+    "timeline_assets/growth_journal.js", "timeline_assets/page.html", "timeline_assets/style.css",
+    "timeline_assets/viewer.js", "comparison_assets/page.html", "comparison_assets/style.css",
+    "comparison_assets/viewer.js", "evidence_assets/label.css", "evidence_assets/label.html",
+    "evidence_assets/label.js", "evidence_assets/page.html", "evidence_assets/style.css",
+    "evidence_assets/viewer.js",
+]
+"vg.scoreboard" = ["assets/board.css", "assets/board.js", "assets/example.json", "assets/index.html"]
