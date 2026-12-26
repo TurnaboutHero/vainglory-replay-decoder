@@ -39,6 +39,11 @@
   <div class="stack focus"><button id="prevRow">← 이전 행</button><button id="nextRow">다음 행 →</button></div>
   <div class="stack"><select id="rate" aria-label="자동 진행 단위"><option value="row">행</option><option value="tick">그룹</option></select><button id="auto" aria-pressed="false">자동 진행</button></div>
  </div>
+ <div id="trail" hidden>
+  <div class="head"><strong id="trailTitle" aria-live="polite"></strong><button id="trailClose" class="link">목록 닫기</button></div>
+  <div class="filters"><button id="trailOrigin">등록 행</button><button id="trailPrev">‹ 이전 참조</button><button id="trailNext">다음 참조 ›</button></div>
+  <p>해당 등록을 포함해 이 섹션 전체에서 연결되는 행을 따로 봅니다. 뒤의 기록은 현재 상태 계산에 쓰지 않습니다.</p>
+ </div>
  <p>막대의 %는 전체 행 중 현재 위치입니다. 자동 진행은 0.4초마다 한 단계씩 움직입니다. ← → 행 이동 · Shift 그룹 · Alt 섹션 · Esc 정지</p>
  <form id="jump">
   <label for="axis">위치 찾기</label>
@@ -55,7 +60,7 @@
   <div class="head"><h2>선수 상태</h2><div class="stack"><button id="before" aria-pressed="false">행 직전</button><button id="after" aria-pressed="true">행 직후</button></div></div>
   <p id="editStatus"></p>
   <div class="scroll" tabindex="0" aria-label="선수 상태 표">
-   <table><thead><tr><th>선수</th><th>K / D / A</th><th>CS</th><th>보유 골드</th><th>누적 후보</th><th>레벨 후보</th></tr></thead><tbody id="roster"></tbody></table>
+   <table><thead><tr><th>선수</th><th>K / D / A</th><th>CS</th><th>보유 골드</th><th>누적 골드 후보</th><th>레벨 후보</th></tr></thead><tbody id="roster"></tbody></table>
   </div>
   <p>선수 별칭은 이 녹화에서만 유효합니다. 숫자를 누르면 출처로 이동합니다. 밝은 칸은 이 행에서 갱신한 값입니다.</p>
   <section class="sub"><h3 id="chosen"></h3><div id="traits"></div></section>

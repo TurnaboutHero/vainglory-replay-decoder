@@ -190,6 +190,21 @@ class Playback:
         n = bisect_left(self.sections, p.section) + delta
         return self.locate(section=self.sections[_index(n, len(self.sections))])
 
+    def links(self, seq):
+        """Distinct resolved registration rows used by this row, in operand order."""
+        _index(seq, len(self.book))
+        refs = [*self.refs.get(seq, ())[1:], *self.short.get(seq, ())[1:]]
+        refs.extend(n for _, _, n in self.tag_rows.get(seq, ()))
+        return tuple(dict.fromkeys(n for n in refs if n is not None))
+
+    def trace(self, registration):
+        """Explicit whole-section lookup, separate from the state at a prefix."""
+        p = self.book.position(_index(registration, len(self.book)))
+        if self.refs.get(registration, (None,))[0] != 'register':
+            raise ValueError('requires a supported registration row')
+        stop = self.book.sections[p.section].stop
+        return [n for n in range(registration, stop) if registration in self.links(n)]
+
     def frame(self, seq):
         """An exact position with boundary-local facts. No winner or exact clock."""
         row = self.book.position(_index(seq, len(self.book)))
@@ -198,7 +213,8 @@ class Playback:
         file_offset = packed.section_offsets[row.section] + row.offset if packed else None
         return dict(position=asdict(row), group=self.book.tick_bounds(row.tick), file_offset=file_offset,
                     reset_before=self.breaks.get(seq), kind=d['kind'], unparsed=d['unparsed'],
-                    row_reference=self.refs.get(seq), notes=deepcopy(self.view.state.fields.notes.get(seq, [])),
+                    row_reference=self.refs.get(seq), registrations_used=self.links(seq),
+                    notes=deepcopy(self.view.state.fields.notes.get(seq, [])),
                     samples=deepcopy(self.samples.get(seq, {})), short_reference=self.short.get(seq),
                     at_group_end=list(self.checks.get(seq, ())), tag_references=list(self.tag_rows.get(seq, ())),
                     before=self.state(seq, before=True), after=self.state(seq))

@@ -100,3 +100,21 @@ class TagTraceTests(Fragments):
         c = self.read(packet(2, 0x040d, data))
         self.assertEqual(c.tag_rows[START+2],
                          [(14, 'first', START), (15, 'first', START), (16, 'sentinel', None)])
+
+    def test_reverse_lookup_is_over_reference_rows_only_and_stops_at_rebinding(self):
+        data = bytearray(22)
+        data[14:17] = bytes((67, 67, 61))
+        extra = spawn(3, unit=77, tag=67, side=2)
+        tail = (marker() + full() + move() + packet(2, 0x040d, data) + destroy(2, PEER)
+                + extra + marker(3) + full(3, 77))
+        c = self.read(tail)
+        k = START + 2
+        self.assertEqual(c.links(k + 3), (START+1, START))
+        self.assertEqual(c.trace(START+1), [START+1, k, k+1, k+3, k+4])
+        self.assertEqual(c.trace(k+5), [k+5, k+6, k+7])
+        self.assertEqual(c.trace(START), [START, k, k+1, k+2, k+3, k+6, k+7])
+        self.assertEqual(c.frame(k)['registrations_used'], c.links(k))
+        self.assertNotIn('trace', c.frame(k))
+        for n in (k, k+4):
+            with self.assertRaises(ValueError):
+                c.trace(n)

@@ -289,6 +289,19 @@ class Exports(unittest.TestCase):
                 windows = [c.axis.window(second, axis) for axis, bins in c.axis.bins.items()
                            for second in bins if second >= 0]
                 program = Path(__file__).with_name('playback_model.cjs')
-                inputs = dict(data=payload(c, {}), rows=rows, windows=windows)
+                traces = {k: c.trace(k) for k, ref in c.refs.items() if ref[0] == 'register'}
+                inputs = dict(data=payload(c, {}), rows=rows, windows=windows, traces=traces)
                 subprocess.run(['node', str(program)], input=json.dumps(inputs), text=True, check=True,
                                cwd=self.base, timeout=30)
+
+    def test_explicit_registration_walk_is_retrospective(self):
+        from tests.test_impact_totals import header
+        from tests.test_spawn_links import START, spawn, signal, destroy
+        self.path.write_bytes(header()+spawn()+signal()+destroy()+signal(3))
+        self.assertNotIn('trace', self.ok('--record', START))
+        res = self.ok('--references-to', START)
+        self.assertEqual(res['trace'], [START, START+1, START+2])
+        self.assertEqual(res['registration'], START)
+        self.assertNotIn('frame', res)
+        self.assertEqual(call(self.path, '--references-to', START + 1)[0], 2)
+        self.assertEqual(call(self.path, '--references-to', START, '--record', START)[0], 2)

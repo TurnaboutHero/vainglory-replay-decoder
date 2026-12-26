@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { readIndex } = require('../vg/decoder_v2/record_playback/player.js');
-const { data, rows, windows } = JSON.parse(fs.readFileSync(0, 'utf8'));
+const { data, rows, windows, traces } = JSON.parse(fs.readFileSync(0, 'utf8'));
 const model = readIndex(data);
 function sorted(map) {
   return Array.from(map).sort(([a],[b]) => String(a)<String(b) ? -1 : String(a)>String(b) ? 1 : 0);
@@ -22,6 +22,10 @@ for (const [n, part, index, byte, tick, tie, before, after] of rows) {
   assert.equal(model.find(n,'pools','all'),
                Object.keys(data.rows[n]||{}).some(key=>key.endsWith('.pool_candidate')));
 }
+for (const [origin,expected] of Object.entries(traces)) {
+  assert.deepEqual(model.trace(Number(origin)),expected);
+}
+assert.throws(()=>model.trace(0));
 for (const expected of windows) {
   const w = model.windowAt(expected.axis,expected.second);
   for (const key of Object.keys(w)) assert.deepEqual(w[key],expected[key]);

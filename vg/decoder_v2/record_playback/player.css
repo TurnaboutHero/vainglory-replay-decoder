@@ -127,3 +127,6 @@ details[open] summary{margin-bottom:10px}
 #research h3{margin-top:2px}
 @media(max-width:740px){#strip{grid-template-columns:repeat(7,minmax(0,1fr))}}
 @media(max-width:540px){#strip{grid-template-columns:repeat(5,minmax(0,1fr))}.filters .stack{display:grid;grid-template-columns:1fr 1.2fr 1.2fr 1fr;width:100%}.filters .stack button{padding:5px 2px}.neighborhood{padding:9px}.filters select{width:100%}}
+#trail{padding:10px 13px;border-left:3px solid var(--lime);background:#091921;margin-top:12px}
+#trail p{margin:0}
+#trail .head{margin-bottom:5px}

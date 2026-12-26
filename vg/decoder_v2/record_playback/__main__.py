@@ -16,6 +16,7 @@ def _parser():
     p.add_argument('start', type=Path, help='one match.0.vgr (all matching sections read locally)')
     p.add_argument('--packed', action='store_true', help='explicit, corroborated single-file chain')
     point = p.add_mutually_exclusive_group()
+    point.add_argument('--references-to', type=int, help='retrospective row list for one registration row')
     point.add_argument('--file-offset', type=int, help='exact byte address in --packed mode')
     point.add_argument('--record', type=int, help='exact zero-based record')
     point.add_argument('--tick', type=int, help='global ordinal of a section-local timestamp group')
@@ -45,6 +46,8 @@ def _select(cursor, a):
         if second is not None:
             windows = [cursor.axis.window(s, name) for s in range(second, second + (a.span or 1))]
             return dict(windows=windows, selected_coverage=selection(cursor, windows))
+    if a.references_to is not None:
+        return dict(registration=a.references_to, trace=cursor.trace(a.references_to))
     if a.file_offset is not None:
         n = cursor.view.locate_file(a.file_offset)
     elif a.offset is not None:

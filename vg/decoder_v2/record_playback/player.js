@@ -121,6 +121,19 @@ function readIndex(d) {
     if (mode==='residual') return s.variants[codes[i]].residual_bytes>0;
     return true;
   }
+  function links(i) {
+    bounds(i);
+    const ids=[...(refs[i]?.slice(1)||[]), ...(d.short[i]?.slice(1)||[])];
+    for(const [, ,key] of d.tags[i]||[])ids.push(key);
+    return [...new Set(ids.filter(n=>n!==null))];
+  }
+  function trace(origin) {
+    const p=locate(origin);
+    if(refs[origin]?.[0]!=='register')throw Error('not a registration');
+    const out=[];
+    for(let j=origin;j<valid[p.part].stop;j++)if(links(j).includes(origin))out.push(j);
+    return out;
+  }
   function address(axis,raw) {
     if(!/^\d+(:\d+)?$/.test(raw))return null;
     const [a,b]=raw.split(':');
@@ -137,7 +150,7 @@ function readIndex(d) {
     if(axis==='row'&&b===undefined&&Number(a)<n)return Number(a);
     return null;
   }
-  return {locate,step,group,state,find,upper,windowAt,jumps,valid,bySection,address};
+  return {locate,step,group,state,find,upper,windowAt,jumps,valid,bySection,address,links,trace};
 }
 
 const $=id=>document.getElementById(id);
@@ -165,7 +178,7 @@ const reasons={
 };
 const why=xs=>xs.map(x=>reasons[x]||x).join(' · ');
 const fields={kills:'킬',deaths:'데스',assists:'어시스트',minion_kills:'CS',gold_balance:'보유 골드',
-  net_worth:'누적 후보',items:'관측 보유',level_candidate:'레벨 후보',header_primary:'헤더 체력 후보',pool_candidate:'자원 수치 후보'};
+  net_worth:'누적 골드 후보',items:'관측 보유',level_candidate:'레벨 후보',header_primary:'헤더 체력 후보',pool_candidate:'자원 수치 후보'};
 const roles={register:'등록 관측',signal:'상태 참조',pair:'두 참조',remove_request:'제거 요청',
   reused:'같은 번호 재등장 · 연결 보류',reserved:'예약 번호'};
 const relations={baseline:'기준 관측',changed:'변경',unchanged:'재관측',candidate:'후보',
@@ -185,8 +198,8 @@ function startReader(data) {
   const players=s.players;
   const focus=data.focus.windows||[];
   const point=focus.find(w=>w.runs.length);
-  let i=data.focus.record ?? point?.runs[0][2] ?? 0;
-  let scoped=[], cards=[];
+  let i=data.focus.record ?? data.focus.registration ?? point?.runs[0][2] ?? 0;
+  let scoped=[], cards=[], trace=data.focus.trace??[];
   let chosen=players[0]?.key, before=false, timer=null, hits=null;
   const moveKeys={prevSection:['part',-1],nextSection:['part',1],prevGroup:['tick',-1],nextGroup:['tick',1],
                   prevRow:['row',-1],nextRow:['row',1]};
@@ -319,6 +332,17 @@ function startReader(data) {
       }
     }
   }
+  function trail() {
+    $('trail').hidden=!trace.length;
+    if(!trace.length)return;
+    const a=api.upper(trace,i-1), b=api.upper(trace,i);
+    set('trailTitle','등록 #'+trace[0]+' · 관련 '+fmt(trace.length)+'행'+
+        (a===b?' · 현재 행은 목록 밖':' · '+fmt(b)+'번째'));
+    $('trailOrigin').onclick=()=>go(trace[0]);
+    $('trailPrev').disabled=a===0;$('trailPrev').onclick=()=>go(trace[a-1]);
+    $('trailNext').disabled=b===trace.length;$('trailNext').onclick=()=>go(trace[b]);
+    $('trailClose').onclick=()=>{stop();trace=[];trail()};
+  }
   function refDetails(pos, active) {
     const d=$('detail'), a=$('anchors'), b=$('relation');
     d.replaceChildren();a.replaceChildren();b.replaceChildren();
@@ -346,6 +370,12 @@ function startReader(data) {
       }
       if(x!==null&&active.has(x))pair(b,'등록 또는 최근 신호',jump(active.get(x)));
     } else if(!data.short[i]&&!data.tags[i])b.append(element('p','이 행에 연결된 등록 근거가 없습니다.'));
+    const related=api.links(i);
+    if(related.length) {
+      pair(b,'관련 행 보기',...related.map(n=>button('등록 #'+n,()=>{
+        trace=api.trace(n);trail();$('trailOrigin').focus();
+      },'등록 #'+n+'의 같은 섹션 참조 목록 열기')));
+    }
     let count=0;
     for(const k of active.keys()) if(typeof k==='number') count++;
     pair(b,'연결 가능한 등록',s.state_blockers.length||s.reference_hold?'보류':fmt(count));
@@ -475,7 +505,7 @@ function startReader(data) {
     $('before').setAttribute('aria-pressed',String(before));
     $('after').setAttribute('aria-pressed',String(!before));
     for (const [name,[key,dir]] of Object.entries(moveKeys))$(name).disabled=api.step(i,key,dir)===null;
-    playerTable(active);refDetails(pos,active);showResearch(pos);neighborhood(pos);listing();
+    trail();playerTable(active);refDetails(pos,active);showResearch(pos);neighborhood(pos);listing();
   }
   function seek(event) {
     event.preventDefault();stop();
