@@ -39,7 +39,7 @@ def run(wheel: Path) -> None:
                        for name in names)
 
     with tempfile.TemporaryDirectory(prefix="vgr installed ") as tmp:
-        cwd = Path(tmp)
+        cwd = Path(tmp).resolve(strict=True)
         assert not cwd.is_relative_to(ROOT), "Smoke must run outside checkout"
         replay_root = cwd / "synthetic fixture"
         make_fixture(replay_root)
