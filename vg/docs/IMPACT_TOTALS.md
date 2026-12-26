@@ -85,3 +85,6 @@ python -X utf8 -B -m vg.decoder_v2.impact_totals "replays/match.0.vgr" --contras
 동일한 직전 상태에서 해당 입력에만 보조 값 분리를 끈 경우가 `plain`입니다.
 관측한 세 칸과 각각 대조한 `split_equal`, `plain_equal`이 둘 다 거짓일 수
 있습니다. 후속 관측은 누적값 계산이나 입력 선택에 사용하지 않습니다.
+
+[수신자별 보조 수치 대조](COMPANION_CONTROLS.md)는 이 집계를 유지하고
+직접 차감액과 다음 섹션의 세 칸을 별도 분모로 확인하는 선택 명령입니다.
