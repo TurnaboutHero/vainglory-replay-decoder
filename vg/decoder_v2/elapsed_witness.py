@@ -159,3 +159,32 @@ def elapsed_report(book, *, section=None):
     else:
         blockers.append('no_comparison')
     return report
+
+
+def main(argv=None):
+    """Reuse the inspector's file, packed-stream and mutation checks."""
+    import argparse
+    import json
+    import sys
+
+    from .record_inspection import Inspection
+
+    parser = argparse.ArgumentParser(description='Check elapsed timer evidence offline. Never aligns a screen.')
+    parser.add_argument('start', help='one local .0.vgr start')
+    parser.add_argument('--packed', action='store_true', help='require the supported single-file chain')
+    parser.add_argument('--section', type=int, help='inspect one source section and the next header, zero-based')
+    args = parser.parse_args(argv)
+    try:
+        view = Inspection(args.start, packed=args.packed)
+        result = elapsed_report(view.book, section=args.section)
+        encoded = json.dumps(result, allow_nan=False, sort_keys=True)
+        view.recheck()
+    except (OSError, ValueError, OverflowError):
+        print('Elapsed check failed. Check input, section number and packing.', file=sys.stderr)
+        return 2
+    print(encoded)
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
