@@ -6,6 +6,7 @@ from pathlib import Path
 from string import Template
 import struct
 
+from vg.analysis.boundary_evidence import BOUNDARY_GROUPS
 from vg.analysis.scale_evidence import SCALE_GROUPS
 from .encounter_index import ENCOUNTER_GROUPS
 from .record_inspection import COMBAT_GROUPS, EVENT_GROUPS, SCORE_GROUPS, STATUS_GROUPS, TRANSITION_GROUPS
@@ -115,6 +116,12 @@ def package(x, *, raw=False):
             values.append(payload)
         pages.append(_encode(values))
     extra = {}
+    if x.boundaries:
+        groups = {name: [] for name in BOUNDARY_GROUPS}
+        for n in x.boundaries.rows:
+            for name in x.boundaries.groups(n):
+                groups[name].append(n)
+        extra['boundaries'] = _encode(dict(rows=list(x.boundaries.rows.items()), groups=groups))
     if x.scales:
         groups = {name: [] for name in SCALE_GROUPS}
         for n in x.scales.rows:
@@ -185,6 +192,9 @@ def render(x, *, raw=False):
         if not x.scales and filename.endswith('.js'):
             source = ''.join(line for line in source.splitlines(keepends=True)
                              if not line.rstrip().endswith('// @scales-only'))
+        if not x.boundaries and filename.endswith('.js'):
+            source = ''.join(line for line in source.splitlines(keepends=True)
+                             if not line.rstrip().endswith('// @boundary-only'))
         return source
 
     style = asset('inspector.css')
@@ -213,6 +223,9 @@ def render(x, *, raw=False):
     if x.scales:
         style += asset('scales.css')
         scripts.append('scales.js')
+    if x.boundaries:
+        style += asset('boundaries.css')
+        scripts.append('boundaries.js')
     scripts.append('inspector.js')
     script = "(() => {\n'use strict';\n" + '\n'.join(
         asset(f) for f in scripts) + '\n})();'

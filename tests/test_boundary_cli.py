@@ -247,3 +247,18 @@ class BoundaryCli(unittest.TestCase):
         x = Inspection(self.path, boundaries=True)
         self.assertFalse(list(x.select(group='boundary-adjusted')))
         self.assertTrue(list(x.select(group='boundary-held')))
+
+    def test_find_timing_and_pool_regressions_independently(self):
+        self.prepare(base() + launch(2.) + signal(2.1) + expire(2.25) + reply(2.5, amount=-25))
+        x = Inspection(self.path, boundaries=True)
+        loss, = x.select(group='boundary-clock-loss')
+        self.assertEqual(x.row(loss)['boundary_evidence']['result']['baseline'], 'true')
+        self.assertFalse(list(x.select(group='boundary-loss')))
+        self.assertFalse(list(x.select(group='boundary-clock-gain')))
+        for middle, wanted in [(reply(2.125, 33, amount=-20), 'loss'), (b'', 'gain')]:
+            self.prepare(base() + packet(*resource(7, 4, 15), 1.75) + launch(2.) +
+                         middle + reply(2.5, amount=-25) + expire(3))
+            x = Inspection(self.path, boundaries=True)
+            event, = x.select(group='boundary-pool-' + wanted)
+            self.assertEqual(event in x.select(group='boundary-residual'), wanted == 'gain')
+            self.assertFalse(list(x.select(group='boundary-clock-loss')))

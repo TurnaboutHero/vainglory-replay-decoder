@@ -107,6 +107,7 @@ async function makeIndex() {
     if (data.events) await loadEvents(); // @events-only
     if (data.encounters) await loadEncounters(); // @encounters-only
     if (data.scales) await loadScales(); // @scales-only
+    if (data.boundaries) await loadBoundaries(); // @boundary-only
   }
   for (const [i, s] of sections.entries()) {
     let offset = 0;
@@ -191,6 +192,7 @@ async function record(n) {
   if (eventPanel.rows.has(n)) result.event_evidence = eventPanel.rows.get(n); // @events-only
   if (encounterPanel.rows.has(n)) result.encounter_evidence = encounterPanel.rows.get(n); // @encounters-only
   if (scalePanel.rows.has(n)) result.scale_evidence = scalePanel.rows.get(n); // @scales-only
+  if (boundaryPanel.rows.has(n)) result.boundary_evidence = boundaryPanel.rows.get(n); // @boundary-only
   if (meta.private_bytes) result.wire_hex = packed[1];
   return result;
 }

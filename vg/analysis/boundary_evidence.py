@@ -18,7 +18,8 @@ DELAY, LATEST = .25, .35
 BOUNDARY_GROUPS = (
     'boundary-pair', 'boundary-words', 'boundary-adjusted', 'boundary-check',
     'boundary-gain', 'boundary-loss', 'boundary-miss', 'boundary-held',
-    'boundary-clock', 'boundary-clock-change', 'boundary-residual',
+    'boundary-clock', 'boundary-clock-change', 'boundary-clock-gain', 'boundary-clock-loss',
+    'boundary-residual', 'boundary-pool-gain', 'boundary-pool-loss',
     'boundary-alert', 'boundary-follow',
 )
 
@@ -73,10 +74,16 @@ class BoundaryChecks:
                 out.add('boundary-' + check['change'])
             if check['fixed_changed']:
                 out.add('boundary-clock-change')
+            clock = _verdict(check['baseline'], check['fixed_test'])
+            if clock in ('gain', 'loss'):
+                out.add('boundary-clock-' + clock)
             if 'withheld' in (check['input_test'], check['fixed_test']):
                 out.add('boundary-held')
-            if check['pool'] and check['pool']['bucket'] != 'linear':
+            pool = check['pool']
+            if pool and pool['bucket'] != 'linear':
                 out.add('boundary-residual')
+            if pool and 'scalar' in pool and pool['scalar'] != pool['full']:
+                out.add('boundary-pool-gain' if pool['full'] else 'boundary-pool-loss')
         return out
 
     def _follow(self, seq, entries):
