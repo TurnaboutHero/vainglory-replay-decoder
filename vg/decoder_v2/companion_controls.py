@@ -26,7 +26,7 @@ def _writers(book, teams):
             yield book.position(seq), op, actor, p
 
 
-def _collect(view, source, details):
+def _collect(view, source, details, *, receiver_factory=Receiver):
     aliases, teams = _roster(view)
     end = source['boundary']['snapshot']
     end_stamp = source['boundary']['snapshot_time']
@@ -52,7 +52,7 @@ def _collect(view, source, details):
                     results.add(window.close(seq, words, gate='sample' if words else 'missing'))
                     del active[key]
                 if words:
-                    active[key] = Receiver(seq, at.section, key, words, cap)
+                    active[key] = receiver_factory(seq, at.section, key, words, cap)
                 else:
                     unseeded += 1
                 continue
