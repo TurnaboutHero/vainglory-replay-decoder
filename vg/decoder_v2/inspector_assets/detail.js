@@ -198,6 +198,7 @@ function drawDetail(row) {
   if (tab === 'events') showEvents(row, parent); // @events-only
   if (tab === 'encounters') showEncounter(row, parent); // @encounters-only
   if (tab === 'scales') showScales(row, parent); // @scales-only
+  if (tab === 'boundaries') showBoundaries(row, parent); // @boundary-only
   if (tab === 'combat' && combat) showCombat(row, parent);
   if (tab === 'status' && meta.status_evidence) showStatus(row, parent); // @status-only
   if (tab === 'advancement' && advancement) showAdvancement(row, parent);

@@ -1,0 +1,7 @@
+.boundary-card{border-top:3px solid #14776f;line-height:1.55}
+.boundary-card p,.boundary-card dl,.boundary-card .event-steps{margin:0}
+.boundary-card .event-note{font-size:13px;color:#435774}
+.boundary-card .event-steps button{background:#fff}
+.boundary-pool{display:grid;gap:5px;padding:12px;background:#fff;border:1px solid #dae2ec;border-radius:9px;font-size:14px;font-variant-numeric:tabular-nums}
+.boundary-card .warning{color:#884519}
+@media(max-width:500px){.boundary-card .event-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.boundary-card .event-steps button{padding:7px}.boundary-card .event-steps small{font-size:10px;white-space:normal}}

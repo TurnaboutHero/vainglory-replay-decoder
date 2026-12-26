@@ -77,18 +77,27 @@ class Markers:
         self.pending[owner] = _Signal(seq, self.stamp, timer)
 
     def read(self, owner):
-        old = self.latest.get(owner)
-        reason = 'unsupported_width' if self.unsupported else self.held.get(owner)
+        return self._sample(self.latest.get(owner), self.held.get(owner), self.stamp, self.counts[owner])
+
+    def before_next_tick(self, owner, stamp):
+        """Preview prior markers without advancing the v10 observer."""
+        if self.stamp is not None and stamp <= self.stamp:
+            raise ValueError('checkpoint must precede the next tick')
+        return self._sample(self.pending.get(owner, self.latest.get(owner)),
+                            self.problems.get(owner, self.held.get(owner)), stamp, 0)
+
+    def _sample(self, old, held, stamp, same_stamp):
+        reason = 'unsupported_width' if self.unsupported else held
         remaining = None
         if reason:
             state = 'held'
         elif old:
-            remaining = old.timer - (self.stamp - old.stamp)
+            remaining = old.timer - (stamp - old.stamp)
             state = 'inside' if remaining > 0 else 'elapsed'
         else:
             state = 'unseen'
         return dict(marker=old.seq if old else None, remaining=remaining, state=state,
-                    same_stamp=self.counts[owner], reason=reason)
+                    same_stamp=same_stamp, reason=reason)
 
 
 @dataclass(frozen=True, slots=True)

@@ -54,6 +54,12 @@ class CombatEvidence:
                               for k in ('hero', 'entity')}, applied_damage=None, applied_healing=None,
                     impact_assignment=None, cast_success=None, kill_credit=None, winner=None)
 
+    def current(self, actor, spawn):
+        """A read-only snapshot for a proposal on this exact active spawn."""
+        subject = self._actors.get(actor)
+        if subject and subject.spawn == spawn and subject.live is not None:
+            return subject.last, subject.live, subject.cap
+
     def seek(self, seq, before=False):
         """Player candidates only. Never carry a value over a cut."""
         stop = seq - int(before)
