@@ -6,6 +6,7 @@ from pathlib import Path
 from string import Template
 import struct
 
+from vg.analysis.scale_evidence import SCALE_GROUPS
 from .encounter_index import ENCOUNTER_GROUPS
 from .record_inspection import COMBAT_GROUPS, EVENT_GROUPS, SCORE_GROUPS, STATUS_GROUPS, TRANSITION_GROUPS
 from .timeline_view import _data, _digest
@@ -114,6 +115,12 @@ def package(x, *, raw=False):
             values.append(payload)
         pages.append(_encode(values))
     extra = {}
+    if x.scales:
+        groups = {name: [] for name in SCALE_GROUPS}
+        for n in x.scales.rows:
+            for name in x.scales.groups(n):
+                groups[name].append(n)
+        extra['scales'] = _encode(dict(rows=list(x.scales.rows.items()), groups=groups))
     if x.encounters:
         indices = x.encounters.indices()
         groups = {name: [] for name in ENCOUNTER_GROUPS}
@@ -175,6 +182,9 @@ def render(x, *, raw=False):
         if not x.encounters and filename.endswith('.js'):
             source = ''.join(line for line in source.splitlines(keepends=True)
                              if not line.rstrip().endswith('// @encounters-only'))
+        if not x.scales and filename.endswith('.js'):
+            source = ''.join(line for line in source.splitlines(keepends=True)
+                             if not line.rstrip().endswith('// @scales-only'))
         return source
 
     style = asset('inspector.css')
@@ -200,6 +210,9 @@ def render(x, *, raw=False):
     if x.encounters:
         style += asset('encounters.css')
         scripts.append('encounters.js')
+    if x.scales:
+        style += asset('scales.css')
+        scripts.append('scales.js')
     scripts.append('inspector.js')
     script = "(() => {\n'use strict';\n" + '\n'.join(
         asset(f) for f in scripts) + '\n})();'
