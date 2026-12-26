@@ -8,6 +8,7 @@ from vg.analysis.score_signals import word
 from vg.analysis.spawn_comparisons import RESERVED
 from vg.analysis.status_spans import ANCHORS
 from ..spawn_links import _scan
+from .compact_refs import Compact
 
 
 def _primary(payload):
@@ -29,20 +30,28 @@ def _origin(active, actor):
 class References:
     """Only local row numbers escape the scan. Never carry across a section."""
 
-    def __init__(self, view):
+    def __init__(self, view, *, compact):
         self.rows = {}
         self.headers = {}
         self.held = None
+        self.compact = Compact() if compact else None
         try:
-            _scan(view, None, None, visit=self._before, additional=(0x0430,))
+            _scan(view, None, None, visit=self._before, additional=(0x0430, 0x048c) if compact else (0x0430,))
         except Withheld as exc:
             self.held = str(exc)
             self.rows.clear()
             self.headers.clear()
+            if self.compact:
+                self.compact.quarantine(view.book)
+        else:
+            if self.compact:
+                self.compact.finish(view.book, self.rows)
 
     def _before(self, section, at, record):
         seq, op, p = at.seq, record.opcode, record.payload
         active = section.life.active
+        if self.compact:
+            self.compact.read(section, at, record)
         if op in (0x03f2, 0x03f3):
             actor, = word(p, 8)
             if actor in RESERVED:

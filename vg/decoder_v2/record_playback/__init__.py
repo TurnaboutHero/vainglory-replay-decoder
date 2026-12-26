@@ -35,7 +35,7 @@ def _reset(state, reason):
 class Playback:
     """Cursor over all indexed rows. A checkpoint is just BEFORE its row."""
 
-    def __init__(self, view, *, stride=128):
+    def __init__(self, view, *, stride=128, compact=False):
         if type(stride) is not int or not 1 <= stride <= 65536:
             raise ValueError('invalid stride')
         self.view = view
@@ -50,7 +50,11 @@ class Playback:
             ('framing', book.issues), ('missing_sections', book.missing),
             ('invalid_order_or_clock', not book.clock.valid)
         ) if bad]
-        refs = References(view)
+        refs = References(view, compact=compact)
+        self.compact = compact
+        self.short = refs.compact.short if compact else {}
+        self.tag_rows = refs.compact.tags if compact else {}
+        self.checks = refs.compact.checks if compact else {}
         self.refs, self.reference_hold = refs.rows, refs.held
         if not self.blockers:
             self._player_columns()
@@ -193,7 +197,8 @@ class Playback:
         return dict(position=asdict(row), group=self.book.tick_bounds(row.tick),
                     reset_before=self.breaks.get(seq), kind=d['kind'], unparsed=d['unparsed'],
                     row_reference=self.refs.get(seq), notes=deepcopy(self.view.state.fields.notes.get(seq, [])),
-                    samples=deepcopy(self.samples.get(seq, {})),
+                    samples=deepcopy(self.samples.get(seq, {})), short_reference=self.short.get(seq),
+                    at_group_end=list(self.checks.get(seq, ())), tag_references=list(self.tag_rows.get(seq, ())),
                     before=self.state(seq, before=True), after=self.state(seq))
 
     def verify(self):
