@@ -6,6 +6,9 @@ The inspector reads the source files without starting a game or a server.
 
 ## 선택 기능
 
+[기록 순서로 상태 검산하기](RECORD_PLAYBACK.md)에서 행 직전·직후, 동일 시각의 내부 순서와
+개체 등록별 참조를 오프라인으로 확인할 수 있습니다. 별도 `record_playback` 명령을 사용합니다.
+
 기본 명령은 기존 v1 JSON 형식을 유지합니다. [관측 근거 보기](RECORD_FIELD_EVIDENCE.md)를
 사용하려면 `--field-evidence`를 추가하세요. **포탑 · 레벨**에서 기록 전후를 비교하고
 **벡터**에서 이전 조각과 다음 조각의 실제 관측으로 이동할 수 있습니다.
