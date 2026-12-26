@@ -78,14 +78,17 @@ class HudClock:
             starts, stops = zip(*intervals)
             self._barriers[key] = sorted(starts), sorted(stops)
 
+    def span_barriers(self, second, upper):
+        # Closed hazard spans touching [second, upper). This also catches a
+        # reversal wholly inside a span despite two valid endpoint cuts.
+        return [reason for reason, (starts, stops) in self._barriers.items()
+                if bisect_left(starts, upper) > bisect_left(stops, second)]
+
     def _probe(self, second):
         if self.blockers:
             return self.blockers[:], None
         upper = second + 1
-        # Closed hazard spans touching [second, upper). This also catches a
-        # reversal wholly inside the second despite two valid endpoint cuts.
-        reasons = [reason for reason, (starts, stops) in self._barriers.items()
-                   if bisect_left(starts, upper) > bisect_left(stops, second)]
+        reasons = self.span_barriers(second, upper)
         if self._high[0] > second or self._high[-1] < upper:
             reasons.append('outside_coverage')
         if reasons:
