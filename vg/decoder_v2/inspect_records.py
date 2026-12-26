@@ -16,6 +16,7 @@ from vg.core.packed_sections import PackedError
 from vg.core.replay_input import ReplayInputError
 from vg.core.replay_output import ReplayOutputError, validate_report_outputs
 from .encounter_index import ENCOUNTER_GROUPS
+from .hud_clock import CONTEXTS, HudClock, validate_second
 from .record_inspection import (COMBAT_GROUPS, EVENT_GROUPS, Inspection, PROGRESSION_GROUPS,
                                 SCORE_GROUPS, STATUS_GROUPS, TRANSITION_GROUPS)
 
@@ -55,6 +56,14 @@ def _parser():
                    help='compare prior roster columns, fixed checkpoints and pool scenarios with scale evidence')
     p.add_argument('--packed', action='store_true',
                    help='inspect a single multi-section file with corroborated repeated headers')
+    p.add_argument('--hud-second', type=_integer, action='append',
+                   help='conditional projected HUD interval, repeat up to 128 times (JSON only)')
+    p.add_argument('--capture-context', choices=CONTEXTS,
+                   help='reported playback route, never a clock correction')
+    p.add_argument('--playhead-second', type=_integer,
+                   help='separate observed playhead label for one HUD probe')
+    p.add_argument('--hud-stdin', action='store_true',
+                   help='compare one HUD probe to local alias fields from a small JSON object on stdin')
     single = p.add_mutually_exclusive_group()
     single.add_argument('--file-offset', type=_integer, help='exact file boundary with --packed')
     single.add_argument('--record', type=_integer, help='global record index')
@@ -109,7 +118,64 @@ def _dump(obj):
     return json.dumps(obj, allow_nan=False, separators=(',', ':')) + '\n'
 
 
+def _hud_options(p, a, selectors):
+    if not a.hud_second:
+        if a.hud_stdin or a.playhead_second is not None or a.capture_context:
+            p.error('capture options require --hud-second')
+        return
+    a.format = a.format or 'json'
+    evidence = any(value for name, value in vars(a).items() if name.endswith('_evidence'))
+    if selectors or a.raw or evidence or a.format != 'json':
+        p.error('--hud-second requires standalone JSON without raw, evidence or record filters')
+    if len(a.hud_second) > 128 or len(set(a.hud_second)) != len(a.hud_second):
+        p.error('request at most 128 distinct HUD seconds')
+    if len(a.hud_second) != 1 and (a.hud_stdin or a.playhead_second is not None):
+        p.error('playhead and stdin comparisons require exactly one HUD second')
+    try:
+        for second in a.hud_second:
+            validate_second(second)
+        if a.playhead_second is not None:
+            validate_second(a.playhead_second)
+    except ValueError:
+        p.error('capture clocks must fit a nonnegative 31-bit integer')
+
+
+def _observations():
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError('repeated HUD key')
+        return result
+
+    if sys.stdin is None or sys.stdin.isatty():
+        raise ValueError('redirect a local JSON file into stdin')
+    text = sys.stdin.read(8193)
+    if len(text) > 8192:
+        raise ValueError('excess HUD input')
+    try:
+        return json.loads(text, object_pairs_hook=unique)
+    except RecursionError:
+        raise ValueError('incorrect HUD shape') from None
+
+
+def _hud_report(x, a):
+    clock = HudClock(x)
+    options = dict(context=a.capture_context or 'unknown', playhead_second=a.playhead_second)
+    if a.hud_stdin:
+        from .hud_support import compare_hud
+        windows = [compare_hud(clock, a.hud_second[0], a.readings, **options)]
+    else:
+        windows = [clock.window(s, **options) for s in a.hud_second]
+    return dict(schema_version='decoder_v2.hud_clock.v1', teams=clock.teams,
+                clock=dict(status=x.book.clock.status, reversals=x.book.reversals if x.book.mapped else None,
+                           gaps=len(x.book.gaps), basis='section_projection_half_open_seconds'),
+                synchronization='unverified', windows=windows)
+
+
 def _chunks(x, a):
+    if a.hud_second:
+        yield _dump(_hud_report(x, a))
+        return
     if a.format == 'html':
         from .record_view import render
         yield render(x, raw=a.raw)
@@ -173,6 +239,7 @@ def main(argv=None):
         'record', 'file_offset', 'tick', 'section', 'offset', 'record_time', 'projected_time', 'from_record',
         'stop_before', 'opcode', 'payload_length', 'kind', 'group', 'ref', 'family', 'index', 'state_field'))
     selectors = a.filtered or a.limit is not None or a.snapshot
+    _hud_options(p, a, selectors)
     a.format = a.format or ('json' if selectors else 'summary')
     if selectors and a.format in ('summary', 'html'):
         p.error('filters apply to json or jsonl only')
@@ -222,6 +289,8 @@ def main(argv=None):
     if a.format == 'jsonl' and not a.output:
         p.error('streaming export needs -o FILE')
     try:
+        if a.hud_stdin:
+            a.readings = _observations()
         x = Inspection(a.start, packed=a.packed, evidence=a.field_evidence,
                        progression=a.progression_evidence, combat=a.combat_evidence, status=a.status_evidence,
                        transitions=a.transition_evidence, scores=a.score_evidence, events=a.event_evidence,

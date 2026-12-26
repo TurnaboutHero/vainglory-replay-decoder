@@ -16,8 +16,11 @@ _VISIBLE = itemgetter(0)
 def _readings(clock, readings):
     if not isinstance(readings, dict) or not readings:
         raise ValueError('expected a nonempty local alias map')
+    # When the recording itself is blocked, validate the shape without
+    # interpreting even a syntactically plausible alias as a linked actor.
+    aliases = clock.teams or {f'P{n}' for n in range(1, 11)}
     for key, row in readings.items():
-        if key not in (clock.teams or {}) or not isinstance(row, dict) or not row:
+        if key not in aliases or not isinstance(row, dict) or not row:
             raise ValueError('expected a supported local alias and a nonempty field map')
         for field, value in row.items():
             if field not in FIELDS or type(value) is not int or not 0 <= value < 2**31:
