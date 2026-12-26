@@ -81,7 +81,12 @@ def _event(view, current, at, row):
     return dict(at=_location(view.book, at.seq), references=refs)
 
 
-def _scan(view, record, event):
+def _scan(view, record, event, *, visit=None, additional=()):
+    """Optionally expose the pre-row bindings to a local index builder.
+
+    Callers must discard provisional observations if any section is withheld.
+    Additional rows are read-only for the visitor, never spawn inputs.
+    """
     book = view.book
     if not book.clock.valid or book.missing or book.issues:
         raise Withheld('record_order')
@@ -94,6 +99,8 @@ def _scan(view, record, event):
         if op in SIZES:
             if width not in SIZES[op]:
                 raise Withheld('unsupported_width')
+            tracked.add(i)
+        elif visit is not None and op in additional:
             tracked.add(i)
     identities = {}
     mode = previous = None
@@ -118,7 +125,10 @@ def _scan(view, record, event):
                 at = Point(seq, p.record_time, p.tick)
                 if seq == event:
                     trace = _event(view, current, at, row)
-                current.read(at, row.opcode, row.payload)
+                if visit is not None:
+                    visit(current, at, row)
+                if row.opcode in SIZES:
+                    current.read(at, row.opcode, row.payload)
         if not anchor or current.heroes != players.keys():
             raise Withheld('incomplete_header')
         if previous:
