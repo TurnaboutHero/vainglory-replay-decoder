@@ -42,7 +42,10 @@ class ProductBuild(build_py):
     @staticmethod
     def _source(directory, name):
         path = Path(directory) / name
-        if path.resolve() != path.absolute() or not path.is_file():
+        # The build root may use a Windows short name. Normalize only that
+        # prefix before checking for redirects inside the source tree.
+        source = Path.cwd().resolve() / path
+        if path.anchor or ".." in path.parts or not source.is_file() or source.resolve() != source:
             raise RuntimeError(f"Missing or linked release input: {path}")
         return str(path)
 
