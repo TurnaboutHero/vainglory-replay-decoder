@@ -6,6 +6,7 @@ from vg.analysis.impact_accounting import Withheld
 from vg.analysis.pool_paths import PATHS, PathReceiver
 from .companion_controls import _collect
 from .impact_totals import impact_report
+from .pool_pairing import PairAudit, PairReceiver
 
 
 SCHEMA = 'decoder_v2.pool_paths.v1'
@@ -53,7 +54,8 @@ def _location(book, seq):
 
 
 class _Audit:
-    def __init__(self, book, details, seed):
+    def __init__(self, book, details, seed, pairs):
+        self.pairs = pairs
         self.book, self.seed = book, seed
         self.selected = None
         self.windows = [] if details else None
@@ -63,6 +65,8 @@ class _Audit:
         self.withdrawals = {k: _band() for k in ('untouched', 'partial', 'zero')}
 
     def start(self, seq, *args):
+        if self.pairs is not None:
+            return PairReceiver(seq, *args, emit=self.add, trace=seq == self.seed, tracker=self.pairs)
         return PathReceiver(seq, *args, emit=self.add, trace=seq == self.seed)
 
     def add(self, entry):
@@ -103,10 +107,12 @@ class _Audit:
             if self.selected is None:
                 raise ValueError('expected an eligible receiver header seed')
             result.update(selected_window=self.selected)
+        if self.pairs is not None:
+            result['pairs'] = self.pairs.summary()
         return result
 
 
-def path_report(view, *, details=False, seed=None):
+def path_report(view, *, details=False, seed=None, paired=False):
     """Compare next-header triples separately from earlier direct writes.
 
     Use the same source gate, receiver lifetimes and frozen exposure labels
@@ -114,13 +120,15 @@ def path_report(view, *, details=False, seed=None):
     """
     if seed is not None and (type(seed) is not int or not 0 <= seed < len(view.book)):
         raise ValueError('invalid seed')
-    result = dict(schema_version=SCHEMA, scope='serialized_words_only', reasons=[],
+    schema = 'decoder_v2.pool_paths.paired.v1' if paired else SCHEMA
+    result = dict(schema_version=schema, scope='serialized_words_only', reasons=[],
                   reference='residual4', alternative='staged', selected_path=None,
                   applied_damage=None, applied_healing=None, shield_absorption=None, kill_credit=None)
     source = impact_report(view)
     if source['status'] == 'withheld':
         return dict(result, status='withheld', reasons=source['reasons'])
-    audit = _Audit(view.book, details, seed)
+    pairs = PairAudit(view.book, source['boundary'], details, seed) if paired else None
+    audit = _Audit(view.book, details, seed, pairs)
     try:
         previous = _collect(view, source, False, receiver_factory=audit.start)
     except Withheld as exc:
@@ -141,13 +149,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='Compare receiver words and direct withdrawals independently.')
     parser.add_argument('start', help='recording start (.0.vgr)')
     parser.add_argument('--packed', action='store_true', help='require a supported packed chain')
+    parser.add_argument('--paired', action='store_true',
+                        help='compare fixed predictions with a withdrawal hidden, including one-section crossings')
     output = parser.add_mutually_exclusive_group()
     output.add_argument('--details', action='store_true', help='include all private window projections')
     output.add_argument('--seed', type=int, help='trace a single receiver header by zero-based global record index')
     args = parser.parse_args(argv)
     try:
         view = Inspection(args.start, packed=args.packed)
-        result = path_report(view, details=args.details, seed=args.seed)
+        result = path_report(view, details=args.details, seed=args.seed, paired=args.paired)
         encoded = json.dumps(result, sort_keys=True, allow_nan=False)
         view.recheck()
     except (OSError, ValueError, OverflowError, struct.error):
