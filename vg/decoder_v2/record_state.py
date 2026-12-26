@@ -32,6 +32,7 @@ class FieldHistory:
         self.at = defaultdict(list)
         self._pending = {}
         self.notes = defaultdict(list)
+        self.first_conflict = {}
 
     def note(self, seq, field, reason):
         self.notes[seq].append([field, reason])
@@ -161,6 +162,7 @@ def _snapshot(fields, seq, values, record, key, first, seeded):
             # corroborate a specific unchanged value, including after a gap.
             fields.write(seq, key, name, value, 'checkpoint', first)
         else:
+            fields.first_conflict.setdefault((key, name), seq)
             fields.note(seq, name, 'checkpoint_disagreement')
 
 
@@ -198,6 +200,7 @@ class StateIndex:
         self.fields = FieldHistory(book)
         self.labels = {}
         self.profiles = []
+        self.roster_valid = book.clock.valid and history.roster.valid
         if not book.clock.valid:
             self.xp = Progression({})
             return
