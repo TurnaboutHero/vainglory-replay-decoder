@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 import tempfile
 
+from vg.analysis.scale_evidence import SCALE_GROUPS
 from vg.core.packed_sections import PackedError
 from vg.core.replay_input import ReplayInputError
 from vg.core.replay_output import ReplayOutputError, validate_report_outputs
@@ -47,6 +48,8 @@ def _parser():
                    help='compare ordered senders, vectors and paired resource observations')
     p.add_argument('--encounter-evidence', action='store_true',
                    help='inspect same-time inputs, counter boundaries and prospective operand checks')
+    p.add_argument('--scale-evidence', action='store_true',
+                   help='test signed operand magnitudes against earlier status words and observed ratios')
     p.add_argument('--packed', action='store_true',
                    help='inspect a single multi-section file with corroborated repeated headers')
     single = p.add_mutually_exclusive_group()
@@ -64,7 +67,7 @@ def _parser():
     p.add_argument('--kind', help='wire layout name from summary')
     p.add_argument('--group', choices=('opaque', 'typed', 'residual', 'state', 'xp', 'unchanged', 'review', 'turret', 'linked', 'drift',
                                       *PROGRESSION_GROUPS, *COMBAT_GROUPS, *STATUS_GROUPS, *TRANSITION_GROUPS, *SCORE_GROUPS, *EVENT_GROUPS,
-                                      *ENCOUNTER_GROUPS))
+                                      *ENCOUNTER_GROUPS, *SCALE_GROUPS))
     p.add_argument('--ref', help='exact local alias such as P1, A4, I2')
     p.add_argument('--family', help='exact atlas reference_family, including unparsed layouts')
     p.add_argument('--index', type=_integer, help='wire index for attribute, resource or state bits')
@@ -176,6 +179,9 @@ def main(argv=None):
         p.error('HTML needs -o FILE')
     if a.limit == 0 or (a.format == 'json' and a.limit and a.limit > 1000):
         p.error('use a positive limit, at most 1000 for JSON')
+    if a.group in SCALE_GROUPS and not a.scale_evidence:
+        p.error('filter requires --scale-evidence')
+    a.encounter_evidence |= a.scale_evidence
     if a.group in ENCOUNTER_GROUPS and not a.encounter_evidence:
         p.error('filter requires --encounter-evidence')
     a.event_evidence |= a.encounter_evidence
@@ -213,7 +219,7 @@ def main(argv=None):
         x = Inspection(a.start, packed=a.packed, evidence=a.field_evidence,
                        progression=a.progression_evidence, combat=a.combat_evidence, status=a.status_evidence,
                        transitions=a.transition_evidence, scores=a.score_evidence, events=a.event_evidence,
-                       encounters=a.encounter_evidence)
+                       encounters=a.encounter_evidence, scales=a.scale_evidence)
         if a.output:
             with _destination(x, a.output, compress) as file:
                 for chunk in _chunks(x, a):
