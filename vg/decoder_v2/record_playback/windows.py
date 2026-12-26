@@ -61,6 +61,9 @@ class Windows:
         for part in self.book.sections.values():
             edge = dict(section=part.number, start=part.start, stop=part.stop,
                         framed=part.framed, size=part.size, anchor=part.anchor, hazards=[])
+            packed = self.hud.view.packed
+            if packed:
+                edge['file_start'] = packed.section_offsets[part.number]
             if part.start == part.stop:
                 edge['hazards'].append('empty_prefix')
                 previous = None

@@ -122,3 +122,15 @@ class PlaybackTests(unittest.TestCase):
         self.assertIn('framing', c.axis.window(1)['reasons'])
         self.assertEqual(c.axis.window(1, 'record')['records'], 1)
         self.assertEqual(c.verify()['checked'], 2)
+
+    def test_checkpoint_error_before_an_immediate_overwrite_is_detected(self):
+        v = fake(anchor(0, 0) + packet(1) * 3)
+        for n in (0, 2):
+            v.state.fields.write(n, 'P1', 'kills', 7, 'set', 0)
+        c = Playback(v, stride=2)
+        c._checkpoints[1].clear()
+        # A repeated set masks a broken prefix if only after-states are compared.
+        self.assertEqual(c.state(2)['players']['P1']['kills']['value'], 7)
+        self.assertEqual(c.state(2, before=True)['players'], {})
+        with self.assertRaisesRegex(ValueError, 'checkpoint divergence before'):
+            c.verify()

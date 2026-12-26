@@ -194,7 +194,9 @@ class Playback:
         """An exact position with boundary-local facts. No winner or exact clock."""
         row = self.book.position(_index(seq, len(self.book)))
         d = self.view.layouts[self.book.codes[seq]]
-        return dict(position=asdict(row), group=self.book.tick_bounds(row.tick),
+        packed = self.view.packed
+        file_offset = packed.section_offsets[row.section] + row.offset if packed else None
+        return dict(position=asdict(row), group=self.book.tick_bounds(row.tick), file_offset=file_offset,
                     reset_before=self.breaks.get(seq), kind=d['kind'], unparsed=d['unparsed'],
                     row_reference=self.refs.get(seq), notes=deepcopy(self.view.state.fields.notes.get(seq, [])),
                     samples=deepcopy(self.samples.get(seq, {})), short_reference=self.short.get(seq),
@@ -212,8 +214,11 @@ class Playback:
         n = changes = 0
         for seq in range(len(self.book)):
             _reset(linear, self.breaks.get(seq))
-            if seq in self.breaks and linear != self._addresses(seq, True):
-                raise ValueError(f'pre-boundary divergence at {seq}')
+            # Inside a block the pre-state shares the previous row's
+            # exact prefix. At each memo boundary an immediate write may
+            # mask a bad pre-state, even when the value did not change.
+            if (seq % self.stride == 0 or seq in self.breaks) and linear != self._addresses(seq, True):
+                raise ValueError(f'checkpoint divergence before {seq}')
             if seq in self.refs or seq in self.edits:
                 self._apply(linear, seq)
                 changes += 1
