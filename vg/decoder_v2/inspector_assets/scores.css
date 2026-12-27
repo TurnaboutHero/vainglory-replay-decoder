@@ -1,0 +1,17 @@
+.score-card{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--paper);padding:12px;margin:4px 0 9px}
+.score-title{justify-content:space-between;font-weight:650;gap:4px 12px}
+.score-title:not(:first-child){margin-top:12px}
+.score-title>span{font-size:12px;color:var(--sub)}
+.score-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-block:1px solid var(--line);margin:11px 0;text-align:center;background:#f5f8fc}
+.score-strip>div{padding:10px 3px}
+.score-strip>div+div{border-left:1px solid var(--line)}
+.score-strip dt{font-size:12px;color:var(--sub)}
+.score-strip dd{font-size:18px;letter-spacing:-.025em;font-weight:750;margin-top:2px}
+.score-jumps,.score-filters{gap:6px;margin:12px 0 0}
+.score-filters button,.score-jumps button{font-size:12px;min-height:36px;line-height:1.4;padding:6px 9px}
+.score-jumps button{background:var(--tint);border-color:#cad9ee;color:#204995}
+.score-filters button[aria-pressed=true]{background:var(--ink);color:white}
+.score-notes{font-size:13px;padding:12px 0}
+.score-notes summary{font-weight:650;cursor:pointer}
+.score-notes .hint,.score-card .hint{margin:6px 0 0}
+@media(max-width:480px){.score-card{padding:9px}.score-strip dt{font-size:11px}.score-strip dd{font-size:16px}.score-jumps button,.score-filters button{min-height:42px}}

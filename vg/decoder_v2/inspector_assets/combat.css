@@ -1,0 +1,14 @@
+.combat-section{padding-top:3px}
+.pool-head{margin:14px 0 7px;justify-content:space-between;font-size:16px}
+.pool-tag{font-size:13px;border-radius:5px;background:#edf1f7;color:var(--sub);padding:3px 8px;font-weight:700}
+.pool-tag.good{background:#e1f6ef;color:#06614f}
+.pool-tag.miss{background:#ffeddf;color:#893508}
+.pool-jumps{margin:10px 0}
+.pool-filters{border-top:1px solid var(--line);margin-top:15px;padding:13px 0;gap:6px}
+.pool-filters button{font-size:12px;padding:6px 9px}
+.pool-filters button[aria-pressed="true"]{background:#214da0;color:#fff}
+.pool-overview{border-top:1px solid var(--line);padding-top:11px}
+.pool-overview summary{cursor:pointer;color:var(--primary);font-weight:700}
+.pool-overview table{margin-top:10px}
+.combat-section table td{overflow-wrap:anywhere}
+@media(max-width:580px){.pool-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.pool-filters button,.pool-jumps button{min-height:38px}.pool-filters button{font-size:12px;text-align:left}.combat-section th,.combat-section td{padding:6px 4px}}

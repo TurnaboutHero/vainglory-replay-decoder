@@ -116,6 +116,15 @@ def select_replay(path: Path | str) -> Path:
 
 def replay_sections(frame0: Path | str, *, require_contiguous: bool = False) -> tuple[tuple[int, Path], ...]:
     """Read-check numeric siblings; retain gaps for analysis unless explicitly forbidden."""
+    return _sections(frame0, require_contiguous=require_contiguous, read_check=True)
+
+
+def numbered_sections(frame0: Path | str) -> tuple[tuple[int, Path], ...]:
+    """Discover one unambiguous family, retaining empty sections for structural inspection."""
+    return _sections(frame0, require_contiguous=False, read_check=False)
+
+
+def _sections(frame0, *, require_contiguous, read_check):
     frame0 = Path(frame0)
     _check_frame0(frame0)
     family = frame0.name[:-len('.0.vgr')]
@@ -132,7 +141,8 @@ def replay_sections(frame0: Path | str, *, require_contiguous: bool = False) -> 
                 raise ReplayInputError('replay_malformed', path, 'Section number exceeds unsigned 64-bit range')
             if number in sections:
                 raise ReplayInputError('replay_ambiguous', path, 'Duplicate numeric section suffix')
-            _read_section(path)
+            if read_check:
+                _read_section(path)
             sections[number] = path
     except OSError as error:
         raise ReplayInputError('input_unreadable', frame0.parent, str(error)) from error

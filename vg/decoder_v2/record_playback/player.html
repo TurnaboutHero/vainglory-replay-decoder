@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@SCRIPT_HASH@'; style-src 'sha256-@STYLE_HASH@'; connect-src 'none'; font-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<title>VGR · 기록 탐색기</title>
+<style>@STYLE@</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="brand"><span class="logo" aria-hidden="true">▥</span> VGR <span class="slash">/</span> 기록 탐색기</div>
+ <span class="stamp">로컬 전용 · 오프라인</span>
+</header>
+<div id="ready" role="status">기록의 순서와 관측 지점을 읽고 있습니다. 실행하려면 JavaScript와 gzip 압축 해제를 지원하는 최신 브라우저가 필요합니다.</div>
+<div id="app" hidden>
+<section class="intro">
+ <div><div class="kicker">RECORD EXPLORER</div><h1>한 행씩 살펴보기</h1>
+ <p id="summary"></p></div>
+ <div id="verified"></div>
+</section>
+<div id="warning" role="status" hidden></div>
+<section class="card nav" aria-label="기록 탐색">
+ <div class="meters">
+  <div><span>기록 시각</span><strong id="record"></strong></div>
+  <div><span>투영 경기 시각</span><strong id="projected"></strong></div>
+  <div><span>섹션</span><strong id="section"></strong></div>
+  <div><span>동일시각 그룹</span><strong id="group"></strong></div>
+  <div><span>행 번호</span><strong id="position"></strong></div>
+ </div>
+ <div class="bar"><input type="range" min="0" value="0" id="slider" aria-label="기록 순서로 이동"><span id="fraction"></span></div>
+ <div class="neighborhood"><div class="head"><span id="stripTitle"></span><span>칸을 누르면 그룹 첫 행으로 이동</span></div>
+  <div id="strip" aria-label="근처 그룹과 행 개수"></div>
+ </div>
+ <div class="toolbar">
+  <div class="stack"><button id="prevSection">‹ 섹션</button><button id="nextSection">섹션 ›</button></div>
+  <div class="stack"><button id="prevGroup">‹ 그룹</button><button id="nextGroup">그룹 ›</button></div>
+  <div class="stack focus"><button id="prevRow">← 이전 행</button><button id="nextRow">다음 행 →</button></div>
+  <div class="stack"><select id="rate" aria-label="자동 진행 단위"><option value="row">행</option><option value="tick">그룹</option></select><button id="auto" aria-pressed="false">자동 진행</button></div>
+ </div>
+ <div id="trail" hidden>
+  <div class="head"><strong id="trailTitle" aria-live="polite"></strong><button id="trailClose" class="link">목록 닫기</button></div>
+  <div class="filters"><button id="trailOrigin">등록 행</button><button id="trailPrev">‹ 이전 참조</button><button id="trailNext">다음 참조 ›</button></div>
+  <p>해당 등록을 포함해 이 섹션 전체에서 연결되는 행을 따로 봅니다. 뒤의 기록은 현재 상태 계산에 쓰지 않습니다.</p>
+ </div>
+ <p>막대의 %는 전체 행 중 현재 위치입니다. 자동 진행은 0.4초마다 한 단계씩 움직입니다. ← → 행 이동 · Shift 그룹 · Alt 섹션 · Esc 정지</p>
+ <form id="jump">
+  <label for="axis">위치 찾기</label>
+  <select id="axis"><option value="projected">투영 경기 시각</option><option value="record">기록 시각</option><option value="row">행 번호</option><option value="tick">그룹 번호 또는 그룹:순번</option><option value="part">섹션 번호 또는 섹션:순번</option></select>
+  <input id="target" required aria-label="번호 또는 분:초" placeholder="번호 또는 00:00" autocomplete="off">
+  <button class="primary">찾기</button>
+ </form>
+ <div class="head mini"><p id="selection"></p><button class="link" type="button" id="restore" hidden>처음 구간</button></div>
+ <div id="feedback" role="status"></div>
+ <div id="windows" aria-label="검색한 구간"></div>
+</section>
+<div class="columns">
+ <section class="card facts">
+  <div class="head"><h2>선수 상태</h2><div class="stack"><button id="before" aria-pressed="false">행 직전</button><button id="after" aria-pressed="true">행 직후</button></div></div>
+  <p id="editStatus"></p>
+  <div class="scroll" tabindex="0" aria-label="선수 상태 표">
+   <table><thead><tr><th>선수</th><th>K / D / A</th><th>CS</th><th>보유 골드</th><th>누적 골드 후보</th><th>레벨 후보</th></tr></thead><tbody id="roster"></tbody></table>
+  </div>
+  <p>선수 별칭은 이 녹화에서만 유효합니다. 숫자를 누르면 출처로 이동합니다. 밝은 칸은 이 행에서 갱신한 값입니다.</p>
+  <section class="sub"><h3 id="chosen"></h3><div id="traits"></div></section>
+ </section>
+ <section class="card event">
+  <div class="head"><h2>현재 기록</h2><span id="op"></span></div>
+  <div id="detail"></div>
+  <div id="research"></div>
+  <h3>개체 참조</h3><div id="relation"></div>
+  <h3>섹션 시계</h3><div id="anchors"></div>
+ </section>
+</div>
+<section class="card">
+ <div class="head"><h2>기록 순서</h2><span id="found"></span></div>
+ <div class="filters">
+  <label class="inset"><input type="checkbox" id="limit"> 검색 구간만</label>
+  <select id="query" aria-label="표시 범위"><option value="all">모든 행</option><option value="observed">선수 관측</option><option value="changed">선수 값 변경</option><option value="registrations">등록·제거 요청</option><option value="tags">이동·투사체 형식 태그</option><option value="pools">체력·보조 수치 후보</option><option value="short">압축 참조 후보</option><option value="checks">그룹 끝의 사후 대조</option><option value="grant">성장 선택자</option><option value="triple">헤더 성분 세 개</option><option value="opaque">미해독 형식</option><option value="residual">일부 미해독 포함</option></select>
+  <select id="variant" aria-label="코드와 길이"><option value="all">모든 코드 · 길이</option></select>
+  <div class="stack"><button id="firstHit">첫 일치</button><button id="prevHit">‹ 이전 일치</button><button id="nextHit">다음 일치 ›</button><button id="lastHit">끝 일치</button></div>
+ </div>
+ <p>현재 필터에서 시작 또는 끝으로 이동하려면 첫 일치 또는 끝 일치를 누르세요. 필터는 목록과 일치 이동에만 적용됩니다. 상태는 제외된 행까지 순서대로 반영합니다.</p>
+ <div class="scroll" tabindex="0" aria-label="근처 행 표">
+  <table class="rows"><thead><tr><th>행</th><th>그룹 · 순번</th><th>기록 시각</th><th>투영 시각</th><th>코드 / 길이</th><th>형식 · 관측</th></tr></thead><tbody id="rows"></tbody></table>
+ </div>
+</section>
+<details class="card">
+ <summary>읽는 법과 판정 한계</summary>
+ <p id="coverage"></p><div id="issues"></div>
+ <ul>
+  <li>번호는 0부터 시작합니다. 그룹은 한 섹션에서 기록 시각이 같은 연속 행입니다. 엔진 틱 주기와 렌더링 프레임률은 미확정입니다.</li>
+  <li>투영 시각은 섹션의 경기 앵커에 기록 시각의 차이를 더한 값입니다. 화면 시계나 하단 바 위치를 보정하지 않습니다. 검색한 정수 초의 상한은 포함하지 않습니다.</li>
+  <li>구간 판정이 보류돼도 원본 행을 살펴볼 수 있습니다. 이월 후보는 해당 초의 첫 기록 전까지 유지된 직전 상태입니다. 표시 여부를 뜻하지 않습니다.</li>
+  <li>선수 값은 기존 판독기가 허용한 마지막 관측입니다. 미확인과 0을 구별합니다. 헤더 값과 다음 헤더 전까지의 계산 후보는 출처가 다릅니다. 계산 경로가 끊기면 해당 후보를 보류합니다. 누적 후보는 원본 net_worth입니다. 결과창 표시값은 따로 확인합니다.</li>
+  <li>등록과 제거 요청은 기록의 경계입니다. 같은 섹션의 앞선 등록 번호만 연결합니다. 신호는 마지막으로 관측한 참조이며 효과 유지·공격자·소유권·승리·종료를 판정하지 않습니다.</li>
+  <li>성장 선택자와 헤더의 3개 성분은 해당 행에서만 확인합니다. 실제 스킬 사용이나 위치는 확정하지 않습니다. 압축 참조 옵션은 이전 등록의 태그와 대조하고 같은 그룹의 뒤쪽 행과의 일치는 그룹 끝에서만 표시합니다. 해독 바이트 집계에는 더하지 않습니다.</li>
+  <li>개인용 파생 자료입니다. 경기의 상세 수치가 포함되어 있으므로 공개하지 마세요.</li>
+ </ul>
+</details>
+<footer>VGR · RECORD ORDER <span>외부 요청 없음</span></footer>
+</div>
+</main>
+<script id="pack" type="application/octet-stream">@PAYLOAD@</script>
+<script>@SCRIPT@</script>
+</body>
+</html>
