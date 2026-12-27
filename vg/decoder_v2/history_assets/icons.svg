@@ -1,0 +1,67 @@
+<svg aria-hidden="true" class="sprite" xmlns="http://www.w3.org/2000/svg">
+<symbol id="i-search" viewBox="0 0 24 24"><path d="M20 20l-5-5 M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="i-prev" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+<symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.5 7M4 4v6h6"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3.5 2"/></symbol>
+<symbol id="i-help" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9.3 9a2.8 2.8 0 1 1 4.3 2.35C12.1 12.15 12 12.8 12 14M12 17h.01"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9h.01"/></symbol>
+<symbol id="i-swords" viewBox="0 0 24 24"><path d="M19 2h3v3L8 19l-3-3zM4 13l7 7M7 18l-4 4M2 2h3l5 5-3 3-5-5zM16 13l4 4-3 3-4-4m8 5-3-3m3-5-8 8"/></symbol>
+<symbol id="i-timeline" viewBox="0 0 24 24"><path d="M3 6h11M3 12h3m7 0h8M3 18h8m7 0h3M18 4v4M9 10v4m6 2v4"/></symbol>
+<symbol id="i-flow" viewBox="0 0 24 24"><path d="M3 13h3l3-9 5 16 3-10 2 3h2"/></symbol>
+<symbol id="i-growth" viewBox="0 0 24 24"><path d="M3 20h18M5 16v-4m6 4V9m6 7v-5M4 9l6-5 3 3 7-5M16 2h4v4"/></symbol>
+<symbol id="i-items" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5zM3 8v9l9 5 9-5V8M12 13v9"/></symbol>
+<symbol id="i-gold" viewBox="0 0 24 24"><path d="M20 8c0 2-3.6 4-8 4S4 10 4 8s3.6-4 8-4 8 2 8 4ZM4 8v8c0 2 3.6 4 8 4s8-2 8-4V8M4 12c0 2 3.6 4 8 4s8-2 8-4"/></symbol>
+<symbol id="gear-blade" viewBox="0 0 32 32">
+ <path fill="#f8d072" d="M5 23 11 17 15 21 9 27 7 29 3 27Z"/><path fill="#f8f5e8" d="M10 17 21 5 29 3 26 12 15 22Z"/>
+ <path fill="currentColor" d="M13 20 29 3 26 12 15 22Z"/><path fill="#edbb55" d="M5 14 18 25 21 22 17 21 11 15 10 12Z"/>
+</symbol>
+<symbol id="gear-crystal" viewBox="0 0 32 32">
+ <path fill="currentColor" d="M16 2 27 12 22 23 16 30 6 16Z"/><path fill="#fff" opacity=".8" d="M16 2 14 13 6 16Z"/>
+ <path fill="#fff" opacity=".4" d="M14 13 16 2 27 12Z"/><path fill="#172743" opacity=".45" d="M27 12 16 30 14 13Z"/>
+ <path fill="none" stroke="#ffe093" stroke-width="1.6" d="m6 7-3 12 6 7m17-6 3-6"/>
+</symbol>
+<symbol id="gear-boots" viewBox="0 0 32 32">
+ <path fill="#f2ca7c" d="M11 4 27 3 21 13 23 23 19 28 5 27 2 23 13 15Z"/>
+ <path fill="currentColor" d="M13 7 23 6 19 13 21 20 14 24 4 23 15 16Z"/><path fill="#fbf8de" d="M15 9 23 6 20 11 15 13 7 10Z"/>
+ <path fill="#e0f6ff" d="M13 17 18 18 17 21 9 20Z"/>
+</symbol>
+<symbol id="gear-shield" viewBox="0 0 32 32">
+ <path fill="#ffd88f" d="M16 2 28 8 25 21 16 30 7 21 4 8Z"/><path fill="currentColor" d="M16 5 25 9 22 20 16 26 10 20 7 9Z"/>
+ <path fill="#193752" opacity=".7" d="M16 5V26L22 20 25 9Z"/><path fill="#fffbe0" d="M16 9 20 14 16 21 12 14Z"/>
+</symbol>
+<symbol id="gear-bow" viewBox="0 0 32 32">
+ <path fill="none" stroke="#ffdf8f" stroke-width="2.6" d="M4 5Q26 5 27 28M5 27 25 7"/>
+ <path fill="currentColor" d="M19 5 29 3 27 13 24 9ZM4 21 10 20 12 26 3 29Z"/>
+ <path fill="none" stroke="#faf4da" d="M4 5 9 21 27 28"/>
+</symbol>
+<symbol id="gear-disc" viewBox="0 0 32 32">
+ <path fill="currentColor" d="M17 2 21 8 28 7 25 14 30 19 22 21 20 30 15 25 7 28 8 20 2 16 9 12 8 4Z"/>
+ <circle cx="16" cy="16" r="8" fill="#213758" stroke="#f3d488" stroke-width="2"/><path fill="#fffad8" d="m16 10 4 6-4 6-4-6Z"/>
+</symbol>
+<symbol id="gear-flask" viewBox="0 0 32 32">
+ <path fill="#e6f5f7" d="M13 6 21 6 20 13Q31 24 20 28H11Q1 24 13 13Z"/>
+ <path fill="currentColor" d="M11 18H22Q29 28 12 26Q7 25 11 18Z"/>
+ <path fill="#e6b55b" d="M11 4 23 3 22 8 11 9Z"/><circle cx="13" cy="20" r="2" fill="white"/>
+</symbol>
+<symbol id="crest-0" viewBox="0 0 40 40">
+ <path fill="currentColor" d="M3 5 13 11 20 6 27 11 37 5 33 22 27 33 20 37 13 33 7 22Z"/>
+ <path fill="#0d1931" d="M5 10 15 16 20 10 26 16 35 10 30 21 31 28 20 35 9 28 10 21Z"/>
+ <path fill="#fff" d="M9 18 18 22 14 24ZM31 18 22 22 26 24Z"/><path fill="currentColor" d="M20 12 23 19 20 30 17 19ZM11 26 19 32 13 31ZM29 26 21 32 27 31Z"/>
+</symbol>
+<symbol id="crest-1" viewBox="0 0 40 40">
+ <path fill="currentColor" d="M8 16 12 7 20 3 30 10 34 28 29 32 20 37 6 29Z"/><path fill="#162838" d="M10 20 20 9 30 21 27 30 20 35 12 30Z"/>
+ <path fill="#fff" d="m11 21 7 2-2 2ZM29 21 22 23 24 25Z"/><path fill="currentColor" d="M11 28 20 25 29 28 20 36Z"/>
+ <path fill="#fff" opacity=".5" d="M8 16 12 7 20 3 14 11 10 16 4 26Z"/>
+</symbol>
+<symbol id="crest-2" viewBox="0 0 40 40">
+ <path fill="currentColor" d="M5 7 13 13 20 2 28 13 35 7 32 22 20 35 8 22Z"/><path fill="#142336" d="M6 17 20 21 34 17 29 25 20 35 11 25Z"/>
+ <path fill="#fff" d="m10 20 8 3-3 2ZM30 20 22 23 25 25Z"/><path fill="currentColor" d="m20 24 4 4-4 9-4-9Z"/><path fill="#fff8da" d="M20 9 23 15 20 19 17 15Z"/>
+</symbol>
+<symbol id="crest-3" viewBox="0 0 40 40">
+ <path fill="currentColor" d="M3 23 12 10 21 5 34 8 29 14 36 17 28 24 32 32 20 37 9 31Z"/>
+ <path fill="#101e33" d="M9 25 17 14 31 12 27 17 31 19 25 23 27 29 17 33Z"/>
+ <path fill="#fff" d="M14 20 23 18 18 22Z"/><path fill="currentColor" d="M18 23 8 30 7 25 11 21Z"/><path fill="#fff" opacity=".45" d="M13 11 21 5 34 8 23 10 15 16Z"/>
+</symbol>
+</svg>
