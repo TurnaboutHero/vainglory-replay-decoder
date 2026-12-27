@@ -114,7 +114,7 @@ def run(wheel: Path) -> None:
         def cli(name: str) -> Path:
             return scripts / (name + ".exe" if os.name == "nt" else name)
 
-        for command in ("vgr", "vgr-batch", "vgr-index", "vgr-compare", "vgr-review", "vgr-web"):
+        for command in ("vgr", "vgr-batch", "vgr-index", "vgr-compare", "vgr-review", "vgr-web", "vgr-history"):
             assert "usage:" in check(cli(command), "--help").stdout.lower()
 
         state_path = replay_root / "reports/state.json"
@@ -156,6 +156,11 @@ def run(wheel: Path) -> None:
             assert "<html" in output.read_text(encoding="utf-8").lower(), name
 
         html("history", "match_history", review_replay, "--format", "html")
+        recovered = cwd / "recovered.html"
+        result = json.loads(check(cli("vgr-history"), "recover", review_replay, "--reviewed-export",
+                                  "--db", cwd / "recover.db", "--spool", cwd / "copies", "-o", recovered).stdout)
+        assert result["source_check"] == "manual_review_only" and result["counts"]["included"] == 1
+        assert recovered.is_file()
         bundle = cwd / "history.zip"
         module("match_history", review_replay, "--format", "zip", "-o", bundle)
         with zipfile.ZipFile(bundle) as reports:

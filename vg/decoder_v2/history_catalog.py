@@ -17,6 +17,36 @@ class Catalog:
     selected: dict  # internal recording row -> current export alias
 
 
+def _only_unfinished_prefixes(db, group, candidates):
+    """An excluded prefix supplies no fields and cannot certify the longer recording."""
+    eligible = [key for key in group if key in candidates]
+    if len(eligible) != 1:
+        return False
+    selected, = eligible
+    if candidates[selected].game['stage'] != 'recorded':
+        return False
+
+    def sections(key):
+        check_snapshot(db, key)
+        rows = db.execute('SELECT number,bytes,sha256 FROM sections WHERE recording_id=? ORDER BY number',
+                          (key,)).fetchall()
+        if not rows or any(row[0] != i for i, row in enumerate(rows)):
+            raise ValueError('inconsistent_sections')
+        return rows
+
+    longer = sections(selected)
+    for key in group:
+        if key == selected:
+            continue
+        state = db.execute('SELECT reason,annotation FROM recordings WHERE id=?', (key,)).fetchone()
+        if state != ('missing_end', None):
+            return False
+        earlier = sections(key)
+        if len(earlier) >= len(longer) or earlier != longer[:len(earlier)]:
+            return False
+    return True
+
+
 def _unresolved(db, candidates):
     # A continued family can have a new tail, name and observation signature.
     # A shared first section or reused location is a review flag, not a match ID.
@@ -27,8 +57,12 @@ def _unresolved(db, candidates):
     for key, digest in db.execute('SELECT recording_id,locator_sha256 FROM sightings'):
         groups['location', digest].append(key)
     pending = set()
-    for group in groups.values():
+    for (kind, _), group in groups.items():
         if len(group) < 2:
+            continue
+        # Immutable watcher snapshots can accumulate while a copy finishes.
+        # A reused location still requires review, even for identical prefixes.
+        if kind == 'first' and _only_unfinished_prefixes(db, group, candidates):
             continue
         reviewed = []
         for key in group:
@@ -187,7 +221,7 @@ def summary(db):
                 selected_by_stage=stages, selected_by_size=sizes, coverage=dict(sorted(coverage.items())))
 
 
-def verify(db):
+def verify(db, *, source_scope=None):
     """Check local consistency. No score or result is certified by a successful check."""
     if db.execute('PRAGMA quick_check').fetchall() != [('ok',)] or db.execute('PRAGMA foreign_key_check').fetchone():
         raise ValueError('integrity_failure')
@@ -207,4 +241,11 @@ def verify(db):
             actual = db.execute(f'SELECT * FROM {table} WHERE recording_id=?', (key,)).fetchall()
             if sorted(rows) != sorted(actual):
                 raise ValueError('inconsistent_projection')
-    return dict(verified=True, counts=index(db)['counts'])
+    report = index(db)
+    result = dict(verified=True, counts=report['counts'])
+    if source_scope is not None:
+        # Use the same order and snapshot as catalog(), including withheld inputs.
+        scopes = db.execute('SELECT scope FROM recordings ORDER BY id')
+        row, = [r for (s,), r in zip(scopes, report['inputs'], strict=True) if s == source_scope]
+        result['recording'] = row
+    return result

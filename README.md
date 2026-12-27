@@ -88,6 +88,8 @@ vgr "replays/match.0.vgr" --format timeline-html -o "reports/match.html"
 Open `review.html` and step one record at a time with the arrow keys. `--verify` checks indexed lookups against sequential playback.
 [Commands, search and research guides](vg/docs/DECODE_MAP.md#tools)
 
+After checking the original files for one recording, read the [recovery guide](vg/docs/HISTORY_STORE.md) and run `vgr-history recover --help` to keep a private copy and create a history report.
+
 ## Contributing
 
 Include the layout and length, offset origin, expected result and a counterexample. A test with a synthetic input makes the result reproducible.

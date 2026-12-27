@@ -88,6 +88,8 @@ vgr "replays/match.0.vgr" --format timeline-html -o "reports/match.html"
 `review.html`을 열고 방향키로 한 행씩 이동하세요. `--verify`는 순차 재생과 인덱스 조회 결과를 대조합니다.
 [명령·검색·연구 안내](vg/docs/DECODE_MAP.md#tools)
 
+한 경기의 원본 조각을 대조한 뒤 개인 사본과 전적 보고서를 만들려면 [복구 안내](vg/docs/HISTORY_STORE.md)를 읽고 `vgr-history recover --help`를 실행하세요.
+
 ## 기여하기
 
 형식과 길이, 오프셋 기준, 기대값과 반례를 함께 적어 주세요. 합성 입력으로 재현할 수 있는 테스트를 권장합니다.
