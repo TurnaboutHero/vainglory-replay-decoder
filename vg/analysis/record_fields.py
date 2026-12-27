@@ -18,7 +18,7 @@ from vg.core.native_inventory import PAYLOAD_LENGTHS
 from vg.core.vgr_records import VGRRecord
 
 
-REFERENCE = Path(__file__).parents[1] / 'docs' / 'event_semantics_2026-10-04.json'
+REFERENCE = Path(__file__).with_name('record_reference.json')
 TYPES = {'f32': '>f', 'u32': '>I', 'u16': '>H', 'u8': '>B',
          'actor': '>I', 'item': '>I', 'lookup': '>I', 'tag': '>B', 'status': '>I', 'pair_key': '>I', 'projectile': '>I'}
 REFERENCES = {'actor': 'A', 'item': 'I', 'lookup': 'K', 'tag': 'T', 'status': 'B', 'pair_key': 'E', 'projectile': 'J'}
@@ -250,10 +250,9 @@ def _shape(form, evidence, progression, combat, status, transitions):
 
 @lru_cache(maxsize=1)
 def _reference():
-    atlas = json.loads(REFERENCE.read_bytes())
-    return {int(e['opcode'], 16): (e['name']['value'], e['semantic_status'], e['family'],
-                                   {v['payload_bytes'] for v in e['variants'] if v['domain'] == 'recorded'})
-            for e in atlas['events']}
+    # Only the fields consumed by layout(). Checked against the source atlas in tests.
+    return {int(code, 16): (name, status, family, set(lengths))
+            for code, (name, status, family, lengths) in json.loads(REFERENCE.read_bytes()).items()}
 
 
 def layout(opcode, width, *, evidence=False, progression=False, combat=False, status=False, transitions=False):
