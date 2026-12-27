@@ -6,6 +6,11 @@ Open a Vainglory `.vgr` recording on your computer to see who played, compare bo
 and inspect the scoreboard at a chosen time. You can also save a JSON report or an
 interactive HTML timeline. The decoder runs offline without the game client.
 
+![Synthetic 3v3 scoreboard. Team kills are 14 to 9, with six player rows and no confirmed winner.](vg/docs/examples/local-scoreboard.png)
+
+*Built-in 3v3 example · Static preview rendered from the viewer’s synthetic data and display code.
+The 14–9 score counts team kills. The winner is unknown.*
+
 ## Start here
 
 Use Python 3.12 or 3.13 in a virtual environment. From the project folder containing
@@ -47,6 +52,27 @@ vgr "replays/match.0.vgr" --format timeline-html -o "reports/match.html"
 Run `vgr --help` for options. The same `--help` flag works with `vgr-batch`, `vgr-index`,
 `vgr-compare` and `vgr-review`. See the [offline guide](vg/docs/PRODUCT_RELIABILITY.md)
 for examples using the Python modules.
+
+## From bytes to a score
+
+This **synthetic** 24-byte record adds 1 to a known CS of 100. It is a separate example
+from the scoreboard above. Offsets are decimal from the record start. Multibyte values are big-endian.
+
+**Verified** / **Conditional · estimated** / **? Undecoded**. A number can be readable while its
+meaning is still open. The viewer uses **—** for missing or withheld data.
+
+| Offset | Hex bytes | Decoded value | Meaning | Notes |
+| --- | --- | --- | --- | --- |
+| 0–3 | `3F C0 00 00` | 1.5 s | Record time | Verified float32. Game time needs an anchor. |
+| 4–7 | `00 00 00 10` | 16 | Body length | Verified. Includes the opcode. |
+| 8–9 | `04 1D` | `0x041D` | Resource update | Verified for this 14-byte payload. |
+| 10–13 | `00 00 00 07` | 7 | Entity reference | Conditional. Needs a matching actor in this recording. |
+| 14–17 | `3F 80 00 00` | 1.0 | Operand | Verified float32. The mode determines how to apply it. |
+| 18–19 | `0E 00` | 14, ADD | CS 100 → 101 | Conditional. SET would give 1. The source of the change is unknown. |
+| 20–21 | `00 00` | 0, 0 | ? Flag effects | Vary one flag at a time and observe the result independently. |
+| 22–23 | `A5 5A` | `A5 5A` | ? Trailing bytes | Synthetic marker. Test other contexts before assuming padding. |
+
+[Reproduce the example and inspect the field evidence](vg/docs/SYNTHETIC_RECORD.md)
 
 ## Privacy and license
 
