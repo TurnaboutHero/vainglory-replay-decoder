@@ -6,6 +6,46 @@ Python 3.12 또는 3.13과 STRICT 테이블을 지원하는 SQLite 3.37 이상�
 
 [영웅별 관측 통계와 보유 조합](HERO_OBSERVATIONS.md)은 같은 DB를 읽고 시점별 보유와 성장 근거를 비교합니다.
 
+## 내보낸 한 경기 복구하기
+
+설치 후 `vgr-history recover --help`로 옵션을 확인하세요. 저장소에서는
+`vgr-history` 대신 `python -m vg.decoder_v2.history_db`를 쓸 수 있습니다.
+
+압축을 풀어 한 경기의 `.0.vgr`부터 번호가 이어지는 파일만 `inbox`에 두세요.
+한 경기의 `.0.vgr` 경로를 직접 지정해도 됩니다. 원본을 섞거나 번호를 바꾸지 마세요.
+파일을 직접 지정한 경우에도 그 파일이 있는 폴더와 하위 폴더에는 사본·DB·HTML을 저장할 수 없습니다.
+`inbox` 밖에 개인 폴더 `private`을 먼저 만드세요. `--spool`에는 원본 조각 사본이
+그대로 남으므로 다른 파일이 없는 전용 위치를 쓰세요. 이 명령은 이미 가지고 있는
+일반 파일만 읽습니다. 공식 모바일 내보내기 지원 여부는 확인되지 않았습니다.
+
+- **독립적인 기준이 있을 때** 해당 녹화의 신뢰할 수 있는 별도 `snapshot.json`에서
+  `source_scope`를 확인해 아래 `TRUSTED_SCOPE`에 지정하세요. 검사할 폴더에서 새로 만든
+  값이나 `--spool`의 자체 체크섬을 기준으로 쓰지 마세요. 값이 다르면 원본부터 다시 대조하세요.
+- **기준이 없을 때** 별도로 보관한 원래 내보내기 한 건과 각 파일을 직접 대조할 수 있을 때만
+  아래 마지막 옵션과 값을 `--reviewed-export`로 바꾸세요. 같은 이름·명단·시계만으로 판단하면
+  안 됩니다. 출처가 불분명하면 파일을 분리해 보관하세요. 어느 쪽도 선택하지 않으면
+  `source_review_required`로 중단하며 사본·DB·보고서를 만들지 않습니다.
+
+```sh
+vgr-history recover inbox --db private/history.sqlite3 --spool private/copies -o private/report.html --expected-source-scope "$TRUSTED_SCOPE"
+```
+
+생성된 `private/report.html`을 로컬에서 열고 **입력 내역**을 확인하세요.
+터미널의 `recording`은 이번 입력, `counts`는 DB 전체입니다. `ordered_bytes_match`는
+기준과 조각 번호·길이·바이트가 일치한다는 뜻입니다. `manual_review_only`는 사용자가
+직접 대조했다고 표시한 경우입니다. `db_verified`는 로컬 무결성 검사 결과입니다.
+어느 표시도 공식 경기 ID, 완전한 경기 종료나 승패를 증명하지 않습니다.
+
+| 종료 코드 | 결과와 다음 조치 |
+| --- | --- |
+| 0 | 별칭 HTML이 만들어졌습니다. 같은 바이트를 다시 가져오면 사본과 DB 항목을 재사용합니다. |
+| 3 | 보고서는 만들어졌지만 이번 입력은 제외됐습니다. `missing_end`이면 같은 내보내기가 끝날 때까지 기다리세요. |
+| 2 | `error`와 `next_step`을 확인하세요. 기존 보고서를 덮어쓰지 않습니다. 출력 단계에서 실패하면 사본과 DB가 이미 저장됐을 수 있습니다. |
+
+보완한 파일을 다시 대조한 뒤 **기존 DB와 사본 폴더, 새 HTML 이름**으로 실행하세요.
+이전의 짧은 사본은 보류한 채 보존합니다. 이미 같은 경로를 직접 `ingest`해 발생한
+`unresolved_overlap`은 자동으로 해제하지 않습니다.
+
 ## 한 번 가져오고 여러 번 보기
 
 저장소 루트에서 실행합니다. 예시의 `private`과 `private/reports`는 원본 폴더 밖에 만든 개인용 디렉터리입니다.
@@ -26,6 +66,50 @@ python -X utf8 -B -m vg.decoder_v2.history_db export --db private/history.sqlite
 - HTML은 단독으로 열 수 있습니다. ZIP은 모두 풀고 `index.html`을 여세요. 검색 결과에서 선수를 고르면 해당 시점의 타임라인, 경기 흐름, 성장과 관측 아이템으로 이동합니다. JSON은 기존 `decoder_v2.match_history.v1` 형식을 따릅니다.
 - 내보내기는 형식에 맞는 새 파일에만 허용합니다. 기본 내보내기는 DB에 저장된 이름도 숨깁니다. 이미 보관된 이름을 지우지는 않습니다. 별칭만 저장한 녹화본에 이름을 추가하려면 같은 원본과 기존 대조 자료를 함께 다시 가져오세요.
 - DB, 보관 대기 폴더, 이미지 대조 자료와 모든 내보내기는 개인 보관용입니다. 파일은 암호화되지 않습니다. 보호된 로컬 디렉터리와 일반 파일을 사용하세요. 새 DB와 보고서를 만들 때 하드 링크를 지원하는 파일 시스템이 필요합니다. 공유·동기화 폴더와 앱 전용 캐시는 피하세요.
+
+## 저장소에서 감시기 사본을 전달하는 경우
+
+아래 예시는 설치 패키지에 없는 감시기까지 사용할 때만 저장소 루트에서 실행합니다.
+별개로 신뢰한 한 경기의 `source_scope`를 `TRUSTED_SCOPE`에 지정하세요.
+이 기준이 없다면 위의 복구 안내를 따르세요.
+`inbox`는 내보낸 조각 전용 폴더입니다. 원본과 겹치지 않는 개인 폴더 `private`을 먼저 준비하세요.
+Linux 셸 예시에서 마지막 인수는 새 HTML 파일 이름입니다.
+
+```sh
+python -B - inbox private/archive private/history.sqlite3 private/report.html "$TRUSTED_SCOPE" <<'PY'
+from pathlib import Path
+import sys
+from vg.core.vgr_watcher import VGRWatcher
+from vg.decoder_v2.history_db import main
+
+inbox, archive, db, output, trusted = sys.argv[1:]
+if not trusted:
+    raise SystemExit("source_review_required")
+watcher = VGRWatcher(archive, inbox, expected_source_scope=trusted)
+watcher.scan_once()
+rows = watcher.last_scan_report
+if not rows or any(r["status"] not in ("success", "unchanged") for r in rows):
+    for r in rows:
+        if r["error_code"]:
+            print(r["error_code"], r.get("retry_section", ""))
+    raise SystemExit(1)
+if any(r.get("source_check") != "ordered_bytes_match" for r in rows):
+    raise SystemExit("source_review_required")
+starts = [str(Path(r["path"]) / Path(r["replay"]).name) for r in rows]
+for args in (["ingest", "--db", db, *starts], ["verify", "--db", db],
+             ["export", "--db", db, "--format", "html", "-o", output]):
+    code = main(args)
+    if code:
+        raise SystemExit(code)
+PY
+```
+
+수집기는 이번에 확인한 사본 경로만 디코더에 전달합니다. 복사 중인 폴더를 포함할 수 있는
+보관함 전체를 다시 탐색하지 않습니다. 수집 오류가 있으면 같은 내보내기 파일을 보완한 뒤
+다시 실행하세요. 검증된 사본은 재사용됩니다. DB 저장 뒤 출력에 실패한 경우에도
+기존 보고서를 보존하고 새 파일 이름으로 재시도할 수 있습니다.
+이 예시는 DB 전체의 별칭 보고서를 만듭니다. 누락 등으로 보류된 녹화본은 제외 사유만 남습니다.
+수집 성공만으로 모든 조각이 확보됐는지 알 수 없습니다. 별도의 원본 목록이 있으면 먼저 대조하세요.
 
 ## 원본 대조와 재시도
 
@@ -59,6 +143,7 @@ python -X utf8 -B -m vg.decoder_v2.history_db ingest --db private/partial.sqlite
 - 선수 키는 해당 스냅샷의 내부 행과 로스터 순번 조합입니다. M·P 번호는 내보내기 안에서만 해석합니다. 같은 표시명과 다른 이름의 존재로 계정을 연결하지 않습니다.
 - 동일한 기록 변화, 확인한 동일 화면 또는 문서화한 동일 경기 참조는 기존 비교 도구의 중복·충돌 검사를 통과해야 합니다. 사본끼리 필드를 보충하지 않습니다. 같은 이미지에 반대 승리 진영이 붙으면 팀 번호로 변환하기 전에 보류합니다.
 - 조각을 추가하면 새로운 스냅샷이 됩니다. 첫 조각이 동일하거나 로컬 경로가 재사용되면 대조되지 않은 후보를 `unresolved_overlap`으로 분리합니다. 독립 화면이 있는 한쪽은 보존합니다. 서로 다른 검토본의 동일성 근거도 불확실하면 보류합니다.
+- 첫 조각을 공유하는 후보 중 디코더가 읽을 수 있는 관측 기록이 하나뿐이고 나머지가 화면 대조 없는 `missing_end`이면, 각 보관 명세의 체크섬과 조각 번호·크기·SHA-256을 대조합니다. 짧은 사본들이 모두 그 기록의 앞부분과 정확히 일치할 때만 긴 기록의 관측값을 표시합니다. 짧은 사본은 계속 제외하며 필드를 합치지 않습니다. 같은 경로의 재사용, 도중의 차이, 여러 종료 후보는 계속 검토가 필요합니다. 이 비교로 경기 종료나 승패를 확정할 수 없습니다.
 - 첫 조각과 위치가 모두 바뀐 편집본을 모두 판별할 수는 없습니다. 모든 분모는 선택된 녹화본 또는 그 안에서 기대되는 행 수입니다. `unique_match_count`는 미확정입니다. 개별 승률·서버 순위는 계산하지 않습니다.
 
 ## 저장되는 근거

@@ -59,14 +59,78 @@ Official Android documentation:
 - https://developer.android.com/training/data-storage/shared/documents-files
 - https://developer.android.com/tools/adb
 
+## Retry a partial batch
+
+Run the same command with `--once` to check one flat inbox. This works from a
+source checkout after files have been made available locally.
+
+```sh
+python -B -m vg.core.vgr_watcher "$HOME/VGRArchive" --temp "$HOME/VGRInbox" --once
+```
+
+Inspect every JSON row. Exit code 1 means at least one family needs attention.
+Other families can still be saved. Keep the files together, check the indicated
+`retry_section` against the same export, then run the command again. Never
+renumber pieces, combine different exports or delete the originals on a partial
+result. Unchanged verified backups return `unchanged` on restart.
+
+| Status and error code | Next check |
+| --- | --- |
+| `pending` / `replay_missing_start` | Find the original `.0.vgr`. The row names the lowest available numbered file. |
+| `error` / `replay_gap` | Restore the first missing number inside the sequence. |
+| `pending` / `replay_shorter` | The last verified backup from this source has more sections and already contains every incoming file with matching bytes. Check its next section. The existing backup and receipt stay in place. |
+| `pending` / `replay_incomplete` | The last section contains a readable recording clock followed by a malformed record. Wait for the write to finish. If it persists, check that section against the original. |
+| `pending` / `replay_overlap` | A rewrite left some sections unchanged, or two recorded rosters disagree. Wait for the copy to finish. Check the first retained section or the two numbers in the warning. |
+| `pending` / `replay_source_mismatch` | The numbered bytes differ from the independent reference. Recheck the entire selection. A digest alone cannot identify which file is wrong. |
+
+These rows have an empty snapshot path. The watcher leaves the inputs and
+previous receipt untouched. A mixed set can stay stable across restarts.
+Appending bytes to one section or changing a manifest alone does not indicate
+a mixed export. The watcher checks the ends and the opening roster records
+of the middle sections. A changed or unrecognized opening gets a full roster
+check. Only conflicting readable rosters trigger a roster warning. Matching
+actors, characters and teams cannot establish a common source. Player names
+are excluded from the comparison.
+
+## Confirm one numbered series
+
+A successful or unchanged raw backup reports `source_check=review_required`
+by default. Check the selection against an independent original. A reused
+filename, an apparent session ID, matching rosters and continuous clocks can
+all occur with a foreign middle section. A pause between complete records
+can look like a stable prefix.
+
+If you have an independently trusted `snapshot.json` for this recording,
+use its `source_scope` in a dedicated one-recording inbox. Keep the trusted
+receipt apart from the files under test. A receipt produced from that same
+unverified selection cannot serve as an independent check.
+
+```sh
+pin=$(python -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["source_scope"])' ./trusted/snapshot.json)
+python -B -m vg.core.vgr_watcher ./archive --temp ./inbox --once --expected-source-scope "$pin"
+```
+
+The option applies to every family in the selected folder. It requires
+`sha256:` followed by 64 lowercase hex digits. A mismatch also blocks reuse
+of an existing receipt. `source_check=ordered_bytes_match` covers section
+numbers, lengths and bytes. Filenames and associated manifests are outside
+that comparison. This check cannot authenticate the reference, identify an
+official match or establish completion.
+
+An exact reference can unlock a corrected input of the same section count
+when an older mixed copy left a conflicting receipt. Old snapshots remain
+intact. A shorter prefix of a verified longer copy stays on hold. For a
+separately verified shorter export use its own empty input folder. Keep the
+originals intact. If no independent reference exists, review any ambiguity
+before including the recording in results.
+
 ## What is preserved
 
-Every stable contiguous family beginning with section 0 and its exact associated
-manifest, when available, is copied and SHA-256 verified before publication.
-A changed/extended family becomes a new snapshot; previous snapshots survive
+For each new snapshot the watcher copies and SHA-256 verifies the stable,
+contiguous sections beginning with section 0 and any exact associated
+manifest before publication. Previous snapshots survive
 source deletion and identical-name overwrites. Incomplete or changing inputs
-may be rejected/retried. A stable prefix is not necessarily a completed match:
-do not treat snapshot count as matches or use it for ranked statistics. No
+may be rejected/retried. Snapshot counts cannot establish completed match counts or ranked statistics. No
 raw replay or identifying data is transmitted. Source names and paths occur
 in local logs and receipts; keep those private too.
 

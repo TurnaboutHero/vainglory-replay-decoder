@@ -10,7 +10,7 @@ from vg.core.replay_output import ReportInputs, stage_payload, validate_report_o
 
 from .history_catalog import export, search, summary, verify
 from .history_ingest import BatchError, ingest
-from .history_sources import SourceError, stage_file
+from .history_sources import SourceError, stage_file, stage_recording, starts
 from .history_storage import SCHEMA, connect, database_paths, encode
 
 
@@ -28,7 +28,22 @@ def _parser():
     command('verify', 'verify local integrity and projections')
     find = command('search', 'look up a literal display label or an alias for unnamed rows')
     find.add_argument('query', nargs='?', help='omit to read one line from standard input')
-    batch = command('ingest', 'atomically import completed local families')
+    recover = command('recover', 'copy one local export, update the DB and write a new offline HTML report')
+    recover.add_argument('source', type=Path, help='one .0.vgr file or one folder of numbered sections')
+    recover.add_argument('--spool', required=True, type=Path, help='dedicated private folder for raw copies')
+    recover.add_argument('-o', '--output', required=True, type=Path,
+                         help='new local .html file outside the input and spool')
+    origin = recover.add_mutually_exclusive_group()
+    origin.add_argument('--expected-source-scope', metavar='sha256:HEX',
+                        help='source_scope from an independently trusted snapshot.json for this recording')
+    origin.add_argument('--reviewed-export', action='store_true',
+                        help='only after comparing the files to one original export yourself (no hash confirmation)')
+    recover.set_defaults(format='html', private_names=False)
+    recover.epilog = ('Without either check, nothing is imported. Never derive a trusted reference from this '
+                      'selection. If unsure, keep the originals separate and wait. Create the private parent '
+                      'folders first. Open the new HTML locally. DB verification only checks local integrity. '
+                      'Exit 3 means this input was excluded. Retry with the same DB and spool and a new -o file.')
+    batch = command('ingest', 'import completed local families directly (use recover for checked copies and retries)')
     batch.add_argument('sources', nargs='*', type=Path, help='directories or .0.vgr files')
     batch.add_argument('--spool', type=Path, help='also ingest previously sealed families')
     batch.add_argument('--observations', type=Path, help='vg.comparison-observations.v1 manifest')
@@ -49,10 +64,15 @@ def _parser():
     return root
 
 
-def _publish(db, args):
+def _new_output(args):
     output = args.output
     if output.suffix.lower() != '.' + args.format or output.exists() or output.is_symlink():
         raise ValueError('new_output_required')
+    return output
+
+
+def _publish(db, args):
+    output = _new_output(args)
     path, *reserved = database_paths(args.db)
     proof = getattr(args, 'patch_evidence', None)
     files = [path]
@@ -83,7 +103,47 @@ def _publish(db, args):
     return dict(exported=args.format, name_mode='private' if args.private_names else 'aliases')
 
 
+def _recover(args):
+    if args.expected_source_scope is None and not args.reviewed_export:
+        raise SourceError('source_review_required')
+    output = _new_output(args)
+    database_paths(args.db)
+    sources = starts([args.source])
+    if len(sources) != 1:
+        raise SourceError('single_export_required')
+    start, _ = sources[0]
+    if not all(p.parent.is_dir() for p in (args.db, output, args.spool)):
+        raise SourceError('private_folder_required')
+    if args.spool.is_symlink():
+        raise SourceError('invalid_spool')
+    try:
+        input_dir = args.source if args.source.is_dir() else start.parent
+        root, spool, store, target = (p.resolve() for p in (input_dir, args.spool, args.db, output))
+    except RuntimeError as exc:  # Python 3.12 includes the path in a symlink loop error.
+        raise SourceError('separate_locations') from exc
+    if (root.is_relative_to(spool) or spool.is_relative_to(root)
+            or any(p.is_relative_to(d) for p in (store, target) for d in (root, spool))):
+        raise SourceError('separate_locations')
+    scope, new_copy = stage_recording(args.spool, start, expected_scope=args.expected_source_scope)
+    intake = ingest(args.db, spool=args.spool, spool_scope=scope)
+    with connect(args.db) as db:
+        check = verify(db, source_scope=scope)
+        report = _publish(db, args)
+    row = check['recording']
+    step = 'Open the new -o HTML locally. Counts cover the DB. See recording for the selected input.'
+    if row['status'] == 'excluded':
+        step = ('This input is withheld. Review the reason in the HTML and compare the original before retrying.')
+        if row['reason'] == 'missing_end':
+            step = ('Open the HTML for exclusions. Wait for the rest of this same export. '
+                    'Retry with the same DB and spool and a new -o file.')
+    return dict(**intake, **report, new_copy=new_copy, db_verified=check['verified'], counts=check['counts'],
+                recording=row, source_check='manual_review_only' if args.reviewed_export else 'ordered_bytes_match',
+                next_step=step)
+
+
 def _run(args):
+    if args.action == 'recover':
+        return _recover(args)
     if args.action == 'stage':
         return dict(published=stage_file(args.spool, args.source))
     if args.action == 'ingest':
@@ -102,16 +162,41 @@ def _run(args):
         return _publish(db, args)
 
 
+def _failure(args, error, **details):
+    if args.action == 'recover':
+        hints = {
+            'source_review_required': 'Use --expected-source-scope from an independent trusted snapshot or '
+                                      '--reviewed-export only after checking each file against one original export. '
+                                      'Never use this selection as its own reference. If unsure, stop.',
+            'invalid_source_scope': 'Use an independent source_scope (sha256, a colon, then 64 lowercase hex digits).',
+            'source_scope_mismatch': 'Keep the trusted reference. Check all sections against the original export. '
+                                     'Do not replace the reference or bypass the mismatch.',
+            'new_output_required': 'Keep the previous report and retry with a new -o .html file.',
+            'separate_locations': 'Keep the spool, DB and HTML outside the input folder. '
+                                  'For a selected file this is its parent folder. Keep the DB and HTML outside the spool.',
+            'private_folder_required': 'Create private parent folders for the DB, spool and HTML, then retry.',
+            'single_export_required': 'Select one .0.vgr file or a dedicated folder for just one recording.',
+            'invalid_spool': 'Select a dedicated private folder for the raw copies without symbolic links.',
+            'invalid_seal': 'Keep the damaged copy separate and retry from the original in a fresh private spool.',
+        }
+        if error in ('missing_start', 'replay_gap', 'replay_empty', 'no_recordings'):
+            step = 'Restore all numbered files from .0.vgr onward from the same export. Do not renumber. Then retry.'
+        else:
+            step = hints.get(error, 'Check the input, private folders and DB. A copy or DB update may already '
+                             'exist. Keep them and retry with a new -o .html file.')
+        details['next_step'] = step
+    print(encode(dict(error=error, **details)), file=sys.stderr)
+    return 2
+
+
 def main(argv=None):
     args = _parser().parse_args(argv)
     try:
         result = _run(args)
     except BatchError as exc:
-        print(encode(dict(error='batch_rolled_back', failed=exc.failed)), file=sys.stderr)
-        return 2
+        return _failure(args, 'batch_rolled_back', failed=exc.failed)
     except SourceError as exc:
-        print(encode(dict(error=str(exc))), file=sys.stderr)
-        return 2
+        return _failure(args, str(exc))
     except (sqlite3.Error, ValueError, OSError, OverflowError, TypeError, KeyError,
             AttributeError, IndexError, RecursionError) as exc:
         # Parser, SQLite and filesystem exceptions may contain personal data.
@@ -121,10 +206,9 @@ def main(argv=None):
                 'snapshot_checksum', 'damaged_timeline', 'inconsistent_sections', 'inconsistent_projection',
                 'invalid_manifest', 'invalid_patch_evidence', 'invalid_or_repeated_scope', 'duplicate_observation_key'}
         error = str(exc) if type(exc) is ValueError and str(exc) in safe else 'check_database_and_inputs'
-        print(encode(dict(error=error)), file=sys.stderr)
-        return 2
+        return _failure(args, error)
     print(encode(result))
-    return 3 if result.get('failed') else 0
+    return 3 if result.get('failed') or result.get('recording', {}).get('status') == 'excluded' else 0
 
 
 if __name__ == '__main__':
