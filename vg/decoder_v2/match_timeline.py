@@ -138,6 +138,11 @@ def decode_timeline(replay_file: str | Path) -> dict:
     """
     history = _StateHistory()
     state = _read_player_state(replay_file, history=history)
+    return _timeline_from_state(state, history)
+
+
+def _timeline_from_state(state: PlayerStateResult, history: _StateHistory) -> dict:
+    """Build the anonymous projection from one validated roster and its writes."""
     query = history.frames.query
     profiles, first = _profiles(state, history)
     modes = {recorded_game_mode(frame.records) for frame in query.frames}

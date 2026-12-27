@@ -80,6 +80,25 @@ observed events and links to the reviewed ticks. Keep the archive local.
 python -X utf8 -B -m vg.decoder_v2.review_evidence "replays" --observations "private.json" --screens "screens" --format zip -o "reports/review.zip"
 ```
 
+For [offline match history and player search](vg/docs/MATCH_HISTORY.md), filter
+by team size, observation stage or documented screen side in a Korean viewer.
+Open a player's timeline, flow, growth or observed items at the selected tick.
+The default uses recording-local aliases. Use `--private-names` only for a
+private copy with searchable display names. Keep both kinds of report local.
+
+```sh
+python -X utf8 -B -m vg.decoder_v2.match_history "replays" -o "reports/history.html"
+```
+
+From an existing [local history store](vg/docs/HISTORY_STORE.md), compare
+[hero observations and inventory](vg/docs/HERO_OBSERVATIONS.md) within one
+mode, stage and version group. Follow a sample to its exact timeline tick.
+Inventory snapshots do not establish purchases, item effects or match outcomes.
+
+```sh
+python -X utf8 -B -m vg.decoder_v2.history_db heroes --db private/history.sqlite3 -o private/heroes.html
+```
+
 To check a collection offline, use a separate existing reports directory.
 
 ```sh

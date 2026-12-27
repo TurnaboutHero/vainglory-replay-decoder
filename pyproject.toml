@@ -41,5 +41,11 @@ build_py = "product_build.ProductBuild"
     "comparison_assets/viewer.js", "evidence_assets/label.css", "evidence_assets/label.html",
     "evidence_assets/label.js", "evidence_assets/page.html", "evidence_assets/style.css",
     "evidence_assets/viewer.js",
+    "timeline_assets/history_jump.js",
+    "history_assets/arena.svg", "history_assets/history.js", "history_assets/icons.svg",
+    "history_assets/page.html", "history_assets/style.css",
+    "hero_assets/controls.js", "hero_assets/evidence.js", "hero_assets/heroes.css",
+    "hero_assets/item_track.js", "hero_assets/metrics.js", "hero_assets/navigation.html",
+    "hero_assets/overview.html", "hero_assets/panel.html",
 ]
 "vg.scoreboard" = ["assets/board.css", "assets/board.js", "assets/example.json", "assets/index.html"]

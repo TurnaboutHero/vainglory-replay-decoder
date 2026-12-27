@@ -34,6 +34,18 @@ vg/analysis/README_extract_all_item_ids.md
 # Database files
 *.db
 *.sqlite
+*.sqlite3
+*.db-journal
+*.db-shm
+*.db-wal
+*.sqlite*-journal
+*.sqlite*-shm
+*.sqlite*-wal
+
+# Private offline history imports, sealed copies and local reports
+/private/
+*.vgr
+.history-seal.json
 
 # OMC state
 .omc/

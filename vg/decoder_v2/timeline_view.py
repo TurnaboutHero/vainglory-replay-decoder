@@ -23,7 +23,7 @@ def _data(obj):
 
 
 def render_timeline(report: dict, *, include_flow: bool = False, include_growth: bool = False,
-                    linked_player: bool = False) -> str:
+                    linked_player: bool = False, history_jump: bool = False) -> str:
     """Keep every replay-derived string inside an inert JSON data block."""
     template = Template(_asset('page.html'))
     style = _asset('style.css')
@@ -59,11 +59,14 @@ def render_timeline(report: dict, *, include_flow: bool = False, include_growth:
         if viewer.count(marker) != 1:
             raise ValueError('missing or duplicate timeline extension point')
         viewer = viewer.replace(marker, code)
-    if linked_player:
+    if linked_player and history_jump:
+        raise ValueError('choose one local navigation mode')
+    if linked_player or history_jump:
         marker = '  render();\n})();'
         if not include_growth or viewer.count(marker) != 1:
             raise ValueError('linked players need the growth viewer')
-        viewer = viewer.replace(marker, '  render();\n' + _asset('comparison_jump.js') + '})();')
+        jump = 'history_jump.js' if history_jump else 'comparison_jump.js'
+        viewer = viewer.replace(marker, '  render();\n' + _asset(jump) + '})();')
     return template.substitute(style=style, style_hash=_digest(style), viewer=viewer,
                                script_hash=_digest(viewer), data=_data(report), heading=heading,
                                heading_en=heading_en, flow_nav=nav, flow_panel=panel, flow_data=block)
