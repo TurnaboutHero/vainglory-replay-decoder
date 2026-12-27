@@ -8,6 +8,17 @@ from setuptools.command.build_py import build_py
 MODULES = {
     "vg.analysis": """
         final_screen_checks win_loss_detector
+        boundary_evidence boundary_pools column_evidence column_ledger combat_evidence
+        combat_pools combat_projectiles combat_subject combat_timing delayed_sources
+        elapsed_inputs encounter_windows endpoint_fields event_contacts event_endpoints
+        event_evidence event_relay event_returns event_sides impact_accounting
+        launch_evidence native_event_fields observation_windows progression_evidence
+        record_fields record_links record_progression scale_evidence scale_signals
+        score_amounts score_checks score_context score_evidence score_routes
+        score_signals snapshot_vectors spawn_comparisons spawn_section spawn_tags
+        status_auxiliary status_evidence status_forecasts status_outcomes
+        status_projections status_spans status_transitions status_windows
+        structure_trace synchronous_xp
     """,
     "vg.core": """
         analysis_eligibility batch_result cff_resource cli_encoding definition_catalog
@@ -16,6 +27,7 @@ MODULES = {
         recording_identity replay_input replay_output report_recovery report_transaction
         stat_evidence stored_paths truth_input unified_decoder vgr_catalog vgr_mapping vgr_parser
         vgr_records vgr_truth
+        packed_sections
     """,
     "vg.decoder_v2": """
         __init__ batch_decode compare_matches comparison_export comparison_inputs
@@ -27,6 +39,12 @@ MODULES = {
         match_history history_contract history_data
         history_catalog history_db history_export history_ingest history_sources history_storage
         hero_stats hero_store hero_view hero_windows
+        elapsed_witness encounter_index hud_clock hud_support impact_totals
+        inspect_records record_inspection record_ledger record_state record_view
+        spawn_links
+    """,
+    "vg.decoder_v2.record_playback": """
+        __init__ __main__ compact_refs references report windows
     """,
     "vg.scoreboard": """
         __init__ __main__ server summary upload worker
