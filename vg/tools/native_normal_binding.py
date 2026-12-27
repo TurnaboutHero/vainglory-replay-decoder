@@ -38,7 +38,7 @@ PINS = {
     "native_job.py": "1ec91029b1fc54100c5a42690fa38085858980c500de8337bfdbe5c55ba4515b",
     "native_normal_ui.py": "e67f45d0579c48ef3827b04fa06b9ff4dc4d3c7ac5d931093719892e5695deec",
     "native_replay_pixels.py": "631932fa88cdbf4329d2119dc73e914c3dd841723d2bd50c0736f3255512e084",
-    "native_watchdog.py": "00df9ba2ce36ffc505e6e8297bda65ddcfbd4002a93641f4eb89d4c0dfb5a802",
+    "native_watchdog.py": "943b1f00aaad0f3571a2658439fb9ecf85957590dbfe0254925efc4865d7918c",
     "screen_audit.py": "2335023f47b7d6c24fefd37f1f79b5c4e474f996aaab5b94167223b67e961eac",
     "screen_trace_check.py": "c9ed9095ecdc5ecc2e9bbcfca2bfb08c3d900a6dd9b2860a7a07d9cbfa83abb2",
     "wine_practice_control.py": "13b24054e4651e2cfc45d59017a4befe13e4a62b62730db49d50d6e41984c7a3",

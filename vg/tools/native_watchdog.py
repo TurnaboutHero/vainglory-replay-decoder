@@ -141,8 +141,10 @@ class Watchdog:
                  "provider_target")
             if (state.get("state") == "stopped" and state.get("provider_confirmed") is True
                     and state.get("engine_closed") is True):
-                if not self.stopping:
-                    # Bind a stop token first and read the pinned provider once more.
+                # A request or deadline may have arrived *during* observe().
+                # A claimed worker needs a bound token before the confirming
+                # read. An unclaimed shutdown has no worker receipt to issue.
+                if not requested or (self.token is None and (self.channel/"claimed.json").exists()):
                     self.latch()
                     return None
                 closed = dict(state="stopped", provider_confirmed=True, pinned_target=True,
