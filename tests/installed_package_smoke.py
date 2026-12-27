@@ -146,6 +146,29 @@ def run(wheel: Path) -> None:
         original = review_replay.read_bytes()
         check(python, "-I", "-B", "-c", SCOREBOARD_SMOKE, review_replay)
         assert review_replay.read_bytes() == original
+        # Resolve the UI assets from the installed package, outside the checkout.
+        def module(name, *args):
+            return check(python, "-I", "-B", "-m", "vg.decoder_v2." + name, *args)
+
+        def html(name, *args):
+            output = cwd / (name + ".html")
+            module(*args, "-o", output)
+            assert "<html" in output.read_text(encoding="utf-8").lower(), name
+
+        html("history", "match_history", review_replay, "--format", "html")
+        bundle = cwd / "history.zip"
+        module("match_history", review_replay, "--format", "zip", "-o", bundle)
+        with zipfile.ZipFile(bundle) as reports:
+            assert reports.testzip() is None and any(n.endswith(".html") for n in reports.namelist())
+        database = cwd / "synthetic.sqlite3"
+        imported = json.loads(module("history_db", "ingest", "--db", database, review_replay).stdout)
+        assert imported["inserted"] == 1
+        repeated = json.loads(module("history_db", "ingest", "--db", database, review_replay).stdout)
+        assert repeated["inserted"] == 0
+        module("history_db", "verify", "--db", database)
+        for action in ("export", "heroes"):
+            html(action, "history_db", action, "--db", database, "--format", "html")
+        assert review_replay.read_bytes() == original
         observations = manifest(review_root, observation)
         review_archive = review_root / "review.zip"
         check(cli("vgr-review"), review_replay, "--observations", observations,

@@ -74,6 +74,11 @@ meaning is still open. The viewer uses **—** for missing or withheld data.
 
 [Reproduce the example and inspect the field evidence](vg/docs/SYNTHETIC_RECORD.md)
 
+For several matches, use [offline player search](vg/docs/MATCH_HISTORY.md) or
+[the local SQLite store](vg/docs/HISTORY_STORE.md) and [hero comparisons](vg/docs/HERO_OBSERVATIONS.md).
+Run `python -m vg.decoder_v2.match_history --help` or `python -m vg.decoder_v2.history_db --help` to see options.
+Keep the database local. A player label does not identify an account.
+
 ## Privacy and license
 
 The viewer processes files in memory on this device and uses match-local aliases by default.

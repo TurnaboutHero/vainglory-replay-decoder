@@ -73,6 +73,11 @@ vgr "replays/match.0.vgr" --format timeline-html -o "reports/match.html"
 
 [예시 재현과 필드별 근거표](vg/docs/SYNTHETIC_RECORD.md)
 
+여러 경기는 [전적 검색](vg/docs/MATCH_HISTORY.md)이나 [로컬 SQLite 저장소](vg/docs/HISTORY_STORE.md)에서 관리하고
+[영웅별 관측 통계](vg/docs/HERO_OBSERVATIONS.md)를 비교할 수 있습니다.
+`python -m vg.decoder_v2.match_history --help`이나 `python -m vg.decoder_v2.history_db --help`로 옵션을 확인하세요.
+DB는 개인용으로 보관하세요. 같은 표시명을 쓰는 선수가 같은 계정인지는 알 수 없습니다.
+
 ## 개인정보와 라이선스
 
 점수판은 이 기기의 메모리에서 파일을 처리하며 기본으로 경기별 별칭을 씁니다.

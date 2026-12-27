@@ -14,7 +14,7 @@ MODULES = {
         display_values entity_definition hero_matcher kda_detector legacy_inputs native_gold
         native_inventory native_query native_roster native_stats recorded_mode
         recording_identity replay_input replay_output report_recovery report_transaction
-        stat_evidence stored_paths truth_input unified_decoder vgr_mapping vgr_parser
+        stat_evidence stored_paths truth_input unified_decoder vgr_catalog vgr_mapping vgr_parser
         vgr_records vgr_truth
     """,
     "vg.decoder_v2": """
@@ -24,6 +24,9 @@ MODULES = {
         match_flow match_timeline minion_policy minions models player_blocks player_events
         player_growth player_state registry report_inputs review_evidence screen_evidence
         timeline_checks timeline_view winner
+        match_history history_contract history_data
+        history_catalog history_db history_export history_ingest history_sources history_storage
+        hero_stats hero_store hero_view hero_windows
     """,
     "vg.scoreboard": """
         __init__ __main__ server summary upload worker
