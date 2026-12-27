@@ -22,6 +22,7 @@ vgr-index = "vg.decoder_v2.index_export:main"
 vgr-compare = "vg.decoder_v2.compare_matches:main"
 vgr-review = "vg.decoder_v2.review_evidence:main"
 vgr-web = "vg.scoreboard.server:main"
+vgr-viewer = "vg.decoder_v2.record_playback.viewer:main"
 
 [tool.setuptools]
 include-package-data = false
@@ -59,5 +60,7 @@ build_py = "product_build.ProductBuild"
     "inspector_assets/status.js", "inspector_assets/transitions.css",
     "inspector_assets/transitions.js",
 ]
-"vg.decoder_v2.record_playback" = ["player.css", "player.html", "player.js"]
+"vg.decoder_v2.record_playback" = [
+    "player.css", "player.html", "player.js", "viewer.css", "viewer.html", "viewer.js",
+]
 "vg.scoreboard" = ["assets/board.css", "assets/board.js", "assets/example.json", "assets/index.html"]

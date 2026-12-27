@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-$script_hash'; style-src 'sha256-$style_hash'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<title>VGR · 리플레이 뷰어</title>
+<style>$style</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 42 42" width="40" height="40" aria-hidden="true">
+      <rect width="42" height="42" rx="12" fill="#142742"/>
+      <path d="M9 13v16m5-20v24m5-19v14" stroke="#63e4c6" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M24 13l11 8-11 8z" fill="#fff"/>
+    </svg>
+    <strong>VGR</strong><h1>리플레이 뷰어</h1>
+  </div>
+  <div class="labels"><span id="origin"></span><span>원본 화면 미검증</span></div>
+</header>
+<p id="loading" role="status">기록을 준비하고 있습니다. 파일을 내려받아 자바스크립트가 켜진 브라우저에서 열어 주세요.</p>
+<div id="app" hidden>
+  <section class="transport" aria-label="재생과 탐색">
+    <div class="topline">
+      <div class="clocks">
+        <div><span>기록 시각</span><strong id="recordClock"></strong></div>
+        <div><span>경기 시각 · 투영</span><strong id="gameClock"></strong></div>
+      </div>
+      <div class="counters">
+        <div><span>섹션</span><b id="section"></b></div>
+        <div><span>그룹</span><b id="group"></b></div>
+        <div><span>그룹 내 순번</span><b id="tie"></b></div>
+        <div><span>기록 행</span><b id="record"></b></div>
+      </div>
+    </div>
+    <div class="rail">
+      <svg id="strip" viewBox="0 0 1000 32" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <input id="slider" type="range" aria-label="기록 행" min="0" value="0" step="1">
+    </div>
+    <div class="under"><span>첫 행 #0</span><span id="markerKey">긴 눈금은 타임라인 변화 · 가로축은 행 순서</span><span id="last"></span></div>
+    <div class="controls">
+      <div class="buttons">
+        <button id="home" aria-label="첫 행" title="첫 행 (Home)"><svg viewBox="0 0 20 20"><path d="M4 4v12M16 4l-8 6 8 6Z"/></svg></button>
+        <button id="prevGroup" aria-label="이전 그룹" title="이전 그룹 (Shift + ←)"><svg viewBox="0 0 20 20"><path d="M10 5l-6 5 6 5m6-10-6 5 6 5"/></svg><span>그룹</span></button>
+        <button id="prevRow" aria-label="이전 행" title="이전 행 (←)"><svg viewBox="0 0 20 20"><path d="M13 4l-6 6 6 6"/></svg><span>행</span></button>
+        <button id="play" aria-pressed="false"><svg viewBox="0 0 20 20"><path id="playShape" d="M5 3l12 7-12 7z"/></svg><span id="playLabel">재생</span></button>
+        <button id="nextRow" aria-label="다음 행" title="다음 행 (→)"><span>행</span><svg viewBox="0 0 20 20"><path d="M7 4l6 6-6 6"/></svg></button>
+        <button id="nextGroup" aria-label="다음 그룹" title="다음 그룹 (Shift + →)"><span>그룹</span><svg viewBox="0 0 20 20"><path d="M4 5l6 5-6 5m6-10 6 5-6 5"/></svg></button>
+        <button id="end" aria-label="마지막 행" title="마지막 행 (End)"><svg viewBox="0 0 20 20"><path d="M16 4v12M4 4l8 6-8 6Z"/></svg></button>
+      </div>
+      <div class="rates">
+        <select id="pace" aria-label="재생 기준"><option value="clock">기록 시각</option><option value="row">한 행씩</option></select>
+        <select id="speed" aria-label="재생 배속"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+      </div>
+    </div>
+    <div class="seek">
+      <span id="modeHint"></span>
+      <form id="jump">
+        <select aria-label="주소 단위" id="unit"><option value="row">기록 행</option><option value="tick">그룹:순번</option></select>
+        <input id="address" aria-label="대상 주소" placeholder="행 번호" required maxlength="35" autocomplete="off">
+        <button>이동</button>
+      </form>
+    </div>
+    <p id="feedback" role="status" hidden></p>
+    <span class="sr" aria-live="polite" id="announce"></span>
+  </section>
+  <p id="warning" role="status" hidden></p>
+  <section class="card board" aria-labelledby="scoreTitle">
+    <div class="heading">
+      <h2 id="scoreTitle">선수 상태 <small id="playerCount"></small></h2>
+      <div class="switch" role="group" aria-label="상태 기준">
+        <button id="before" aria-pressed="false">행 직전</button><button id="after" aria-pressed="true">행 직후</button>
+      </div>
+    </div>
+    <div class="scorewrap">
+      <table id="scores">
+        <thead><tr><th scope="col">선수</th><th scope="col">K / D / A</th><th scope="col">CS</th><th scope="col">보유 골드</th><th scope="col">순자산 후보</th><th scope="col">보유 아이템</th></tr></thead>
+        <tbody id="players"></tbody>
+      </table>
+    </div>
+    <p id="noPlayers" hidden>선수 연결 근거가 없어 상태를 표시할 수 없습니다.</p>
+    <div class="legend"><span>이번 행 관측</span><span>— 미관측</span><span>0 명시된 값</span><span>없음 빈 목록</span><span class="hold">보류 근거 부족·충돌</span></div>
+  </section>
+  <div class="workspace">
+    <section class="card ledger" aria-labelledby="logTitle">
+      <div class="heading">
+        <h2 id="logTitle">기록 흐름</h2>
+        <div class="actions"><button id="prevChange">‹ 이전 변화</button><button id="nextChange">다음 변화 ›</button></div>
+      </div>
+      <p id="location"></p>
+      <ol id="events" aria-label="주변 기록"></ol>
+      <div class="map" id="map" data-status="withheld">
+        <svg width="46" height="40" viewBox="0 0 46 40" aria-hidden="true"><path d="M3 8l13-5 14 5 13-5v28l-13 5-14-5-13 5zM16 3v28M30 8v28" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>
+        <div><b>미니맵 보류</b><p>검증된 좌표가 없어 위치와 이동 경로를 그리지 않습니다.</p></div>
+      </div>
+    </section>
+    <section class="card detail" aria-labelledby="detailTitle">
+      <div class="heading"><h2 id="detailTitle">직전과 직후</h2><div class="actions">
+        <label class="follow"><input type="checkbox" id="follow" checked>현재 행 따라가기</label>
+        <select id="selection" aria-label="근거를 볼 선수"></select>
+      </div></div>
+      <p id="changeSummary"></p>
+      <table id="facts">
+        <thead><tr><th scope="col">항목</th><th scope="col">직전</th><th scope="col">직후</th><th scope="col">선택한 상태의 근거</th></tr></thead>
+        <tbody id="evidence"></tbody>
+      </table>
+      <p class="explain">출처는 값을 읽은 행, 반영은 선수와 연결되어 표시할 수 있게 된 행입니다. 출처 번호를 누르면 해당 행으로 이동합니다.</p>
+    </section>
+  </div>
+  <details class="card guide">
+    <summary>조작법과 판정 범위</summary>
+    <p id="scope"></p><p id="precision"></p>
+    <p>← → 한 행, Shift와 함께 누르면 이전·다음 그룹의 첫 행, Home과 End는 양 끝으로 이동합니다. 공백 키는 재생과 일시정지, Esc는 정지입니다. 버튼에 초점이 있으면 공백 키로 해당 버튼을 누릅니다.</p>
+    <p>선수를 고르면 해당 선수의 근거를 계속 표시합니다. ‘현재 행 따라가기’를 켜면 새 관측이 있는 선수로 바뀝니다.</p>
+    <p>번호는 0부터 셉니다. 한 섹션 안에서 같은 기록 시각이 연속되면 한 그룹입니다. 그룹 이동은 첫 행에 멈춥니다. 경기 시각은 섹션 기준점으로 투영한 값으로 역행하거나 없을 수 있습니다. 시각 표시의 밀리초 이하는 버립니다.</p>
+    <p>영웅과 팀은 녹화 전체의 명단 근거입니다. K/D/A는 킬·데스·도움, CS는 미니언 처치 수(minion_kills)입니다. 순자산 후보는 net_worth입니다. 보유 골드와 결산 화면은 따로 확인해야 합니다. 보유 목록의 중복과 수량 0을 그대로 유지하며 구매와 판매는 판정하지 않습니다.</p>
+    <p>같은 값을 다시 지정한 행은 재관측으로 표시합니다. 공백 직후에는 이전 값을 넘겨 쓰지 않습니다. 두 판독 경로는 같은 자료를 사용합니다. 원본 화면, 승패, 종료 시점과 위치는 검증하지 않았습니다.</p>
+  </details>
+  <footer>VGR · 오프라인 2D 기록 뷰어<span>경기 수치가 담긴 개인용 파일입니다.</span></footer>
+</div>
+</main>
+<script id="data" type="application/json">$data</script>
+<script>$script</script>
+</body>
+</html>

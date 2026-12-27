@@ -44,7 +44,7 @@ MODULES = {
         spawn_links
     """,
     "vg.decoder_v2.record_playback": """
-        __init__ __main__ compact_refs indexed_state references report windows
+        __init__ __main__ compact_refs indexed_state references report viewer windows
     """,
     "vg.scoreboard": """
         __init__ __main__ server summary upload worker

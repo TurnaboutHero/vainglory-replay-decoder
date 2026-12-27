@@ -175,6 +175,9 @@ def run(wheel: Path) -> None:
                         ("--section", "0", "--timer-evidence")):
             assert json.loads(module("record_playback", review_replay, *options).stdout)
         html("cursor", "record_playback", review_replay, "--verify", "--html")
+        html("viewer", "record_playback.viewer", review_replay, "--verify")
+        check(cli("vgr-viewer"), review_replay, "-o", cwd / "viewer-cli.html")
+        assert (cwd / "viewer-cli.html").is_file()
         assert review_replay.read_bytes() == original
         observations = manifest(review_root, observation)
         review_archive = review_root / "review.zip"
