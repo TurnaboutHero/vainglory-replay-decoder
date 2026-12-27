@@ -8,6 +8,7 @@ from ..elapsed_witness import elapsed_report
 from ..inspect_records import _destination
 from ..record_inspection import Inspection
 from . import Playback
+from .indexed_state import indexed_report
 from .report import overview, render, selection
 
 
@@ -31,6 +32,7 @@ def _parser():
     p.add_argument('--step', choices=('record', 'group', 'section'), help='unit for signed --move')
     p.add_argument('--move', type=int, help='signed steps from an explicit address')
     p.add_argument('--compact-refs', action='store_true', help='conditional short-reference checks, no actor roles')
+    p.add_argument('--indexed-state', action='store_true', help='audit 042b updates against adjacent headers in JSON')
     p.add_argument('--progression-evidence', action='store_true', help='use the existing progression field profile')
     p.add_argument('--combat-evidence', action='store_true', help='include the existing conditional resource path')
     p.add_argument('--verify', action='store_true', help='compare every checkpoint seek with linear traversal')
@@ -76,6 +78,8 @@ def main(argv=None):
         p.error('--step and --move belong together with a record, group or section address')
     if a.timer_evidence and (a.section is None or a.html or a.step):
         p.error('--timer-evidence requires a fixed --section in JSON')
+    if a.indexed_state and a.html:
+        p.error('--indexed-state requires JSON')
     if a.html and not a.output:
         p.error('HTML needs a new file')
     try:
@@ -95,6 +99,8 @@ def main(argv=None):
                 report['frame'] = cursor.frame(selected['record'])
             if a.timer_evidence:
                 report['elapsed_check'] = elapsed_report(cursor.book, section=a.section)
+            if a.indexed_state:
+                report['indexed_state'] = indexed_report(cursor, selected)
             content = json.dumps(report, allow_nan=False, sort_keys=True) + '\n'
         if a.output:
             with _destination(view, a.output, False) as stream:
