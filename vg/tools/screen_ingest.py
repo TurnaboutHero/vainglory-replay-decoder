@@ -315,6 +315,14 @@ def compare_frozen(replay, screenshot, receipt_file, prediction_file, observatio
     pp, oo = pred["players"], obs["players"]
     if not pp or not oo or any(type(p.get("native_actor_id")) is not int or p["native_actor_id"] <= 0 for p in pp) or any(type(p.get("entity_id_be")) is not int or p["entity_id_be"] <= 0 for p in oo):
         raise ValueError("Invalid recorded actor identities")
+    # bool and float keys can compare equal to the numbered teams in a Counter.
+    if any(type(p.get("team_id")) is not int for p in pp):
+        raise ValueError("Recorded team IDs must be integers")
+    # The report only carries this label. Distinct actors must remain distinguishable.
+    labels = [p.get("key") for p in pp]
+    if (any(not isinstance(k, str) or not k.strip() for k in labels)
+            or len({k.strip() for k in labels}) != len(pp)):
+        raise ValueError("Distinct nonempty frozen player labels required")
     team_counts = Counter(p.get("team_id") for p in pp)
     if team_counts not in ({1:3,2:3},{1:5,2:5}):
         raise ValueError("Require a complete standard 3v3 or 5v5 roster")
@@ -331,7 +339,8 @@ def compare_frozen(replay, screenshot, receipt_file, prediction_file, observatio
         for field in ("kills", "deaths", "assists", "cs"):
             predicted, observed = p.get(field), o.get(field)
             support = p.get("fields", {}).get("minion_kills" if field == "cs" else "kda", {}).get("status")
-            if type(observed) is not int or observed < 0 or type(predicted) is not int or support != "supported":
+            if (type(observed) is not int or observed < 0
+                    or type(predicted) is not int or predicted < 0 or support != "supported"):
                 status = "withheld"
             else:
                 status = "equal" if predicted == observed else "unequal"
