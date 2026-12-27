@@ -1,5 +1,5 @@
 """Failure and optimistic-conflict boundaries for timeline file publication."""
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -45,6 +45,46 @@ class TimelinePublicationTests(unittest.TestCase):
         self.assertEqual(len(data.splitlines()), 1000)
         self.assertEqual(json.loads(data.splitlines()[-1]), {'number': 999, 'label': '한글'})
         self.assert_clean()
+
+    def test_last_write_timestamp_committed_only_when_handle_closes(self):
+        factory = timeline_output.tempfile.NamedTemporaryFile
+
+        @contextmanager
+        def timestamp_on_close(*args, **kwargs):
+            with factory(*args, **kwargs) as stream:
+                name = Path(stream.name)
+                yield stream
+            # Reproduce Windows last-write metadata changing when the
+            # writer closes, with no content modification.
+            info = name.stat()
+            os.utime(name, ns=(info.st_atime_ns, info.st_mtime_ns + 2_000_000_000))
+
+        with patch.object(timeline_output.tempfile, 'NamedTemporaryFile', timestamp_on_close), \
+                patch.object(event_timeline, 'iter_timeline', return_value=iter([{'value': 1}])):
+            self.assertEqual(self.run_main(), (0, '', ''))
+        self.assertTrue(self.output.read_bytes().endswith(b'\n'))
+        self.assert_clean()
+
+    def test_stage_content_altered_during_close_is_not_published_or_deleted(self):
+        factory = timeline_output.tempfile.NamedTemporaryFile
+        stages = []
+
+        @contextmanager
+        def altered_on_close(*args, **kwargs):
+            with factory(*args, **kwargs) as stream:
+                name = Path(stream.name)
+                yield stream
+            original = name.read_bytes()
+            name.write_bytes(b'x' * len(original))
+            stages.append(name)
+
+        with patch.object(timeline_output.tempfile, 'NamedTemporaryFile', altered_on_close), \
+                patch.object(event_timeline, 'iter_timeline', return_value=iter([{'value': 1}])):
+            status, _, error = self.run_main()
+        self.assertEqual(status, 2)
+        self.assertIn('publication_conflict', error)
+        self.assertEqual(self.output.read_bytes(), b'prior report\n')
+        self.assertTrue(stages[0].read_bytes().startswith(b'x'))
 
     def test_success_creates_absent_output(self):
         self.output.unlink()

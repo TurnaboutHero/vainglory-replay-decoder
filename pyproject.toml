@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vainglory-replay-decoder"
+version = "0.1.0.dev0"
+description = "Offline, evidence-aware Vainglory replay inspection and reporting"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/TurnaboutHero/vainglory-replay-decoder"
+
+[project.scripts]
+vgr = "vg.decoder_v2.decode_match:main"
+vgr-batch = "vg.decoder_v2.batch_decode:main"
+vgr-index = "vg.decoder_v2.index_export:main"
+vgr-compare = "vg.decoder_v2.compare_matches:main"
+vgr-review = "vg.decoder_v2.review_evidence:main"
+
+[tool.setuptools]
+include-package-data = false
+packages = ["vg.analysis", "vg.core", "vg.decoder_v2", "vg.scoreboard"]
+
+[tool.setuptools.cmdclass]
+build_py = "product_build.ProductBuild"
+
+[tool.setuptools.package-data]
+"vg.core" = ["native_inventory_definitions.json", "native_roster_definitions.json"]
+"vg.decoder_v2" = [
+    "timeline_assets/comparison_jump.js", "timeline_assets/flow.css", "timeline_assets/flow.html",
+    "timeline_assets/flow.js", "timeline_assets/growth.css", "timeline_assets/growth.html",
+    "timeline_assets/growth.js", "timeline_assets/growth_chart.js",
+    "timeline_assets/growth_journal.js", "timeline_assets/page.html", "timeline_assets/style.css",
+    "timeline_assets/viewer.js", "comparison_assets/page.html", "comparison_assets/style.css",
+    "comparison_assets/viewer.js", "evidence_assets/label.css", "evidence_assets/label.html",
+    "evidence_assets/label.js", "evidence_assets/page.html", "evidence_assets/style.css",
+    "evidence_assets/viewer.js",
+]
+"vg.scoreboard" = ["assets/board.css", "assets/board.js", "assets/example.json", "assets/index.html"]

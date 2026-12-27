@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sys
 
+from vg.core.cli_encoding import configure_cli_encoding
 from vg.analysis.batch_statistics import StatisticsReport, generate_report, print_report
 from vg.core.batch_result import BatchReport, InputResult, PartialBatchError, batch_report
 from vg.core.legacy_inputs import prepare_legacy_batch
@@ -57,6 +58,7 @@ def decode_all(replay_dir: str, truth_path: str | None = None) -> list[DecodedMa
 
 
 def main(argv: list[str] | None = None) -> int:
+    configure_cli_encoding()
     parser = argparse.ArgumentParser(description='Batch VGR replay analysis report')
     parser.add_argument('replay_dir', nargs='?', default=r'D:\Desktop\My Folder\Game\VG\vg replay')
     parser.add_argument('-o', '--output', help='Output JSON file path')

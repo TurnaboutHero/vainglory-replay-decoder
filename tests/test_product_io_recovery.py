@@ -206,7 +206,10 @@ class ProductIORecovery(unittest.TestCase):
         self.assertEqual(self.one.read_bytes(), b'old one')
 
     def test_aliases_are_rejected_before_absolute_key_normalization(self) -> None:
-        relative = Path(os.path.relpath(self.one, Path.cwd()))
+        previous = Path.cwd()
+        self.addCleanup(os.chdir, previous)
+        os.chdir(self.root)
+        relative = self.one.relative_to(self.root)
         self.assertNotEqual(relative, self.one)
         with self.assertRaises(ReplayOutputError) as error:
             publish_report_set(self.inputs, {relative: 'first', self.one: 'second'}, self.receipt)

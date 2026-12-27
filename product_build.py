@@ -1,0 +1,70 @@
+"""Select the installable CLI closure explicitly, including in source distributions."""
+from pathlib import Path
+
+from setuptools.command.build_py import build_py
+
+
+# Names are relative to each package. Keep research scripts in the checkout.
+MODULES = {
+    "vg.analysis": """
+        final_screen_checks win_loss_detector
+    """,
+    "vg.core": """
+        analysis_eligibility batch_result cff_resource cli_encoding definition_catalog
+        display_values entity_definition hero_matcher kda_detector legacy_inputs native_gold
+        native_inventory native_query native_roster native_stats recorded_mode
+        recording_identity replay_input replay_output report_recovery report_transaction
+        stat_evidence stored_paths truth_input unified_decoder vgr_mapping vgr_parser
+        vgr_records vgr_truth
+    """,
+    "vg.decoder_v2": """
+        __init__ batch_decode compare_matches comparison_export comparison_inputs
+        comparison_stats comparison_view completeness credit_events decode_match duration
+        evidence_events evidence_export export_roster gold index_export kda manifest
+        match_flow match_timeline minion_policy minions models player_blocks player_events
+        player_growth player_state registry report_inputs review_evidence screen_evidence
+        timeline_checks timeline_view winner
+    """,
+    "vg.scoreboard": """
+        __init__ __main__ server summary upload worker
+    """,
+}
+
+
+class ProductBuild(build_py):
+    def finalize_options(self):
+        super().finalize_options()
+        # Ship the viewer only when the distribution exposes its command.
+        scripts = self.distribution.entry_points.get("console_scripts", ())
+        if not any(entry.partition("=")[0].strip() == "vgr-web" for entry in scripts):
+            self.packages = [name for name in self.packages if name != "vg.scoreboard"]
+
+    @staticmethod
+    def _source(directory, name):
+        path = Path(directory) / name
+        # The build root may use a Windows short name. Normalize only that
+        # prefix before checking for redirects inside the source tree.
+        source = Path.cwd().resolve() / path
+        if path.anchor or ".." in path.parts or not source.is_file() or source.resolve() != source:
+            raise RuntimeError(f"Missing or linked release input: {path}")
+        return str(path)
+
+    def find_package_modules(self, package, package_dir):
+        return [(package, name, self._source(package_dir, name + ".py"))
+                for name in MODULES[package].split()]
+
+    def find_data_files(self, package, src_dir):
+        # Literal assets only. A missing required file must fail the build.
+        return [self._source(src_dir, name) for name in self.package_data.get(package, ())]
+
+    def run(self):
+        # A previous broader build must never leak into a narrower wheel.
+        dest = Path(self.build_lib)
+        expected = {Path(p) for p in self.get_outputs(include_bytecode=False)}
+        if dest.is_symlink():
+            raise RuntimeError("Linked build directory. Use a fresh build directory.")
+        for path in dest.rglob("*"):
+            if path.is_symlink() or (path.is_file() and path not in expected):
+                raise RuntimeError("Unexpected files in build output. Use a fresh build directory.")
+        self.force = True
+        super().run()
