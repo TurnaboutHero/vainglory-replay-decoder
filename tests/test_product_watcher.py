@@ -57,6 +57,84 @@ class TestProductWatcher(unittest.TestCase):
         self.assertEqual({path: hashes(Path(path)) for path in originals}, originals)
         print(json.dumps({'original_snapshots': originals, 'latest': restarted.last_scan_report}))
 
+    def test_export_inbox_preserves_overwritten_name_with_same_size_and_mtime(self):
+        start = self.source / 'a.0.vgr'
+        before = start.stat()
+        self.assertTrue(self.watcher.scan_once())
+        first = next(p for p in self.snapshots() if (p / start.name).is_file())
+        start.write_bytes(b'z' * 2048)
+        os.utime(start, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertTrue(self.watcher.scan_once())
+        second = next(p for p in self.snapshots() if (p / start.name).is_file() and p != first)
+        self.assertEqual((first/start.name).read_bytes(), b'a'*2048)
+        self.assertEqual((second/start.name).read_bytes(), b'z'*2048)
+        start.unlink()
+        self.assertFalse(self.watcher.scan_once())
+        self.assertTrue((first/start.name).exists() and (second/start.name).exists())
+
+    def test_export_inbox_does_not_walk_unrelated_subfolders(self):
+        unrelated = self.source/'unrelated'
+        unrelated.mkdir()
+        (unrelated/'outside.0.vgr').write_bytes(b'unrelated')
+        self.assertTrue(self.watcher.scan_once())
+        self.assertEqual(len(self.snapshots()), 2)
+        self.assertFalse(any('outside.0.vgr' in hashes(p) for p in self.snapshots()))
+
+    def test_export_inbox_rejects_overlapping_roots_before_writing(self):
+        for target in (self.source, self.source/'archive', self.root):
+            with self.subTest(target=target):
+                watcher=VGRWatcher(str(target), str(self.source))
+                self.assertFalse(watcher.scan_once())
+                self.assertEqual(watcher.last_scan_report[0]['error_code'], 'archive_overlap')
+                self.assertFalse((target/'.watcher').exists())
+
+    def test_export_inbox_rejects_symlink_outside_source(self):
+        outside=self.root/'outside.vgr'
+        outside.write_bytes(b'external bytes')
+        link=self.source/'a.1.vgr'
+        try:
+            link.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest('symbolic links unavailable')
+        self.assertTrue(self.watcher.scan_once())
+        rows={Path(row['replay']).name:row for row in self.watcher.last_scan_report}
+        self.assertEqual(rows['a.0.vgr']['error_code'], 'archive_overlap')
+        self.assertEqual(rows['b.0.vgr']['status'], 'success')
+        self.assertEqual(outside.read_bytes(), b'external bytes')
+
+    def test_archive_rejects_linked_receipt_parent(self):
+        outside = self.root / 'outside-receipts'
+        outside.mkdir()
+        self.backup.mkdir()
+        try:
+            (self.backup / '.watcher').symlink_to(outside, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest('symbolic links unavailable')
+        self.assertFalse(self.watcher.scan_once())
+        self.assertTrue(all(row['error_code'] == 'archive_overlap' for row in self.watcher.last_scan_report))
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_archive_rejects_linked_snapshot_parent(self):
+        outside = self.root / 'outside-snapshots'
+        outside.mkdir()
+        day = self.backup / watcher_module.datetime.now().strftime('%y.%m.%d')
+        day.mkdir(parents=True)
+        try:
+            (day / 'cache').symlink_to(outside, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest('symbolic links unavailable')
+        self.assertFalse(self.watcher.scan_once())
+        self.assertTrue(all(row['error_code'] == 'archive_overlap' for row in self.watcher.last_scan_report))
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_export_inbox_invalid_poll_interval_and_subsecond(self):
+        for value in (0, -1, float('nan'), float('inf')):
+            with self.assertRaises(ValueError):
+                self.watcher.watch(value)
+        with patch.object(watcher_module.time, 'sleep', side_effect=KeyboardInterrupt) as sleep, contextlib.redirect_stdout(io.StringIO()):
+            self.watcher.watch(0.5)
+        sleep.assert_called_once_with(0.5)
+
     def test_watcher_happy_continuous_uses_same_engine_and_distinct_source(self):
         calls = 0
         def controlled_sleep(interval):
