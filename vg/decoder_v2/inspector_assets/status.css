@@ -1,0 +1,18 @@
+.status-observation{border:1px solid var(--line);border-radius:10px;padding:0 14px 10px;margin:8px 0;background:#fbfcff}
+.status-scope{display:block;width:100%;min-height:40px;font-size:14px}
+.status-picker{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;margin:12px 0}
+.status-picker select{min-width:0;width:100%;font-size:14px}
+.status-trail{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));margin:12px 0;gap:8px}
+.status-trail>div{display:grid;align-content:start;gap:4px;border-top:3px solid var(--primary);padding-top:6px}
+.status-trail>div:last-child{border-color:var(--green)}
+.status-trail small{color:var(--sub);font-weight:700;font-size:12px}
+.status-trail span{font-size:12px;font-variant-numeric:tabular-nums;color:var(--sub);overflow-wrap:anywhere}
+.status-trail button{min-width:0;overflow-wrap:anywhere;padding:6px 3px;font-size:13px}
+.status-section table{font-variant-numeric:tabular-nums}
+@media(max-width:580px){
+ .status-picker button,.status-trail button,.status-picker select{min-height:40px}
+ .status-observation{padding:0 9px 8px}
+ .status-trail{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .status-section table{font-size:12px;table-layout:fixed}
+ .status-section .pool-head{font-size:14px}
+}

@@ -99,6 +99,34 @@ Inventory snapshots do not establish purchases, item effects or match outcomes.
 python -X utf8 -B -m vg.decoder_v2.history_db heroes --db private/history.sqlite3 -o private/heroes.html
 ```
 
+For an [offline record inspector](vg/docs/RECORD_INSPECTOR.md), browse every
+framed record including unknown layouts and unchanged observations. Jump by
+section, offset, tick or timestamp and compare the player state on both sides.
+Keep all exports private. The optional raw output includes original bytes.
+
+```sh
+python -X utf8 -B -m vg.decoder_v2.inspect_records "replays/match.0.vgr" --format html -o "reports/records.html"
+python -X utf8 -B -m vg.decoder_v2.inspect_records "replays/match.0.vgr" --format jsonl -o "reports/records.jsonl.gz"
+```
+
+For [combat evidence](vg/docs/COMBAT_EVIDENCE.md), add `--combat-evidence`.
+Compare a predicted health and protection vector with the next observation,
+inspect source references in record order, and review counterexamples in the
+offline HTML. Applied damage, healing and kill credit remain unknown.
+
+Add `--status-evidence` for [status key and delayed reference checks](vg/docs/STATUS_EVIDENCE.md).
+Follow a key to the next section, compare timer and quantity candidates, and
+review conflicting references. Missing repeats leave removal and expiry unknown.
+
+Use `--transition-evidence` to [test key changes and timer alternatives](vg/docs/STATUS_TRANSITIONS.md).
+Inspect the preceding signals, the next observed header and cases where a new
+prediction breaks an earlier match. This optional profile includes the v5 checks.
+
+Add `--score-evidence` to [compare score writes and earlier actor inputs](vg/docs/SCORE_EVIDENCE.md).
+Check both proposed K recipients, count A writes after the first companion
+and follow disagreement links to the exact record. This includes v6 and
+leaves the scoreboard, kill credit and applied effects unchanged.
+
 To check a collection offline, use a separate existing reports directory.
 
 ```sh

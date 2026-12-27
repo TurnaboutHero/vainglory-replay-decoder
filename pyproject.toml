@@ -25,12 +25,13 @@ vgr-web = "vg.scoreboard.server:main"
 
 [tool.setuptools]
 include-package-data = false
-packages = ["vg.analysis", "vg.core", "vg.decoder_v2", "vg.scoreboard"]
+packages = ["vg.analysis", "vg.core", "vg.decoder_v2", "vg.decoder_v2.record_playback", "vg.scoreboard"]
 
 [tool.setuptools.cmdclass]
 build_py = "product_build.ProductBuild"
 
 [tool.setuptools.package-data]
+"vg.analysis" = ["record_reference.json"]
 "vg.core" = ["native_inventory_definitions.json", "native_roster_definitions.json"]
 "vg.decoder_v2" = [
     "timeline_assets/comparison_jump.js", "timeline_assets/flow.css", "timeline_assets/flow.html",
@@ -47,5 +48,16 @@ build_py = "product_build.ProductBuild"
     "hero_assets/controls.js", "hero_assets/evidence.js", "hero_assets/heroes.css",
     "hero_assets/item_track.js", "hero_assets/metrics.js", "hero_assets/navigation.html",
     "hero_assets/overview.html", "hero_assets/panel.html",
+    "inspector_assets/advancement.css", "inspector_assets/advancement.js",
+    "inspector_assets/boundaries.css", "inspector_assets/boundaries.js",
+    "inspector_assets/combat.css", "inspector_assets/combat.js", "inspector_assets/detail.js",
+    "inspector_assets/encounters.css", "inspector_assets/encounters.js",
+    "inspector_assets/events.css", "inspector_assets/events.js", "inspector_assets/evidence.js",
+    "inspector_assets/index.js", "inspector_assets/inspector.css", "inspector_assets/inspector.js",
+    "inspector_assets/page.html", "inspector_assets/scales.css", "inspector_assets/scales.js",
+    "inspector_assets/scores.css", "inspector_assets/scores.js", "inspector_assets/status.css",
+    "inspector_assets/status.js", "inspector_assets/transitions.css",
+    "inspector_assets/transitions.js",
 ]
+"vg.decoder_v2.record_playback" = ["player.css", "player.html", "player.js"]
 "vg.scoreboard" = ["assets/board.css", "assets/board.js", "assets/example.json", "assets/index.html"]
