@@ -21,6 +21,7 @@ vgr-batch = "vg.decoder_v2.batch_decode:main"
 vgr-index = "vg.decoder_v2.index_export:main"
 vgr-compare = "vg.decoder_v2.compare_matches:main"
 vgr-review = "vg.decoder_v2.review_evidence:main"
+vgr-web = "vg.scoreboard.server:main"
 
 [tool.setuptools]
 include-package-data = false

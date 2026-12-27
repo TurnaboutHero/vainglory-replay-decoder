@@ -2,7 +2,7 @@ name: Offline package and regression tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, product/package-20261225]
   workflow_dispatch:
 
 permissions:
