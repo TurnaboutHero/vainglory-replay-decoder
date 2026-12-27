@@ -1,94 +1,103 @@
 # Vainglory Replay Decoder
 
-English · [한국어](README.ko.md)
+English · [한국어](README.ko.md)　|　[Decode map](vg/docs/DECODE_MAP.md) · [Run locally](#start-here) · [Technical guide](README.research.md)
 
-Open a Vainglory `.vgr` recording on your computer to see who played, compare both teams
-and inspect the scoreboard at a chosen time. You can also save a JSON report or an
-interactive HTML timeline. The decoder runs offline without the game client.
+This offline research project **reconstructs match state from binary events** in Vainglory `.vgr` recordings.
+Follow a player's score back to the record that changed it, even when several records share a timestamp.
+We mark unresolved meanings with `?`.
 
-![Synthetic 3v3 scoreboard. Team kills are 14 to 9, with six player rows and no confirmed winner.](vg/docs/examples/local-scoreboard.png)
+![Synthetic viewer. At 02:01.500, player A’s kills go from 4 on row 5 to 5 on row 6. Deaths stay at 1 and assists at 7.](vg/docs/examples/record-step.png)
 
-*Built-in 3v3 example · Static preview rendered from the viewer’s synthetic data and display code.
-The 14–9 score counts team kills. The winner is unknown.*
+*Synthetic example · Row 6 in the [2D viewer](vg/docs/REPLAY_VIEWER.md). Rows 5 and 6 both read 02:01.500. The highlighted row sets A’s kill count to 5.*
+
+## What can you decode?
+
+| Question | Status | What the decoder can tell you |
+| --- | --- | --- |
+| Where is each event in the file? | Verified | On supported layouts, read the timestamp, length, opcode, byte position and order within a timestamp. |
+| What was each player's state? | Conditional | With a roster and a valid baseline, track team, hero, kills/deaths/assists, creep score (CS), held items and gold fields. |
+| What changed at a given moment? | Conditional | Compare the state before and after one row and jump to its source. Game time depends on clock anchors. Ambiguous queries are withheld. |
+| Which entity or resource changed? | Conditional | Check indexed state bytes on registered entities and the next stored resource-2 value. Visibility and mana remain unverified. |
+| Did a skill or item activate? | ? | Selector words and numeric inputs leave activation, cooldown, hits, damage amounts and attribution unresolved. |
+| Where did players move? Who won? | ? | The mapping to game coordinates, movement paths, winner and exact match end remain unknown. |
+
+Game-engine playback, live server lookups and automatic collection from phones are unsupported.
+
+## Evidence from recordings
+
+Across **15 matches**, all **532 visible player counters** for kills, deaths, assists and creep score matched the recorded final screens.
+The last two checks in the table compare stored state in the same 20 recordings. These historical samples can overlap, so their counts should stay separate. No new screens were captured.
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| [Final screens](vg/docs/FINAL_SCREEN_COMPARISON.md) | Player counters **532/532** · team kills **30/30** | The 138 player rows yielded 138 cells each for kills, deaths and assists, plus 118 visible CS cells. We excluded the 20 unreadable CS cells. |
+| [24 bytes of entity state](vg/docs/RECORD_PLAYBACK.md) | **159,870 → 259,329** matches across 259,329 pairs | Compared unchanged initial bytes and ordered `042B` writes with the same next headers in 18 of 20 recordings. Two were withheld. Visibility remains unknown. |
+| [Record order and lookup](vg/docs/REPLAY_VIEWER.md) | Sequential and indexed reads agreed across **9,796,157 rows** | One of the 20 recordings allowed structure only. A separate timeline check compared 541,587 common values and withheld 83. The two lookup paths share a reader. |
+
+**Gold depends on the display.** The default candidate matched 130/138 player cells. Delaying updates after a death on the right side raised agreement on tournament screens from 62/70 to 70/70 and lowered it on earlier replay screens from 68/68 to 62/68.
+[Samples and limits, including the earlier 259 checks on eight recordings](vg/docs/DECODE_MAP.md#evidence)
+
+## From bytes to a score
+
+`Opcode/length` uses the payload length in bytes. `+0` starts ten bytes into the record.
+The hex patterns below are reader conditions. Each row stands on its own. `xx` varies.
+
+| Opcode/length | Offset | Hex bytes | Decoded value | Meaning | Status | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `041C/22` | `+12…14` | `29 00 01` | 41, 0, SET | Set kills | Conditional | New value is the f32 at `+8` |
+| `041D/14` | `+8…9` | `0B 00` | 11, ADD | Update assists | Conditional | Add the f32 at `+4` to the prior value |
+| `041D/14` | `+8…9` | `02 00` | 2, ADD | Resource-2 input | Verified | Screen unit `?` |
+| `03F1/6` | `+0…3` | `xx xx xx xx` | u32 | Team field in an end request | ? | Winner unverified |
+
+[Decode map · fields and gaps in 57 layouts](vg/docs/DECODE_MAP.md)　·　[Separate exercise · a synthetic 24-byte CS record](vg/docs/SYNTHETIC_RECORD.md)
+
+## Research roadmap
+
+- Locate the first resource divergence in changed windows and keep withheld inputs in the accounting.
+- Seek independent screen evidence to distinguish selector records from activation, and item possession from use.
+- Check matching times, entities and records for counterexamples before displaying game coordinates or a winner.
 
 ## Start here
 
-Use Python 3.12 or 3.13 in a virtual environment. From the project folder containing
-`pyproject.toml`, install this checkout and launch the viewer.
+Use a Python 3.12 or 3.13 virtual environment. Run these commands beside `pyproject.toml` at the repository root.
 
 ```sh
 python -m pip install .
 vgr-web
 ```
 
-The viewer opens in Korean. Try **예시 점수판 보기** for a synthetic example.
-If the tab doesn't open, visit the `127.0.0.1` address printed in the terminal on the same computer.
+Choose **예시 점수판 보기** for a synthetic example in the Korean interface. To inspect a recording,
+unzip it and select every part of one match together, starting with `match.0.vgr`.
+The limit is 256 files and 32 MiB in total. [Scoreboard guide](vg/docs/LOCAL_SCOREBOARD.md) · Stop with `Ctrl+C`.
 
-1. Select or drop **all parts of one match together**, starting with `match.0.vgr`.
-   Unzip archives first. The viewer accepts up to 256 files and 32 MiB in total.
-2. Choose **마지막 기록** for the last recorded state or **시각 지정** for a game time.
-3. Click **점수판 보기**. Check the applied record time and estimated game time before
-   comparing the result with a screenshot. Press **Ctrl+C** in the terminal to stop the viewer.
+### Read the scoreboard
 
-## Read the scoreboard
+The recording can stop before the match ends. `0` is observed, while `—` on the scoreboard marks an unknown value.
+Item holdings alone cannot establish when an item was bought or used.
 
-- When available, it shows teams, heroes, kills/deaths/assists (K/D/A), creep score (CS)
-  and held items. A dash means unknown. An observed zero stays zero.
-- The last record can precede the end of a match. The viewer leaves winner, exact end
-  time, gold and kill targets unconfirmed. Item holdings alone cannot establish purchases.
-- Live server lookups, automatic collection from phones and in-game playback are unavailable.
-  Some recordings and event types remain unsupported.
+### Save a report
 
-## Save a report
-
-Keep numbered parts together in `replays` and create a separate `reports` folder first.
-Pass only the first part to `vgr`. Open `match.html` locally to explore the timeline.
+Put all numbered parts in `replays` and create an empty `reports` directory. Pass only the first part to each command.
 
 ```sh
+vgr-viewer "replays/match.0.vgr" --verify -o "reports/review.html"
 vgr "replays/match.0.vgr" -o "reports/match.json"
 vgr "replays/match.0.vgr" --format timeline-html -o "reports/match.html"
 ```
 
-Run `vgr --help` for options. The same `--help` flag works with `vgr-batch`, `vgr-index`,
-`vgr-compare` and `vgr-review`. See the [offline guide](vg/docs/PRODUCT_RELIABILITY.md)
-for examples using the Python modules.
+Open `review.html` and step one record at a time with the arrow keys. `--verify` checks indexed lookups against sequential playback.
+[Commands, search and research guides](vg/docs/DECODE_MAP.md#tools)
 
-## From bytes to a score
+## Contributing
 
-This **synthetic** 24-byte record adds 1 to a known CS of 100. It is a separate example
-from the scoreboard above. Offsets are decimal from the record start. Multibyte values are big-endian.
-
-**Verified** / **Conditional · estimated** / **? Undecoded**. A number can be readable while its
-meaning is still open. The viewer uses **—** for missing or withheld data.
-
-| Offset | Hex bytes | Decoded value | Meaning | Notes |
-| --- | --- | --- | --- | --- |
-| 0–3 | `3F C0 00 00` | 1.5 s | Record time | Verified float32. Game time needs an anchor. |
-| 4–7 | `00 00 00 10` | 16 | Body length | Verified. Includes the opcode. |
-| 8–9 | `04 1D` | `0x041D` | Resource update | Verified for this 14-byte payload. |
-| 10–13 | `00 00 00 07` | 7 | Entity reference | Conditional. Needs a matching actor in this recording. |
-| 14–17 | `3F 80 00 00` | 1.0 | Operand | Verified float32. The mode determines how to apply it. |
-| 18–19 | `0E 00` | 14, ADD | CS 100 → 101 | Conditional. SET would give 1. The source of the change is unknown. |
-| 20–21 | `00 00` | 0, 0 | ? Flag effects | Vary one flag at a time and observe the result independently. |
-| 22–23 | `A5 5A` | `A5 5A` | ? Trailing bytes | Synthetic marker. Test other contexts before assuming padding. |
-
-[Reproduce the example and inspect the field evidence](vg/docs/SYNTHETIC_RECORD.md)
-
-For several matches, use [offline player search](vg/docs/MATCH_HISTORY.md) or
-[the local SQLite store](vg/docs/HISTORY_STORE.md) and [hero comparisons](vg/docs/HERO_OBSERVATIONS.md).
-Run `python -m vg.decoder_v2.match_history --help` or `python -m vg.decoder_v2.history_db --help` to see options.
-Keep the database local. A player label does not identify an account.
+Include the layout and length, offset origin, expected result and a counterexample. A test with a synthetic input makes the result reproducible.
+Keep original recordings, captures, player identifiers and private paths out of public submissions.
 
 ## Privacy and license
 
-The viewer processes files in memory on this device and uses match-local aliases by default.
-Keep the port private. CLI reports can include player names and local file paths.
-Check them before sharing. Only use recordings you have permission to inspect.
+Use only authorized recordings. The scoreboard runs locally with match-specific aliases. Keep its port private.
+Reports may contain names or paths, and even a sequence of observations can identify a recording. Keep reports local.
 
-The [MIT license](LICENSE) covers the project's original software. This is an unofficial tool.
-Rights to third-party game content, trademarks and the item and hero reference data
-are outside that grant. Redistribution rights for the reference data remain unverified.
-
-[Viewer guide (Korean)](vg/docs/LOCAL_SCOREBOARD.md) · [Time queries](vg/docs/PLAYER_STATE_TIME_QUERY.md) ·
-[Timeline](vg/docs/MATCH_TIMELINE.md) · [Screen comparisons](vg/docs/FINAL_SCREEN_COMPARISON.md) ·
-[Research and original technical guide](README.research.md) · [Decoder support](vg/docs/decoder_v2/README.md)
+This is an unofficial project. The [MIT license](LICENSE) covers the project's original software.
+Third-party game content, trademarks and item and hero reference data are outside that grant.
+Redistribution rights for the reference data remain unverified.
