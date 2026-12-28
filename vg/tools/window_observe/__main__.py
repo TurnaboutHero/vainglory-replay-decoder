@@ -1,4 +1,4 @@
-"""Only retained, explicit local files. Intentionally no live or input switch."""
+"""Offline review or explicit capture of one foreground game window. Never sends input."""
 import argparse
 import json
 from pathlib import Path
@@ -25,8 +25,14 @@ def main(argv=None):
     bench.add_argument("--manifest", type=Path)
     bench.add_argument("--profile", type=Path)
     bench.add_argument("--rounds", type=int, default=3)
+    from .capture import add_capture_arguments, capture_command
+    add_capture_arguments(sub)
     args = parser.parse_args(argv)
     try:
+        if args.command == "capture-only":
+            result = capture_command(args)
+            print(json.dumps(result, indent=2, allow_nan=False))
+            return 0 if result["series_committed"] else 2
         if args.command == "benchmark":
             from .benchmark import measure, schedules
             if args.manifest is None and args.profile is not None:

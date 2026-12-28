@@ -308,7 +308,7 @@ class Observer:
             return
         self._accept(row, v)
 
-    def run(self, source: Source, clock: Clock, reader: Reader):
+    def run(self, source: Source, clock: Clock, reader: Reader, *, after_decision=None):
         need(self.now is None, "single_use")
         self.start = clock.now_ms()
         need(uint(self.start), "bad_clock")
@@ -333,6 +333,8 @@ class Observer:
                 self._tick(clock)
                 need(self.now-frame.at_ms <= self.limits.max_age_ms, "stale_reading")
                 self._observe(row, visual, pixels in self.seen)
+                if after_decision is not None:
+                    after_decision(frame, row)
                 self.seen.add(pixels)
                 self._tick(clock)
                 if self.done:

@@ -1,4 +1,4 @@
-"""Optional capture-only backend. No CLI entry, automatic foregrounding or input."""
+"""Capture-only backend. Never changes foreground or sends input."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -62,7 +62,9 @@ def _probe(pin):
 
 def _grab(*, window):
     need(sys.platform == "win32" and uint(window) and window > 0, "windows_required")
+    from inspect import signature
     from PIL import ImageGrab
+    need("window" in signature(ImageGrab.grab).parameters, "window_capture_unsupported")
     return ImageGrab.grab(window=window)  # No screen fallback, including older Pillow.
 
 
@@ -99,7 +101,10 @@ class WindowSource:
         self._check(deadline_ms)
         at = self.clock.now_ms()
         stamp = datetime.now(timezone.utc).isoformat()
+        self.grab_started_ns = time.monotonic_ns()
         image = self.grab(window=self.pin.hwnd)
+        # API return is the first local image availability, not a client render timestamp.
+        self.frame_created_ns = time.monotonic_ns()
         need(self.probe(self.pin) == before, "window_moved")
         self._check(deadline_ms)
         need(image.size == self.pin.size, "wrong_image")
