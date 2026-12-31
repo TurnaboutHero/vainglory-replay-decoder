@@ -24,7 +24,11 @@ def _parser():
         return parser
 
     command('init', 'create or upgrade an existing history store')
-    command('summary', 'show aggregate coverage across selected recordings')
+    totals = command('summary', 'show aggregate coverage across selected recordings')
+    totals.description = (
+        'screen_paired counts selected final and mid recordings linked to supplied observations, '
+        'including partial recordings. It does not establish OCR success, independent screen '
+        'review or an official result.')
     command('verify', 'verify local integrity and projections')
     find = command('search', 'look up a literal display label or an alias for unnamed rows')
     find.add_argument('query', nargs='?', help='omit to read one line from standard input')

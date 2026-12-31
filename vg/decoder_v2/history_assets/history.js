@@ -97,7 +97,7 @@
   const marked = p => !!query && normalize(title(p)).includes(query);
   const hasSide = g => g.stage === 'final' && g.screen_winner_basis === 'documented_screen_side'
     && [1,2].includes(g.screen_winner_team);
-  const sideText = g => hasSide(g) ? '화면 승리 · '+g.screen_winner_team+'팀' : '승리 진영 미확정';
+  const sideText = g => hasSide(g) ? '승리 진영 표기 · '+g.screen_winner_team+'팀' : '승리 진영 미확정';
   const stamp = g => Number.isFinite(g.at.projected_game_time) ? ['추정',g.at.projected_game_time] : ['기록',g.at.record_time];
   const filter = g => (!size || g.size === Number(size)) && (!$('stage').value || g.stage === $('stage').value)
     && (!$('evidence').value || hasSide(g) === ($('evidence').value === 'known')) && (!query || g.players.some(marked));
@@ -270,8 +270,8 @@
       info.append(line, inventory(p,true));
       const fields = {kills:'킬',deaths:'데스',assists:'어시스트',minion_kills:'CS',slots:'아이템 칸 수'};
       const observed = p.screen_fields.filter(k=>p.metrics[k]!=null).map(k=>fields[k]).filter(Boolean);
-      const origin = demo ? '합성 대조 항목' : '화면 대조 항목';
-      info.append(el('p',observed.length?origin+'　'+observed.join(' · '):'독립 화면 대조 항목 없음'));
+      const origin = demo ? '합성 대조 항목' : '입력값과 일치한 항목';
+      info.append(el('p',observed.length?origin+'　'+observed.join(' · '):'입력값 대조 항목 없음'));
       if (p.item_state === 'edge') info.append(el('p','* 마지막 관측 뒤 보유 지속 여부는 확인되지 않았습니다.'));
       info.append(el('p','보유 수량은 구매·판매·사용 내역을 뜻하지 않습니다.'));
       rowFor(p).after(info);
@@ -371,9 +371,9 @@
   }
   $('help').onclick = ()=>notes('기록을 읽는 방법',[
     ['로컬 검색','이 파일에 포함된 경기만 검색합니다. 같은 표시명을 쓴 사람이나 이름을 바꾼 사람의 계정을 연결하지 않습니다. 선수 번호는 경기마다 새로 매깁니다.'],
-    ['관측 시점','최종과 중간은 대조한 화면의 종류입니다. 기록 끝은 종료 요청이 있는 원본의 마지막 관측입니다. 중간 화면 이후의 사건은 표시하지 않습니다.'],
-    ['승리 진영','진영 근거가 있는 최종 화면만 확인으로 표시합니다. 킬과 골드의 우위로 승패를 정하지 않습니다. 실제 경기 날짜, 패치, 정확한 종료 및 서버 결과는 미확정입니다.'],
-    ['선수 기록','선수 행을 선택해 아이템과 화면 대조 항목을 펼칠 수 있습니다. 아이콘은 구분용 그림입니다. 아이템명과 수량을 확인하세요. *는 지속 여부가 미확정인 아이템입니다.'],
+    ['관측 시점','최종과 중간은 검토자가 지정한 화면의 종류입니다. 기록 끝은 종료 요청이 있는 원본의 마지막 관측입니다. 중간 화면 이후의 사건은 표시하지 않습니다.'],
+    ['승리 진영','승리 진영은 최종 화면에 대해 검토자가 근거와 함께 입력한 값입니다. 킬과 골드의 우위로 승패를 정하지 않습니다. 실제 경기 날짜, 패치, 정확한 종료 및 서버 결과는 미확정입니다.'],
+    ['선수 기록','선수 행을 선택해 아이템과 입력값 대조 항목을 펼칠 수 있습니다. 아이콘은 구분용 그림입니다. 아이템명과 수량을 확인하세요. *는 지속 여부가 미확정인 아이템입니다.'],
     ['골드와 시점 이동','누적 골드는 리플레이 자원 7의 관측값이며 결과 화면의 축약 수치와 다를 수 있습니다. 이동 시점은 기록 시각 기준입니다. 선택한 시점은 분석을 열 때 적용하고 명단은 원래 관측 시점으로 유지합니다.'],
     ['개인정보','전적과 선수 표시명이 포함된 파일은 개인용입니다. 검색어를 전송하거나 이 페이지의 저장소에 기록하지 않습니다.']
   ]);
@@ -387,8 +387,8 @@
       ['관측 시점',desc],
       ['자료 출처',demo?'설명을 위해 만든 합성 기록입니다. 실제 대회나 선수에 대한 증거로 사용할 수 없습니다.':
         mode==='index'?'교체한 로컬 JSON의 표기입니다. 원본과 화면을 다시 검사하지 않았습니다.':
-        game.stage==='recorded'?'로컬 리플레이의 기록 끝. 독립 화면 대조 없음.':'로컬 리플레이와 연결된 화면 표기 자료. 화면 해시와 명단별 수치를 대조했습니다.'],
-      ['화면 승리 진영',hasSide(game)?game.screen_winner_team+(demo?'팀 · 합성 예시':'팀 · 독립 화면의 진영 근거'):'독립적인 진영 근거 부족'],
+        game.stage==='recorded'?'로컬 리플레이의 기록 끝. 독립 화면 대조 없음.':'이미지 파일은 해시로 연결하고 검토자가 입력한 선수별 수치를 기록과 대조했습니다. 화면 내용과 판독의 독립성은 별도로 확인해야 합니다.'],
+      ['화면 승리 진영',hasSide(game)?game.screen_winner_team+(demo?'팀 · 합성 예시':'팀 · 검토자 입력'):'승리 진영 미확정'],
       ['자료 상태','5초 초과 기록 공백 '+game.gaps+'곳. —는 관측 근거가 부족한 값이며 0으로 집계하지 않습니다. 경기 번호 옆 *는 일부 관측이 누락됐다는 뜻입니다.'],
       ['확정하지 않은 결과','실제 경기 날짜 · 버전 · 승자 · 서버 판정 · 정확한 종료 시각'],
       ['선수 식별','표시명과 P 번호는 이 경기에서만 유효합니다. 팀 번호는 진영의 색상이나 구단명이 아닙니다.']

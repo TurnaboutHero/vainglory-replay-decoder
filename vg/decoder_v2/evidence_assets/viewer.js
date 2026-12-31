@@ -71,7 +71,7 @@
     }
     for (const key of ['kill', 'objective', 'winner_side']) {
       const m = coverage[key];
-      metric(tr(key), m.observed, m.eligible, key === 'winner_side' ? '최종 화면에 진영 근거 있음' : '장면 근거가 있는 경기');
+      metric(tr(key), m.observed, m.eligible, key === 'winner_side' ? '최종 승리 진영 표기 있음' : '장면 근거가 있는 경기');
     }
     metric('표시 시계 일치', a.display.matched, a.display.compared, '기존 배속 가정 적용 시 ' + ratio(a.scenario));
     const keys = ['kill','objective','ending','banner','winner_side','end_cue','display_clock','exact_end','server_result'];
@@ -79,7 +79,7 @@
       const m = coverage[k];
       return [tr(k), m.eligible, m.observed, m.ambiguous, m.not_covered];
     }));
-    text('scope-note', '종료 요청 팀과 문서로 확인한 진영의 일치 ' + ratio(a.queued_team) +
+    text('scope-note', '종료 요청 팀과 검토자가 입력한 승리 진영의 일치 ' + ratio(a.queued_team) +
       ' · 배속을 입력한 경기만 비교한 표시 시계 일치 ' + ratio(a.supplied_speed_only) +
       ' · 관측 킬 장면과 기록 수치·시각의 일치 ' + ratio(a.counter_bracket) + '.');
     const c = data.window_counts;
@@ -165,7 +165,7 @@
       $('results').append(r);
     }
     $('results').replaceChildren();
-    row('항목', '화면 근거', '기록·추정', '대조', true);
+    row('항목', '검토자 입력', '기록·추정', '대조', true);
     if (g.stage === 'final') {
       const r = g.request;
       row('승리 진영', team(g.documented_team), '요청 ' + team(r.team), badge(g.side_check));
@@ -187,7 +187,7 @@
     const prefix = g.gaps ? '기록 공백 ' + g.gaps + '곳. 공백 뒤 다시 확인되지 않은 수치는 보류합니다. ' : '';
     text('clock-note', prefix + (g.request ? tr(h.playback) + ' · 시간 차이는 화면 시계에서 추정값의 정수 초를 뺀 값입니다. 승패 문구만으로 진영을 지정하지 않습니다.' :
       '중간 화면까지의 기록만 사용했습니다. 이후의 종료 요청과 최종 결과는 대조하지 않습니다.') +
-      ' 양끝 아이콘의 숫자는 화면에서 읽은 그대로입니다.');
+      ' 양끝 아이콘의 숫자는 검토자가 입력한 값입니다.');
   }
   function filterWindows() {
     const kind = $('pattern').value, actor = $('actor').value;

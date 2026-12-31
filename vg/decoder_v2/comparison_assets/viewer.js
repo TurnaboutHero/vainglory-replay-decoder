@@ -94,7 +94,7 @@
     const modeName = {GameMode_HF_Ranked: '할시온 협곡 경쟁전', GameMode_5v5_Ranked: '5v5 경쟁전',
       GameMode_HF_Casual: '할시온 협곡 일반전', GameMode_5v5_Casual: '5v5 일반전'};
     $('scope').textContent = [modeName[cohort.mode] || cohort.mode, '버전 ' + (v || '미확인'), '영웅 ' + c.hero + '/' + n,
-      '포지션 ' + c.position + '/' + n, '역할 ' + c.role + '/' + n, '승리 진영 ' + w + '/' + r + '경기',
+      '포지션 ' + c.position + '/' + n, '역할 ' + c.role + '/' + n, '승리 진영 표기 ' + w + '/' + r + '경기',
       '부분 ' + partial + '경기'].join('  ·  ');
     pickDimension(dimension);
   }
@@ -163,7 +163,7 @@
     n.append(el('strong', g.games + '경기 · ' + unit() + ' ' + g.n + '행'));
     if (g.games < 5) n.append(el('em', ' · 적은 표본'));
     const w = g.results;
-    const result = w.known ? '승률 ' + pct(w.rate) + ' (' + w.wins + '/' + w.known + ')' : '승률 미표시';
+    const result = w.known ? '입력 기준 승률 ' + pct(w.rate) + ' (' + w.wins + '/' + w.known + ')' : '승률 미표시';
     const p = el('p', result + ' · 산정 제외 ' + w.missing + '경기');
     if (w.known) {
       if (w.known < 5) p.append(el('em', ' · 소표본'));
@@ -214,7 +214,7 @@
   }
   function numbers() {
     segment('stat', method === 'mean' ? 0 : 1);
-    $('measure').textContent = '유효 · 결측 · 화면 대조 순서입니다. ' + (dimension === 'team' ?
+    $('measure').textContent = '유효 · 결측 · 입력값 대조 순서입니다. ' + (dimension === 'team' ?
       '팀원 전원의 값이 있는 팀 합계만 포함합니다.' : '각 선수의 관측값을 한 행으로 셉니다.');
     $('rows').replaceChildren(...Object.entries(metric).map(([k, label]) => {
       const values = pair.map(g => g.metrics[k][method]);
@@ -385,7 +385,7 @@
       root.append(el('p', '공백 뒤 새 값이 없는 항목은 화면에 보여도 집계에서 보류합니다.', 'note warn'));
     let text = stage[game.stage] + ' 관측점 ' + game.at.tick +
       (game.stage === 'mid' ? ' · 요청 경기 시각 ' + clock(game.requested_game_time) : '') +
-      ' · 관측점 화면 대조 ' + (comparison.join(', ') || '없음') + ' · 승리 진영 ' +
+      ' · 관측점 입력값 대조 ' + (comparison.join(', ') || '없음') + ' · 승리 진영 표기 ' +
       (game.winner ? '팀 ' + game.winner : '미확인');
     if (game.gaps) text += ' · 공백 ' + game.gaps + '회';
     root.append(el('p', text, 'note'));
