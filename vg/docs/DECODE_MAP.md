@@ -661,3 +661,39 @@ python -B -m vg.analysis.debit_probe match.0.vgr
 In the synthetic example, step twice from row 4 to row 6. The same timestamp contains the consecutive writes 4 and 5. This reproduces the README image. Compare [screens](FINAL_SCREEN_COMPARISON.md) only at independently matched boundaries. Keep reports private, even when names are omitted.
 
 합성 예제의 4행에서 다음 행으로 두 번 이동하면 README의 6행 화면을 재현합니다. 같은 시각에 4와 5가 순서대로 기록됩니다. [화면 대조](FINAL_SCREEN_COMPARISON.md)는 독립적으로 맞춘 기록 경계에서만 수행하세요. 표시명이 없는 보고서도 개인용으로 보관하세요.
+
+## Optional 0421 comparison · 선택형 0421 대조
+
+[compare_0421](../analysis/prefix_0421.py) checks one zero-based record in an existing `AuditedFrames` prefix.
+This source-only query leaves the inspector tables above unchanged. Its result is local numerical agreement.
+[등록 비교](SPAWN_LINKS.md)의 기준을 참고해 이미 검사한 `AuditedFrames`에서 행 하나를 0부터 센 순번으로 대조합니다.
+기본 탐색기 표와 점수판은 그대로입니다. `match`는 해당 구간의 수치 일치만 뜻합니다.
+
+| Offset · 오프셋 | Hex bytes · HEX 바이트 | Decoded value · 해독값 | Meaning · 의미 | Notes · 비고 |
+| --- | --- | --- | --- | --- |
+| `0421/30 +0…3` | `xx × 4` | BE u32 | C · comparison key / 비교 키 | A prior close or collision blocks reuse / 앞선 키 종료·충돌 시 보류 |
+| `+4…7`, `+8…11` | `xx × 4` each / 각각 | BE u32 × 2 | C · reference words / 참조 수치 | Compare earlier `03F2/126 +112`, `+8` in order / 앞선 등록의 두 워드와 순서대로 비교 |
+| `+12…19` | `40 B0 00 00 BF 80 00 00` | BE f32 (5.5, −1) | C · definition 272 / 정의 272 대조 | Require registration `+0` and both references / 등록 정의와 참조 둘 모두 필요 |
+| `+12…19` | `40 E0 00 00 BF 80 00 00` | BE f32 (7, −1) | C · definition 377 / 정의 377 대조 | Only `+13` differs here. Check all eight bytes / 차이는 한 바이트지만 8바이트 전체 검사 |
+| `0421/25 +0…19` | `xx × 20` | byte copy / 바이트 대조 | C · prefix / 접두부 | Previous long row to next section's first group only / 직전 섹션 긴 행과 다음 첫 그룹만 대조 |
+| `+20…23` | `xx × 4` | equality flag / 동일 여부 | ? | Compare separately. Remaining tails unknown / 별도 비교. 나머지 꼬리도 미확정 |
+
+A repeated 20-byte prefix can have a different next word. The first differing byte in `+20…23` is unresolved.
+Only the two listed patterns are covered. A different valid code can disagree with the prior registration.
+Missing, reused or interrupted evidence stays withheld. A different timestamp alone does not break a link.
+The numbers do not establish units, ownership, activation or cooldown. Those meanings remain `?`.
+
+앞 20바이트가 같아도 다음 네 바이트는 다를 수 있습니다. `+20…23` 중 어디부터 달라지는지는 미확정입니다.
+두 패턴만 지원합니다. 다른 유효 코드가 앞선 등록과 다르면 충돌이며 누락·재사용·단절은 보류합니다.
+기록 시각이 달라진 사실만으로 연결을 끊지 않습니다. 단위·소유자·사용·쿨다운은 모두 `?`입니다.
+
+```python
+from vg.analysis.prefix_0421 import compare_0421
+from vg.core.native_query import AuditedFrames
+
+def check_record(sections, ordinal):
+    return compare_0421(AuditedFrames(tuple(sections)), ordinal)
+```
+
+Run the [synthetic checks / 합성 검사](../../tests/test_prefix_0421.py) from the source root with
+`python -B -m unittest discover -s tests -p test_prefix_0421.py`.
