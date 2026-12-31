@@ -42,6 +42,10 @@ The patterns below are conditions for different readers. They do not reconstruct
 | `03EE/216,222` | +160…163 | `xx × 4` | u32 | Roster actor / 명단 개체 | C | [Match-local / 녹화 안에서만](../core/native_roster.py) |
 | `046F/69` | +64…67 | `xx × 4` | f32 | Clock anchor / 시계 기준점 | C | [Ambiguous time can be withheld / 모호한 시각은 보류](PLAYER_STATE_TIME_QUERY.md) |
 | `03F3/746,750` | +298…313 | `xx × 16` | 4 × f32 | K/D/A, CS / 킬·데스·도움·CS | C | [Initial baseline with zero gate at +326 / 처음 등록되고 +326이 0일 때](../core/native_stats.py) |
+| `03F3/746,750` | +350…353 | `xx × 4` | u32 | Baseline entry count / 초기 입력 항목 수 | C | [First spawn, +326…329 = 0, count ≤ 10 / 첫 생성, 조건 충족 시](NATIVE_INVENTORY_2026-10-04.md#spawn-and-seek-boundaries) |
+| `03F3/746,750` | +354…393 | `xx × 40` | 10 × u32 | Item definitions / 아이템 정의 번호 | C | [Read indices 0 ≤ i < count / 입력 수만큼 판독](../core/native_inventory.py) |
+| `03F3/746,750` | +394…433 | `xx × 40` | 10 × u32 | Item instances / 아이템 인스턴스 번호 | C | Same index i / 정의와 같은 인덱스 |
+| `03F3/746,750` | +434…473 | `xx × 40` | 10 × u32 | Quantity inputs / 수량 입력 | C | [Low 16 bits, zero can stay held / 하위 16비트, 수량 0도 보유 가능](INVENTORY_CONTROLS_2026-10-04.md) |
 | `041C/22` | +12…14 | `29 00 01` | 41, 0, SET | Set kills / 킬 수 지정 | C | [Layer 0, value at +8 / 0층, 값은 +8](NATIVE_COUNTER_FIELDS_2026-10-04.md) |
 | `041C/22` | +12…14 | `2A 00 00` | 42, 0, ADD | Add deaths / 데스 수 가산 | C | [Known baseline / 기존 값 필요](../core/native_stats.py) |
 | `041D/14` | +8…9 | `0B 00` | 11, ADD | Add assists / 도움 수 가산 | C | [Value at +4 / 값은 +4](../core/native_stats.py) |
@@ -55,6 +59,10 @@ The patterns below are conditions for different readers. They do not reconstruct
 | `0448/6` | +0…3 | `xx × 4` | u32 | Item request / 아이템 요청 | C | [No proof of activation / 발동 미확정](../analysis/native_event_fields.py) |
 | `0428/14` | +8…11 | `xx × 4` | f32 | Timer operand / 시간 입력 | C | [Duration and target unknown / 지속 시간·대상 미확정](COOLDOWN_EVENT_FIELDS_2026-10-14.md) |
 | `03F1/6` | +0…3 | `xx × 4` | u32 | Team in end request / 종료 요청의 팀 | ? | [Winner unknown / 승패 미확정](../analysis/native_event_fields.py) |
+
+The [inventory reader](../core/native_inventory.py) uses three arrays inside the general inspector's unparsed +354…553 span. +474…553 remains `?` here. `item_count` counts inputs. A later spawn with count zero leaves an existing actor's holdings intact. For supported inventory, the player's `record_boundary` identifies the last change, including an initial empty baseline. The result's boundary still identifies the query cutoff.
+
+[보유 상태 판독기](../core/native_inventory.py)는 기본 탐색기가 미판독으로 남긴 +354…553에서 세 배열을 읽습니다. 여기서 +474…553은 여전히 `?`입니다. `item_count`는 입력 항목 수입니다. 이미 등록된 개체의 반복 헤더에 0이 와도 보유 상태를 유지합니다. 판독에 성공한 선수의 `record_boundary`는 처음 확인한 빈 목록을 포함해 마지막으로 상태가 바뀐 행을 가리킵니다. 결과 전체의 경계는 조회 종료 행입니다.
 
 For `042B`, `i` names the index and `b a c` stand for the bits and two masks. The starting offset is `+88` for `03F2/122,126` and `+713` for `03F3/746,750`. The three writes land at `i`, `8+i` and `16+i` relative to that start. A later eligible header can test the last write. Earlier overwritten values and actual visibility remain unverified.
 

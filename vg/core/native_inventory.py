@@ -201,7 +201,6 @@ def read_native_inventory(
         before = _items(states[actor]) if actor in states and actor not in problems else None
         kind = {0x03f2: 'spawn_without_baseline', 0x03f3: 'baseline', 0x043d: 'grant', 0x044b: 'consume',
                 0x0444: 'modify_stack', 0x040b: 'destroy_request'}[record.opcode]
-        boundaries[actor] = (section, record.offset)
         try:
             if record.opcode == 0x040b:
                 # 0094d470 marks a pool removal bit through0112a1f0. The request
@@ -257,11 +256,16 @@ def read_native_inventory(
         except ValueError as exc:
             problems[actor] = f'{location}: {exc}'
         finally:
+            after = _items(states[actor]) if actor in states and actor not in problems else None
+            changed = before != after
+            # A supported player cites the last inventory change, including the
+            # first empty baseline. Unavailable states keep diagnostic offsets.
+            if changed or after is None:
+                boundaries[actor] = (section, record.offset)
             if include_transitions:
-                after = _items(states[actor]) if actor in states and actor not in problems else None
                 transitions.append(NativeInventoryTransition(
                     actor, record.opcode, section, record.offset, len(payload), kind,
-                    before != after, before, after,
+                    changed, before, after,
                     'unsupported_state' if actor in problems else 'accepted' if actor in states else 'missing_baseline'))
     players = []
     for actor in sorted(wanted):

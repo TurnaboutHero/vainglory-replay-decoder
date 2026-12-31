@@ -195,6 +195,49 @@ class NativeInventoryTests(unittest.TestCase):
         self.assertEqual(values(result), [(458, 2000, 1), (458, 2001, 1)])
         self.assertFalse(result.transitions[-1].changed)
 
+    def test_ignored_empty_spawn_does_not_relocate_inventory_evidence(self):
+        initial = anchor() + snapshot(items=((458, 2000, 1),))
+        first = (0, initial + grant(1, 458, 2001))
+        second = (1, anchor(2, 102) + snapshot(2, length=750))
+        for trace in (False, True):
+            with self.subTest(trace=trace):
+                result = read_native_inventory([first, second], [7], include_transitions=trace)
+                self.assertEqual(values(result), [(458, 2000, 1), (458, 2001, 1)])
+                self.assertEqual(result.record_boundary, (1, len(anchor())))
+                self.assertEqual(result.players[0].record_boundary, (0, len(initial)))
+                if trace:
+                    self.assertEqual([row.changed for row in result.transitions], [True, True, False])
+
+        # Starting from section 1 alone does establish an empty inventory.
+        fresh = read_native_inventory([second], [7])
+        self.assertEqual(values(fresh), [])
+        self.assertEqual(fresh.players[0].record_boundary, (1, len(anchor())))
+
+    def test_first_empty_baseline_survives_noop_grant_and_actor_spawn(self):
+        result = self.read(snapshot(), grant(1, 481, 0xffffffff), spawn_without_baseline(2))
+        self.assertEqual(values(result), [])
+        self.assertEqual(result.players[0].record_boundary, (0, len(anchor())))
+
+    def test_same_time_zero_stack_and_removal_have_distinct_sources(self):
+        base = snapshot(items=((481, 2000, 1),))
+        zero = stack(2, quantity=65536)
+        repeat = stack(2, quantity=0)
+        held = self.read(base, zero, repeat, include_transitions=True)
+        self.assertEqual(values(held), [(481, 2000, 0)])
+        self.assertEqual(held.players[0].record_boundary, (0, len(anchor() + base)))
+        self.assertEqual([row.changed for row in held.transitions], [True, True, False])
+
+        removed = self.read(base, zero, repeat, consume(2))
+        self.assertEqual(values(removed), [])
+        self.assertEqual(removed.players[0].record_boundary, (0, len(anchor() + base + zero + repeat)))
+
+    def test_unsupported_header_keeps_diagnostic_boundary(self):
+        base = snapshot()
+        result = self.read(base, snapshot(1, length=748))
+        self.assertEqual(result.status, 'unsupported_state')
+        self.assertIsNone(values(result))
+        self.assertEqual(result.players[0].record_boundary, (0, len(anchor() + base)))
+
     def test_seek_from_independent_section_starts_from_its_native_baseline(self):
         result = read_native_inventory([(12, anchor() + snapshot(items=((505, 2005, 1),)))], [7])
         self.assertEqual(values(result), [(505, 2005, 1)])
