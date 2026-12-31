@@ -3,6 +3,7 @@
 from dataclasses import asdict, dataclass, field
 import hashlib
 from pathlib import Path
+from types import FunctionType
 
 from vg.core.definition_catalog import SUPPORTED_BUILD_SHA256
 from vg.core.analysis_eligibility import evaluate_definitive_analysis
@@ -252,6 +253,7 @@ class _StateHistory:
     roster: NativeRosterResult = field(init=False)
     writes: list[tuple[int, int, NativePlayerStats | NativeGoldPlayer]] = field(default_factory=list)
     inventory: tuple[NativeInventoryTransition, ...] = ()
+    native_readers: tuple = field(default=(), init=False, repr=False, compare=False)
 
     def observe(self, section: int, offset: int, state: NativePlayerStats | NativeGoldPlayer) -> None:
         self.writes.append((section, offset, state))
@@ -293,6 +295,20 @@ def decode_player_state(
               RecordTime(at_record_time) if at_record_time is not None else None)
     return _read_player_state(replay_file, cutoff, player_ids=player_ids,
                               runtime_evidence=runtime_evidence, playback_speed=playback_speed)
+
+
+def _reader_bindings():
+    # Transient only. Keep both callables and their literal defaults as bound for this read.
+    def remember(func):
+        if type(func) is not FunctionType:
+            return None
+        return func, func.__code__, func.__defaults__ or (), (func.__kwdefaults__ or {}).copy()
+
+    def bind(reader, name):
+        helper = reader.__globals__.get(name) if type(reader) is FunctionType else None
+        return reader, (remember(reader), remember(helper))
+
+    return bind(read_native_stats, '_integer'), bind(read_native_gold, '_float32')
 
 
 def _read_player_state(
@@ -393,11 +409,14 @@ def _read_player_state(
     identity_unique = len(ids) == len(set(ids))
     ids = ids if identity_unique and roster_boundary_ok else []
     observe = history.observe if history is not None else None
-    counters = read_native_stats(frames, ids, cutoff, allow_partial=True, on_change=observe)
-    gold = read_native_gold(frames, ids, cutoff, allow_partial=True, on_change=observe,
-                            on_net_worth=refresh.record if refresh is not None else None)
+    readers = _reader_bindings()
+    (stats_reader, _), (gold_reader, _) = readers
+    counters = stats_reader(frames, ids, cutoff, allow_partial=True, on_change=observe)
+    gold = gold_reader(frames, ids, cutoff, allow_partial=True, on_change=observe,
+                       on_net_worth=refresh.record if refresh is not None else None)
     inventory = read_native_inventory(frames, ids, cutoff, include_transitions=history is not None)
     if history is not None:
+        history.native_readers = readers
         history.inventory = inventory.transitions
 
     supported_reader = ('supported', 'native recorded state at the common query boundary')

@@ -1,13 +1,18 @@
 """Atomic batch import of completed files or sealed local copies into the history store."""
 
+import ast
 from collections import Counter
 from datetime import datetime, timezone
 import hashlib
+from importlib.machinery import SourceFileLoader
 import json
 import os
 from pathlib import Path
 import re
+import sys
+from types import CodeType, FunctionType
 
+from vg.core import native_gold, native_stats
 from vg.core.recorded_mode import recorded_game_mode
 from vg.core.replay_input import ReplayInputError
 from vg.core.replay_output import ReplayOutputError, ReportInputs
@@ -19,7 +24,7 @@ from .history_data import _game, _reviewed_view
 from .history_sources import SourceError, snapshot, starts
 from .history_storage import check_snapshot, connect, encode, pack, project, seal, validate_game
 from .match_timeline import _timeline_from_state
-from .player_state import _read_player_state, _StateHistory
+from .player_state import _read_player_state, _reader_bindings, _StateHistory
 
 DECODER = 'decoder_v2.match_timeline.v1'
 
@@ -62,6 +67,95 @@ def _remember_sides(db, manifest):
                        'SET screen=excluded.screen,side=excluded.side', (scope, image, side))
 
 
+_SOURCES = 'reader_ast_sha256_v1'
+_RULES_REPORT = 'vg.history-reader-rules.v1'
+
+
+def _reader_digest(module, binding, entry, helper):
+    """Hash only validated function definitions. Compile the module for comparison, never run it."""
+    reader, bindings = binding
+    loader = module.__loader__
+    if type(loader) is not SourceFileLoader or reader is not getattr(module, entry):
+        return None
+    source = loader.get_source(module.__name__)
+    if not source:
+        return None
+    tree = ast.parse(source)
+    compiled = compile(tree, '<reader>', 'exec', dont_inherit=True)
+    digest = hashlib.sha256(b'vg.native-reader-ast.v1\0')
+    # Starting with Python 3.13, ast.dump omits empty lists by default.
+    options = {'show_empty': True} if sys.version_info >= (3, 13) else {}
+    for name, bound in zip((entry, helper), bindings, strict=True):
+        func = getattr(module, name)
+        if (bound is None or type(func) is not FunctionType or func.__globals__ is not vars(module)
+                or bound[0] is not func or bound[1] is not func.__code__):
+            return None
+        code, = (c for c in compiled.co_consts if isinstance(c, CodeType) and c.co_name == name)
+        node, = (n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name)
+        if node.decorator_list or code != func.__code__:
+            return None
+        # Default values live on the function, outside the code object. False and 0 differ.
+        args = node.args
+        kw = {a.arg: v for a, v in zip(args.kwonlyargs, args.kw_defaults) if v is not None}
+        for positional, named in (bound[2:], (func.__defaults__ or (), func.__kwdefaults__ or {})):
+            if kw.keys() != named.keys():
+                return None
+            pairs = list(zip(args.defaults, positional, strict=True))
+            pairs.extend((v, named[k]) for k, v in kw.items())
+            for expr, value in pairs:
+                if not isinstance(expr, ast.Constant) or type(expr.value) is not type(value) or expr.value != value:
+                    return None
+        # Signature annotations and docstrings need not survive in the executed code.
+        node.returns = None
+        for arg in ast.walk(node.args):
+            if isinstance(arg, ast.arg):
+                arg.annotation = None
+        if ast.get_docstring(node, clean=False) is not None:
+            del node.body[0]
+        digest.update(ast.dump(node, **options).encode('utf-8') + b'\0')
+    return digest.hexdigest()
+
+
+def _reader_sources(readers):
+    """The counter and gold rule pair is optional and all-or-nothing."""
+    if not readers:
+        return None
+    try:
+        counters, gold = readers
+        stats_id = _reader_digest(native_stats, counters, 'read_native_stats', '_integer')
+        gold_id = _reader_digest(native_gold, gold, 'read_native_gold', '_float32')
+    except (AttributeError, ImportError, LookupError, OSError, SyntaxError, TypeError, ValueError,
+            OverflowError, RecursionError):
+        return None
+    if stats_id and gold_id:
+        return dict(kda_cs=stats_id, gold=gold_id)
+    return None
+
+
+def installed_rules():
+    """A comparison reference only. This path never opens a database."""
+    return dict(schema_version=_RULES_REPORT, scope='installed',
+                reader_ast_sha256=_reader_sources(_reader_bindings()))
+
+
+def stored_rules(db):
+    """Use local history aliases and never substitute the installed code for a saved fingerprint."""
+    from .history_catalog import index
+
+    # The normal index checks snapshot seals and assigns M aliases in recording ID order.
+    inputs = index(db)['inputs']
+    descriptors = db.execute('SELECT descriptor FROM recordings ORDER BY id')
+    rows = []
+    for row, (raw,) in zip(inputs, descriptors, strict=True):
+        fields = json.loads(raw).get(_SOURCES) if raw and row['status'] != 'excluded' else None
+        if not (isinstance(fields, dict) and fields.keys() == {'kda_cs', 'gold'}
+                and all(isinstance(s, str) and re.fullmatch('[0-9a-f]{64}', s) for s in fields.values())):
+            fields = None
+        state = 'withheld' if row['status'] == 'excluded' else 'recorded' if fields else 'unknown'
+        rows.append(dict(id=row['id'], status=row['status'], provenance=state, reader_ast_sha256=fields))
+    return dict(schema_version=_RULES_REPORT, scope='stored', recordings=rows)
+
+
 def _decode(start, scope, manifest, images, private):
     history = _StateHistory()
     state = _read_player_state(start, history=history)
@@ -74,10 +168,14 @@ def _decode(start, scope, manifest, images, private):
         raise Withheld('mixed_segments')
     review = _annotation(manifest, scope, images)
     mode = recorded_game_mode(iter_records(history.frames[0][1]))
+    return _decoded_snapshot(doc, mode, review, state.players, private, history.native_readers)
+
+
+def _decoded_snapshot(doc, mode, review, roster, private, readers):
     # No M alias is persisted. The export assigns one after resolving the collection.
     game = build_game(doc, None, mode, review)
     prefix = _reviewed_view(doc, game)
-    endpoint = _game(game, prefix, state.players, private)
+    endpoint = _game(game, prefix, roster, private)
     validate_game(endpoint, private)
     del endpoint['id']
     provenance = {key: review[key] for key in ('screen_sha256', 'match_reference_sha256')
@@ -85,7 +183,11 @@ def _decode(start, scope, manifest, images, private):
     descriptor = dict(signature=_signature(doc, mode).hex(), evidence=provenance,
                       values={k: game[k] for k in ('mode', 'size', 'winner', 'version', 'stage',
                                                    'status', 'screen_checks')})
-    return descriptor, endpoint, pack(prefix)
+    timeline = pack(prefix)
+    sources = _reader_sources(readers)
+    if sources:
+        descriptor[_SOURCES] = sources
+    return descriptor, endpoint, timeline
 
 
 def _snapshot_id(db, start, info, manifest, images, private):

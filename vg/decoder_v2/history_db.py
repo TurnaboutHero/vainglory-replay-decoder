@@ -9,13 +9,14 @@ import sys
 from vg.core.replay_output import ReportInputs, stage_payload, validate_report_outputs
 
 from .history_catalog import export, search, summary, verify
-from .history_ingest import BatchError, ingest
+from .history_ingest import BatchError, ingest, installed_rules, stored_rules
 from .history_sources import SourceError, stage_file, stage_recording, starts
 from .history_storage import SCHEMA, connect, database_paths, encode
 
 
 _RULES_NOTICE = (
-    'The decoder rule version is unknown for stored results. Updating, verifying or exporting '
+    'The full decoder rule version is unknown from this report. See rules --db DB for stored '
+    'K/D/A, CS and gold reader fingerprints. Updating, verifying or exporting '
     'does not recalculate saved K/D/A, CS or gold. To recheck, import the original files '
     'into a separate new database.')
 
@@ -38,6 +39,13 @@ def _parser():
         'including partial recordings. It does not establish OCR success, independent screen '
         'review or an official result.')
     command('verify', 'verify local integrity and projections')
+    rules = actions.add_parser('rules', help='inspect saved or installed reader fingerprints', allow_abbrev=False)
+    kind = rules.add_mutually_exclusive_group(required=True)
+    kind.add_argument('--db', type=Path, help='read saved fingerprints only, by recording')
+    kind.add_argument('--installed', action='store_true', help='inspect the installed reader code without a DB')
+    rules.description = (
+        'Inspect K/D/A, CS and gold reader fingerprints. Unknown means no usable pair. '
+        'Neither mode decodes a replay or updates stored records.')
     find = command('search', 'look up a literal display label or an alias for unnamed rows')
     find.add_argument('query', nargs='?', help='omit to read one line from standard input')
     recover = command('recover', 'copy one local export, update the DB and write a new offline HTML report')
@@ -155,6 +163,8 @@ def _recover(args):
 
 
 def _run(args):
+    if args.action == 'rules' and args.installed:
+        return installed_rules()
     if args.action == 'recover':
         return _recover(args)
     if args.action == 'stage':
@@ -165,6 +175,8 @@ def _run(args):
     with connect(args.db, write=args.action == 'init') as db:
         if args.action == 'init':
             return dict(schema_version=SCHEMA)
+        if args.action == 'rules':
+            return stored_rules(db)
         if args.action == 'summary':
             return summary(db)
         if args.action == 'search':
