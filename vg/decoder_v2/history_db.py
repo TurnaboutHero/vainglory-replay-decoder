@@ -14,6 +14,12 @@ from .history_sources import SourceError, stage_file, stage_recording, starts
 from .history_storage import SCHEMA, connect, database_paths, encode
 
 
+_RULES_NOTICE = (
+    'The decoder rule version is unknown for stored results. Updating, verifying or exporting '
+    'does not recalculate saved K/D/A, CS or gold. To recheck, import the original files '
+    'into a separate new database.')
+
+
 def _parser():
     root = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     actions = root.add_subparsers(dest='action', required=True)
@@ -21,6 +27,8 @@ def _parser():
     def command(name, help_text):
         parser = actions.add_parser(name, help=help_text, allow_abbrev=False)
         parser.add_argument('--db', type=Path, required=True, help='owner-local .sqlite3, .sqlite or .db file')
+        if name in ('summary', 'verify', 'ingest', 'export', 'heroes'):
+            parser.epilog = _RULES_NOTICE
         return parser
 
     command('init', 'create or upgrade an existing history store')
@@ -47,6 +55,7 @@ def _parser():
                       'selection. If unsure, keep the originals separate and wait. Create the private parent '
                       'folders first. Open the new HTML locally. DB verification only checks local integrity. '
                       'Exit 3 means this input was excluded. Retry with the same DB and spool and a new -o file.')
+    recover.epilog += ' ' + _RULES_NOTICE
     batch = command('ingest', 'import completed local families directly (use recover for checked copies and retries)')
     batch.add_argument('sources', nargs='*', type=Path, help='directories or .0.vgr files')
     batch.add_argument('--spool', type=Path, help='also ingest previously sealed families')
@@ -193,6 +202,14 @@ def _failure(args, error, **details):
     return 2
 
 
+def _needs_rule_notice(action, result):
+    if action in ('summary', 'verify'):
+        return result['counts']['included'] > 0
+    if action == 'recover' and result['recording']['status'] == 'excluded':
+        return False
+    return action in ('export', 'heroes') or bool(result.get('reused'))
+
+
 def main(argv=None):
     args = _parser().parse_args(argv)
     try:
@@ -211,6 +228,9 @@ def main(argv=None):
                 'invalid_manifest', 'invalid_patch_evidence', 'invalid_or_repeated_scope', 'duplicate_observation_key'}
         error = str(exc) if type(exc) is ValueError and str(exc) in safe else 'check_database_and_inputs'
         return _failure(args, error)
+    # Preserve the JSON streams used by scripts and the original failure paths.
+    if sys.stderr is not None and sys.stderr.isatty() and _needs_rule_notice(args.action, result):
+        print(_RULES_NOTICE, file=sys.stderr)
     print(encode(result))
     return 3 if result.get('failed') or result.get('recording', {}).get('status') == 'excluded' else 0
 
