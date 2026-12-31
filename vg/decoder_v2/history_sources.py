@@ -176,7 +176,19 @@ def stage_sections(spool, sections: Iterable[tuple[int, bytes]], *, expected_sco
             shutil.rmtree(tmp)
 
 
-def stage_file(spool, start):
+def stage_recording(spool, start, *, expected_scope=None):
+    """Seal this exact selection. The local copy checksum alone does not establish its origin."""
     start = Path(start)
+    if expected_scope is not None and not re.fullmatch('sha256:[a-f0-9]{64}', expected_scope):
+        raise SourceError('invalid_source_scope')
     info = snapshot(start)
-    return stage_sections(spool, _family(start), expected_scope=info.scope)
+    if expected_scope is not None and info.scope != expected_scope:
+        raise SourceError('source_scope_mismatch')
+    # Without a pin this only guards against changes between the two reads.
+    copy_scope = expected_scope if expected_scope is not None else info.scope
+    published = stage_sections(spool, _family(start), expected_scope=copy_scope)
+    return info.scope, published
+
+
+def stage_file(spool, start):
+    return stage_recording(spool, start)[1]

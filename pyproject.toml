@@ -18,6 +18,7 @@ Repository = "https://github.com/TurnaboutHero/vainglory-replay-decoder"
 [project.scripts]
 vgr = "vg.decoder_v2.decode_match:main"
 vgr-batch = "vg.decoder_v2.batch_decode:main"
+vgr-history = "vg.decoder_v2.history_db:main"
 vgr-index = "vg.decoder_v2.index_export:main"
 vgr-compare = "vg.decoder_v2.compare_matches:main"
 vgr-review = "vg.decoder_v2.review_evidence:main"

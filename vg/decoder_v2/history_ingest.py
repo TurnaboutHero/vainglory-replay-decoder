@@ -154,9 +154,16 @@ def _one(db, start, sealed, manifest, images, private):
 
 
 def ingest(path, paths=(), *, spool=None, observations=None, screens=None, private_names=False,
-           allow_partial=False):
+           allow_partial=False, spool_scope=None):
     """Commit the batch or report ordinal failures. Explicit partial mode skips input faults only."""
+    if spool_scope is not None and (paths or spool is None):
+        raise SourceError('single_export_required')
     sources = starts(paths, spool)
+    if spool_scope is not None:
+        # A one-recording retry must never admit other copies from the queue.
+        sources = [(p, sealed) for p, sealed in sources if sealed and 'sha256:' + p.parent.name == spool_scope]
+        if len(sources) != 1:
+            raise SourceError('invalid_seal')
     guard, manifest, images = _reviews(observations, screens)
     counts, failed, consumed = Counter(), [], []
     with connect(path, write=True) as db:

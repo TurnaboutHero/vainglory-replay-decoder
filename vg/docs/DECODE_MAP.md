@@ -578,6 +578,62 @@ The [historical width list](../analysis/record_reference.json) covers 85 opcodes
 
 [Other field reader / 별도 필드 판독기](../analysis/native_event_fields.py) · [Compact reference checks / 축약 참조 대조](RECORD_PLAYBACK.md) · [Research dictionary / 기능별 연구 사전](re_dictionary/INDEX.ko.md)
 
+## Cross-record checks · 행 사이의 관계
+
+These checks compare stored rows. They do not change the [inspector schema](#layouts) or add [screen observations](#evidence).
+A group is a run of equal record times in one section. “Immediate” means one physical row later. Arrows between codes indicate order only. Arrows between scores compare methods on the same cases.
+Follow the same registration until removal. Stop at gaps and conflicting registrations. Byte ranges describe comparisons. Leading zeros alone cannot establish field widths.
+
+아래는 저장된 행을 서로 대조한 결과입니다. [탐색기 필드](#layouts)와 [화면 검증](#evidence)의 분모는 그대로입니다.
+본문 시작이 +0입니다. 같은 섹션에서 같은 기록 시각이 이어지면 한 묶음입니다. 직후는 물리 순번 하나 뒤입니다. 코드 사이의 화살표는 기록 순서, 점수 사이의 화살표는 같은 표본에서의 방법 비교를 뜻합니다.
+참조는 등록이 유지되는 동안만 연결합니다. 제거·공백·등록 충돌이 생기면 중단합니다. 비교한 바이트 범위에서 앞자리가 늘 0이면 필드 폭까지 확정할 수 없습니다.
+
+**Observed bytes and conditional hypotheses · 관측한 바이트와 조건부 가설**
+
+| Form · 형식 | Observed structure · 구조 확인 | Working hypothesis · 조건부 가설 | Meaning · 의미 미확정 |
+| --- | --- | --- | --- |
+| `0478/14` · `042C/6` | `+0…3` key, `+4…7` f32 10 or 20, `+8 = 02`, `+9…13` zero / 반복 양수 형식 | Definitions 349–354. On repeats with a prior `042C` expect `042C +4…5 = 00 03`, otherwise `0478 +4…7` all zero with `+8 = 00` or `03`. / 반복 양수에서 앞선 042C 유무로 분기 | `?` timer vs mode constant / 시간값과 모드 상수 구별 불가 |
+| `043E/22` → `0440/14` | `043E +14…15` = `00 CE` → `+4…5 = 00 08`, `03 26` → `00 0D`. Same `+0…3` and `0440 +6…13 = FF FF FF FF 00 00 00 00` / 첫 참조·꼬리 대조 | Expect an immediate match only on the first input per group, registration and type. / 같은 묶음·등록·유형의 첫 입력 직후만 일치 예상 | `?` effect or cooldown / 효과·쿨다운 |
+| `0440/14` · `00 07` | `+4…5 = 00 07`, `+0…3` vs an earlier `03F3 +8…11` / 앞선 명단 키 | Aggregate intersection before `0452`, no adjacency rule. / 경계 앞 집계의 교집합만 확인 | `?` acting player / 실제 행동 주체 |
+| `0421/30` → `0421/25` | `+4,+8` vs `03F2 +112,+8`. `+12,+16` = (5.5, −1) for 272 or (7, −1) for 377 / 정의별 참조·수치 | Compare `+0…19` of an open key at the next header. / 열린 키의 앞 20바이트만 비교 | `?` units or visible area / 단위·표시 영역 |
+| `0422/30` → `0422/24` | `+4` matches new `03F2 +8`. Compare `+8…15` and `+16…23` to each registration’s `+12,+20` in order / 이전·새 등록 순 | For 433, check the pair within 1 s of record time and the open prefix `+0…23` at the next header. / 1초 내 수치 쌍과 다음 경계의 미종료 키를 구별 | `?` coordinates or effect / 좌표·효과 |
+| `0423/6` vs `040B/6` | `0423 +0…3` matches a `0421/0422` key. `040B +0…3` uses a registration reference. / 종료 키와 개체 참조 분리 | For 377, an earlier matching `0445 +0…3` in the group predicts a same-group `040B`, otherwise one within the next second in a later group. / 0423보다 앞선 표식만 사용 | `?` visible disappearance / 화면 소멸 |
+| `03FA/22` → `0415/14` | Stop at the first `0415` or `0416/22` with matching `+0…3`. Compare `+4…7` only on `0415`. / 같은 섹션의 두 등록 수명 안에서 둘째 참조 대조 | Use two distinct registered keys in one section. Withhold ambiguous responses. / 같은 시각과 뒤 시각을 분리 | `?` attack or target / 공격·대상 |
+| Definitions · 정의 493/494 | `043D +4…7` = 493/494. Immediately after `044C/22`, `043E +14…15` = 283/284 respectively / 두 참조가 같은 직후 043E의 유형값 | Match `044C +0…7` to later `044B +0…7` in-group, split by `044C +20`. / 보유(02)와 가득 참(00)을 분리 | `?` purchase, use or owner / 구매·사용·소유자 |
+| Initial value · 최초 수치 | `0443/14 +8…11` immediately after `043E`, then `043F/34 +16…17` / 같은 등록·종류·상태 키 | Keep the same registration, type and status key. Compare the initial value with a later level candidate at the first disagreement. / 두 후보가 처음 갈린 헤더에서 대조 | `?` level effect / 레벨 효과 |
+| Later values · 후속 수치 | `041C/22 +8…11` f32, `+12` index / 수치·인덱스 | For matching keys, use initial `0443` value q and four-row blocks A, B, C. Test −qC then −B at the first eight-row response. / 같은 키의 최초 12행과 첫 후속 8행을 대조 | `?` stat change or expiry / 능력치 변화·효과 종료 |
+
+**Evidence by unit · 단위별 검산**
+
+D, E and R denote development, fixed evaluation and related or sensitivity recordings. Counts are matches per comparison unless marked otherwise. The studies reuse recordings.
+D는 개발, E는 고정 검증, R은 관련·민감도 녹화입니다. 따로 밝힌 경우 외에는 일치 수/비교 수입니다. 행을 경기로 세거나 연구끼리 합산하지 않습니다.
+
+Recordings · 배정 녹화 수(D/E/R)　`0478`, `043E` → `0440`, `0421–0423` 4/8/4 · tag 7 4/8/— · `03FA` 9/5/4 · 493/494 3/9/4 · later values / 후속 수치 4/6/4.
+
+| Check · 대조 | D | E | R | Limits and next observation · 반례와 다음 관측 |
+| --- | ---: | ---: | ---: | --- |
+| `0478` repeats, format and lag / 반복 형식·기록 시차 ±0.5 s | 393/393 | 449/690 → 686/690 | 329/329 | E withheld 9/699, early 3, missing 1. First positives had immediate `042C 00 00` in 93/95. / 3대3 반복은 한 녹화 93/93. 최초 양수는 별도. 중간 행과 예상 시점의 미니맵 대조 |
+| `043E` → `0440` tags 8/13, presence or absence / 직후 유무 | 253/254 | 140/152 → 145/152 | 59/59 | E +6, −1. Interval control 146/152. Only six 5v5 recordings contributed. / 3대3 보류. 같은 시각의 두 번째 일치 행도 보존하고 겹친 표시를 확인 |
+| `0440` tag 7, roster overlap count / 명단 교집합 건수 | 230 | 517 | — | E bounds 401–517 → 517. 255–372 immediately followed `043E` in-group. / 집계상 최소 145건은 직전 043E 없음. 3대3 한 녹화는 19/31만 인접. 직전 코드·참조 교차표와 표시 주체 확인 필요 |
+| `0421` and `0422` long rows / 긴 행 수, 각각 | 68 · 70 | 90 · 54 | 5 · 24 | E `0421` values 90/90, same group 89/90. Open prefixes 22/22 each. `0421 +20…23` changed 22/22. / 값과 시각 분리. 다음 경계 전후의 같은 대상을 확인 |
+| `0422` expected sets per registration / 등록별 예상 집합 | 168/168 | 130/130 | 57/57 | Only one E recording. 54 present, 220 absent pairs. Swapping the two pairs of values matched 0/54. / 검증 녹화 1개. 여러 쌍이 보이는 장면과 비출현 대조 필요 |
+| `0423` → `040B`, definition 377 / 제거 구간 | 23/23 | 13/32 → 31/32 | 5/5 | One same-group removal lacked the earlier marker. / 표식 없는 동시각 제거 1건. 연결 표시와 개체가 따로 사라지는지 확인 |
+| `03FA` → `0415`, same group / 같은 묶음 | 24,554/24,554 | 10,859/10,861 | 10,453/10,453 | Both E exceptions changed reference. / 두 반례 유지. 같은 화면에서 선택 표시와 수신 대상을 독립 판독 |
+| `03FA` → `0415`, later group / 뒤 묶음 | 3,836/3,871 | 1,615/1,634 | 1,926/1,930 | E withheld 928 of 13,423 inputs across both paths. / 뒤의 일치로 앞선 불일치를 고치지 않음 |
+| 493/494 · immediate `0443` observed / 직후 수치 관측률 | 28/31 | 86/91 | 44/50 | E had matching `044B` rows in 40/40 mode 2 and 0/51 mode 0 cases. / 보유 40건, 가득 참 51건. 직후 수치 누락 5건. 전체 칸·수량·상태 아이콘 대조 |
+| 493/494 · initial value at first divergence / 최초 갈림 | 6/6 | 28/28 | 19/19 | E had 58 more with no distinction. / 58건은 판별 불가. 레벨 표시와 상태 아이콘을 함께 확인 |
+| 493/494 · later groups observed / 후속 묶음 관측률 | 34/44 | 29/50 | 29/44 | E had 21 incomplete windows. Initial model within one f32 step 29/29, bit-exact 4/29. Timing 150 ±0.25 s matched 26/29. / 5대5만 검증. 레벨 전환 전후의 수치와 아이콘 종료를 따로 확인 |
+
+The three baselines ignore `042C +4`, always predict an immediate `0440`, or use definition 377 without the `0445` marker. For `0478`, take the first same-key `0478` or `042C` after skipping `042C` rows with nonzero `+4`. Only cross a section if the next `03F2/122` header preserves `+0…7`, `+112…115` and `+121`. A mode-specific constant tied the 10/20 s hypothesis.
+Before `0452`, tags 8/13 accounted for 140 of 775 rows. Of those 140, 116 matched only the first input reference, and 24 could match either. The 152 predictions include absent responses. A malformed immediate `0440` fails both predictions.
+For `0422`, test earlier live registrations with matching definition and `+112`. Require a two-value difference norm ≤ 8.00001 and no `0445` for the earlier registration before the new one. A later marker in the same group is unavailable at prediction time.
+Subtracting tags 8/13 leaves `775 − 140 = 635` rows and `659 − 24 = 635` roster references. Removing the 118 other tags implies 517 roster references for tag 7. This counts rows by deduction. It gives no prediction score. For visual checks, use continuous 1× playback, controls and separate clocks. Withhold occluded or ambiguous events.
+
+비교 기준은 차례로 `042C +4`를 무시하는 방법, 직후에 항상 `0440`이 온다고 보는 방법, `0445` 표식 없이 정의 377만 보는 방법입니다. `0478`은 같은 키의 0478 또는 +4가 0인 042C 중 첫 행만 채점했습니다. 다음 섹션 첫 묶음의 `03F2/122`에서 `+0…7`, `+112…115`, `+121`이 유지될 때만 연결합니다. 입력값을 기록 초로 본 결과와 모드별 상수가 동률입니다.
+태그 8·13은 0452 앞 0440의 775건 중 140건입니다. 116건은 첫 참조만 맞았고 24건은 두 참조가 같았습니다. 예측 분모 152건에는 후속 행이 없는 입력도 포함됩니다. 직후 0440의 형식이 다르면 유무 예측 모두 실패입니다.
+`0422`는 정의와 `+112`가 같은 앞선 유효 등록 중 두 수치 차이의 크기가 8.00001 이하이고 새 등록 전까지 `0445`가 없을 때만 예상했습니다. 같은 시각이어도 뒤의 표식을 미리 쓰지 않습니다.
+태그 8·13을 빼면 전체 `775 − 140 = 635`건, 명단 참조 `659 − 24 = 635`건이 남습니다. 나머지 태그 118건을 빼서 얻은 517건은 태그 7의 명단 참조 건수입니다. 예측 정확도는 산출하지 않았습니다. 개별 행의 대응과 실제 의미는 미확정입니다. 화면은 1배속 연속 재생에서 대조 구간과 각 시계를 따로 기록하고, 가려지거나 여러 후보가 겹치면 보류합니다.
+
 <a id="tools"></a>
 
 ## Tools and next steps · 실행과 추가 안내
