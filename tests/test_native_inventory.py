@@ -231,6 +231,61 @@ class NativeInventoryTests(unittest.TestCase):
         self.assertEqual(values(removed), [])
         self.assertEqual(removed.players[0].record_boundary, (0, len(anchor() + base + zero + repeat)))
 
+    def test_no_history_materializes_only_the_final_supported_inventory(self):
+        records = (snapshot(), snapshot(actor=8), grant(1, 481, 2000),
+                   grant(2, 481, 0xffffffff), stack(3, quantity=65538),
+                   consume(4), consume(5), stack(6, actor=8))
+        with patch.object(native_inventory, '_items', wraps=native_inventory._items) as materialize:
+            result = self.read(*records, ids=(7, 8))
+        self.assertEqual(values(result), [])
+        self.assertIsNone(values(result, 8))
+        self.assertEqual(result.transitions, ())
+        self.assertEqual(materialize.call_count, 1)
+
+    def test_inventory_evidence_follows_effective_writes_with_or_without_history(self):
+        steps = (
+            (snapshot(), True),
+            (grant(1, 457, 1000), True),        # hidden but held
+            (grant(2, 457, 1001), False),       # unique
+            (grant(3, 481, 2000), True),
+            (grant(4, 481, 0xffffffff), True),
+            (stack(5, quantity=65538), False),  # same low 16 bits
+            (stack(6, quantity=5), True),
+            (grant(7, 481, 0xffffffff), False),  # full stack
+            (consume(8), True),
+            (stack(9, quantity=0), True),
+            (consume(10), True),
+            (grant(11, 481, 0xffffffff), False),
+        )
+        records = []
+        for record, changed in steps:
+            if changed:
+                source = (0, len(anchor()) + sum(map(len, records)))
+            records.append(record)
+            with self.subTest(prefix=len(records)):
+                plain = self.read(*records)
+                traced = self.read(*records, include_transitions=True)
+                self.assertTrue(plain.valid, plain.reason)
+                self.assertEqual(plain.players, traced.players)
+                self.assertEqual(plain.players[0].record_boundary, source)
+                self.assertEqual(plain.record_boundary, traced.record_boundary)
+                self.assertEqual(traced.transitions[-1].changed, changed)
+        self.assertEqual(values(plain), [(457, 1000, 1)])
+        self.assertEqual(plain.players[0].visible_items, ())
+
+    def test_failed_grant_then_ignored_write_tracks_diagnostic_boundary(self):
+        full = ((481, 2000, 1),) + tuple((458, 3000 + i, 1) for i in range(7))
+        base = snapshot(items=full)
+        for failed in (grant(1, 481, 2000), grant(1, 481, 2001), grant(1, 99999, 2001)):
+            with self.subTest(failed=failed):
+                plain = self.read(base, failed, consume())
+                traced = self.read(base, failed, consume(), include_transitions=True)
+                self.assertEqual(plain.status, 'unsupported_state')
+                self.assertEqual(plain.players, traced.players)
+                self.assertIsNone(values(plain))
+                self.assertEqual(plain.players[0].record_boundary, (0, len(anchor() + base + failed)))
+                self.assertEqual([row.changed for row in traced.transitions], [True, True, False])
+
     def test_unsupported_header_keeps_diagnostic_boundary(self):
         base = snapshot()
         result = self.read(base, snapshot(1, length=748))

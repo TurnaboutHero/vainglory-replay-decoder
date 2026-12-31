@@ -96,7 +96,8 @@ def _items(slots):
     return tuple(item for item in slots if item is not None)
 
 
-def _grant(slots, definitions, definition_id, instance_id, quantity):
+def _grant(slots, definitions, definition_id, instance_id, quantity) -> bool:
+    """Return whether a stack grew or a new instance was stored."""
     metadata = definitions.get(definition_id)
     if metadata is None:
         raise ValueError(f'unresolved native item definition {definition_id}')
@@ -105,20 +106,20 @@ def _grant(slots, definitions, definition_id, instance_id, quantity):
             if (item is not None and item.definition_id == definition_id
                     and item.quantity < metadata['max_stack']):
                 slots[index] = replace(item, quantity=(item.quantity + 1) & 0xffff)
-                return
-        return
+                return True
+        return False
     if metadata['grant_skip']:
-        return
+        return False
     can_grant = False
     for item in slots:
         if item is not None and item.definition_id == definition_id:
             if metadata['unique']:
-                return
+                return False
             if item.quantity < metadata['max_stack']:
                 can_grant = True
                 break
     if not can_grant and all(item is not None for item in slots):
-        return
+        return False
     if any(item is not None and item.instance_id == instance_id for item in slots):
         raise ValueError(f'duplicate native instance identity {instance_id}')
     index = next((i for i, item in enumerate(slots) if item is None), None)
@@ -130,6 +131,7 @@ def _grant(slots, definitions, definition_id, instance_id, quantity):
     slots[index] = NativeInventoryItem(definition_id, instance_id, quantity & 0xffff,
                                       metadata['name'], metadata['definition_name'], index,
                                       metadata['hud_hidden'])
+    return True
 
 
 def read_native_inventory(
@@ -198,7 +200,10 @@ def read_native_inventory(
         actor = struct.unpack_from('>I', payload, actor_offset)[0]
         if actor not in wanted:
             continue
-        before = _items(states[actor]) if actor in states and actor not in problems else None
+        # Follow effective writes even when no transition snapshots are requested.
+        modified = False
+        if include_transitions:
+            before = _items(states[actor]) if actor in states and actor not in problems else None
         kind = {0x03f2: 'spawn_without_baseline', 0x03f3: 'baseline', 0x043d: 'grant', 0x044b: 'consume',
                 0x0444: 'modify_stack', 0x040b: 'destroy_request'}[record.opcode]
         try:
@@ -230,12 +235,13 @@ def read_native_inventory(
                     quantity = struct.unpack_from('>I', payload, 434 + index * 4)[0]
                     _grant(slots, definitions, definition, instance, quantity)
                 states[actor] = slots
+                modified = True  # An empty baseline also establishes known state.
             elif actor not in states:
                 # Updates cannot supply the unknown pre-recording inventory.
                 continue
             elif record.opcode == 0x043d:
                 definition, instance = struct.unpack_from('>II', payload, 4)
-                _grant(states[actor], definitions, definition, instance, 1)
+                modified = _grant(states[actor], definitions, definition, instance, 1)
             else:
                 instance = struct.unpack_from('>I', payload, 4)[0]
                 slots = states[actor]
@@ -246,23 +252,27 @@ def read_native_inventory(
                 item = slots[index]
                 if record.opcode == 0x0444:
                     quantity = struct.unpack_from('>I', payload, 8)[0] & 0xffff
-                    slots[index] = replace(item, quantity=quantity)
+                    if quantity != item.quantity:
+                        slots[index] = replace(item, quantity=quantity)
+                        modified = True
                 else:
                     quantity = item.quantity - 1 if item.quantity else 0
                     if definitions[item.definition_id]['stackable'] and quantity:
                         slots[index] = replace(item, quantity=quantity)
                     else:
                         slots[index] = None
+                    modified = True
         except ValueError as exc:
             problems[actor] = f'{location}: {exc}'
         finally:
-            after = _items(states[actor]) if actor in states and actor not in problems else None
-            changed = before != after
-            # A supported player cites the last inventory change, including the
-            # first empty baseline. Unavailable states keep diagnostic offsets.
-            if changed or after is None:
+            # Unavailable states keep diagnostic offsets even on ignored writes.
+            available = actor in states and actor not in problems
+            if modified or not available:
                 boundaries[actor] = (section, record.offset)
             if include_transitions:
+                after = _items(states[actor]) if available else None
+                # Losing a known inventory is also a transition, even without a write.
+                changed = modified if available else before is not None
                 transitions.append(NativeInventoryTransition(
                     actor, record.opcode, section, record.offset, len(payload), kind,
                     changed, before, after,
