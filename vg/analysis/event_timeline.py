@@ -71,7 +71,7 @@ def _discover_sections(replay_file: Path) -> list[tuple[int, Path]]:
         raise TimelineInputError(path=path, reason="input is AppleDouble metadata")
 
     prefix = match.group("prefix")
-    sections: list[tuple[int, Path]] = []
+    sections: dict[int, Path] = {}
     for candidate in path.parent.iterdir():
         candidate_match = SECTION_NAME.fullmatch(candidate.name)
         if (
@@ -82,10 +82,13 @@ def _discover_sections(replay_file: Path) -> list[tuple[int, Path]]:
             continue
         if _is_apple_double(candidate):
             continue
-        sections.append((int(candidate_match.group("frame")), candidate))
+        number = int(candidate_match.group("frame"))
+        # Row addresses include the numeric section, not the filename.
+        if number in sections:
+            raise TimelineInputError(path=path, reason=f"duplicate numeric section {number}")
+        sections[number] = candidate
 
-    sections.sort(key=lambda section: (section[0], section[1].name))
-    return sections
+    return sorted(sections.items())
 
 
 def iter_timeline(

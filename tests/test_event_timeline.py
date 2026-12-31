@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from vg.analysis.event_timeline import decode_fields, iter_timeline, main
+from vg.analysis.event_timeline import TimelineInputError, decode_fields, iter_timeline, main
 from vg.core.vgr_records import VGRRecord, VGRRecordError, iter_records
 
 
@@ -135,6 +135,37 @@ class EventTimelineTests(unittest.TestCase):
         self.assertEqual([row["timestamp"] for row in rows], [20.0, 100.0])
         self.assertEqual(rows[0]["payload_hex"], (struct.pack(">I", 1500) + b"xy").hex())
         self.assertEqual(rows[0]["content_length"], 8)
+
+    def test_numeric_aliases_fail_before_the_first_event(self):
+        update = packet(2.0, 0x041D, struct.pack(">IfBB4x", 7, 1.0, 14, 0))
+        other = packet(2.0, 0x041D, struct.pack(">IfBB4x", 8, 3.0, 14, 0))
+        for alias in (update, other):
+            with self.subTest(identical=alias == update), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                first = root / "match.0.vgr"
+                first.write_bytes(packet(1.0, 0x0431, struct.pack(">I2x", 7)))
+                (root / "match.1.vgr").write_bytes(update)
+                (root / "match.01.vgr").write_bytes(alias)
+
+                with self.assertRaisesRegex(TimelineInputError, "duplicate numeric section 1"):
+                    next(iter_timeline(first, entity_ids={7}))
+
+    def test_unique_padded_section_keeps_same_time_writes_and_sparse_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            update = packet(2.0, 0x041D, struct.pack(">IfBB4x", 7, 1.0, 14, 0))
+            last = root / "match.10.vgr"
+            last.write_bytes(update)
+            (root / "match.02.vgr").write_bytes(update + update)
+            (root / "match.2.vgr").write_bytes(APPLE_DOUBLE_MAGIC + b"metadata")
+            (root / "other.2.vgr").write_bytes(update)
+
+            rows = list(iter_timeline(last))
+
+        self.assertEqual(
+            [(r["frame_idx"], r["record_index"], r["record_offset"]) for r in rows],
+            [(2, 0, 0), (2, 1, len(update)), (10, 0, 0)],
+        )
 
     def test_fake_marker_inside_payload_never_creates_a_row(self):
         with tempfile.TemporaryDirectory() as directory:

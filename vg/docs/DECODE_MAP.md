@@ -10,6 +10,10 @@ Start with the header, pick the exact opcode **and** payload length, then check 
 
 ## Record boundaries · 기록 경계
 
+The [event timeline](../analysis/event_timeline.py) addresses a row by numeric section, record index and byte offset. Two files such as `match.1.vgr` and `match.01.vgr` claim the same section. The reader rejects that family before emitting any rows, even if the bytes match. Within one section, repeated updates at the same timestamp keep their recorded order.
+
+[이벤트 타임라인](../analysis/event_timeline.py)은 조각 번호, 기록 순번과 바이트 위치로 행을 구별합니다. `match.1.vgr`와 `match.01.vgr`처럼 같은 번호의 파일이 둘이면 내용이 같아도 첫 행을 내보내기 전에 중단합니다. 한 조각 안에서 같은 시각에 반복된 갱신은 기록 순서대로 남깁니다.
+
 Start at record byte 0. Multibyte numbers are big-endian. The timestamp and length take 8 bytes. The opcode uses the next 2. Payload byte `+0` is record byte 10.
 Offsets are decimal and ranges include both ends. In `041D/14`, `041D` is hexadecimal and 14 is the decimal payload size. `xx` varies. The examples use public format constants.
 
