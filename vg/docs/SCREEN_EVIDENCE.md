@@ -142,6 +142,15 @@ recording version or proves that an event occurred.
   recordings use the comparison deduplication rules. An identical label is
   counted once. Opposite documented winning sides for the same scoreboard
   hash exclude the linked group even when both map to the same local team.
+  When top-ranked final pairings tie for the same image hash, `vgr-review`
+  checks their inputs before choosing a copy. A stronger pairing retains
+  its existing priority. The comparable request team, reason code, whole
+  projected endpoint second, presence of a clock label, seek exclusion,
+  supplied speed and whole conditional second must agree. A missing value
+  and a supplied one can change the denominator. Incompatible checks put
+  the linked group on hold as `conflicting_observations`. Different record
+  timestamps alone do not trigger this rule. An unambiguous comparison
+  that disagrees with the screen still counts as a mismatch.
   Check `inputs.csv` for exclusions. Only selected games contribute to
   coverage, agreement, counter rows and linked pages.
   Reusing a frame across distinct submissions or using the

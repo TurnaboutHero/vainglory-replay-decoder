@@ -124,15 +124,24 @@ def _components(candidates):
     return groups.values()
 
 
-def _resolved(candidates):
+def _resolved(candidates, *, screen_key=None):
     for group in _components(candidates):
         disputed = any(c.disputed_screen for c in group)
+        best = max(group, key=lambda c: c.priority())
+        if not disputed and screen_key is not None and len(group) > 1:
+            # Keep the existing priority. Never break a disputed image tie by input order.
+            priority = best.priority()
+            checks = defaultdict(set)
+            for c in group:
+                image = c.annotation.get('screen_sha256')
+                if image and c.priority() == priority:
+                    checks[image].add(screen_key(c.game))
+            disputed = disputed or any(len(keys) > 1 for keys in checks.values())
         if disputed or any(len({c.game[k] for c in group if c.game[k] is not None}) > 1
                            for k in ('mode', 'size', 'winner', 'version')):
             for c in group:
                 c.audit.update(status='excluded', reason='conflicting_observations')
             continue
-        best = max(group, key=lambda c: c.priority())
         provenance = Counter(k for c in group for k in c.keys() if k[0] != 'observations')
         for c in group:
             if c is best:
@@ -193,7 +202,7 @@ def _sources(paths, observations, screens):
     return starts, sources, manifest, {hashlib.sha256(p.read_bytes()).hexdigest() for p in images}
 
 
-def _scan(starts, manifest, hashes, *, linked=False, inspect=None):
+def _scan(starts, manifest, hashes, *, linked=False, inspect=None, screen_key=None):
     """Share pairing and duplicate rejection. Only chosen rows may be reported."""
     audit, candidates, scopes = [], [], {}
     disputed_screens = _conflicting_winner_screens(manifest)
@@ -212,7 +221,7 @@ def _scan(starts, manifest, hashes, *, linked=False, inspect=None):
             if c:
                 c.disputed_screen = c.annotation.get('screen_sha256') in disputed_screens
                 candidates.append(c)
-    chosen = sorted(_resolved(candidates), key=lambda c: int(c.game['id'][1:]))
+    chosen = sorted(_resolved(candidates, screen_key=screen_key), key=lambda c: int(c.game['id'][1:]))
     return audit, scopes, chosen
 
 

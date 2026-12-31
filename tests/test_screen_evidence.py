@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from tests.test_evidence_events import kill
-from tests.test_native_inventory import packet
+from tests.test_native_inventory import anchor, packet
 from tests.test_native_stats import attribute
 from tests.test_player_state_actor_evidence import create_recording
 from vg.core.replay_output import ReplayOutputError
@@ -238,6 +238,78 @@ class ReviewTests(unittest.TestCase):
         b['review']['display_seconds'] = 11
         data = self.audit(a, b)
         self.assertEqual([r['reason'] for r in data['inputs']], ['screen_conflict'] * 2)
+
+    def test_shared_final_screen_cannot_select_a_terminal_check_by_input_order(self):
+        first, a = case(self.root, name='first', team=1)
+        a.update(winner_side='blue', winner_basis='documented_screen_side')
+        a['review']['playback'] = 'full'
+        fields = ('team', 'unknown_team', 'reason', 'eof', 'seek', 'speed', 'speed_missing', 'label_missing')
+        for field in fields:
+            # Vary the opaque byte so even the playback-only cases have two scopes.
+            team = {'team': 2, 'unknown_team': 0x101}.get(field, 1)
+            request = struct.pack('>IBB', team, 2 if field == 'reason' else 0, 1)
+            tail = packet(10, 0x03f1, request) + packet(11 if field == 'eof' else 10, 0xffff)
+            other, b = case(self.root, name='other', tail=tail)
+            b.update(screen_sha256=a['screen_sha256'], winner_side='blue',
+                     winner_basis='documented_screen_side')
+            b['review']['playback'] = 'seek' if field == 'seek' else 'full'
+            a['review']['assumed_speed'] = 1 if field in ('speed', 'speed_missing') else None
+            if field == 'speed':
+                b['review']['assumed_speed'] = 5
+            if field == 'label_missing':
+                b['review'].pop('display_seconds')
+            for paths in ([first, other], [other, first]):
+                with self.subTest(field=field, reversed=paths[0] == other):
+                    data = self.audit(a, b, paths=paths)
+                    self.assertEqual([r['reason'] for r in data['inputs']], ['conflicting_observations'] * 2)
+                    self.assertEqual(data['games'], [])
+                    for key in ('display', 'queued_team', 'scenario', 'supplied_speed_only'):
+                        self.assertEqual(data['agreement'][key]['compared'], 0)
+                        self.assertIsNone(data['agreement'][key]['agreement'])
+
+    def test_equivalent_endpoints_still_count_once(self):
+        _, a = case(self.root, name='first', team=2)
+        tail = packet(10, 0x03f1, struct.pack('>IBB', 2, 0, 1)) + packet(10.75, 0xffff)
+        _, b = case(self.root, name='other', tail=tail)
+        b['screen_sha256'] = a['screen_sha256']
+        a['review']['assumed_speed'], b['review']['assumed_speed'] = 1, 1.0
+        data = self.audit(a, b)
+        self.assertEqual(data['counts']['duplicate'], 1)
+        self.assertEqual(data['agreement']['display']['matched'], 1)
+        self.assertEqual(data['agreement']['queued_team']['compared'], 0)
+        self.assertEqual(data['agreement']['supplied_speed_only']['matched'], 1)
+        self.assertIsNone(data['games'][0]['exact_end_seconds'])
+        self.assertIsNone(data['games'][0]['server_result'])
+
+    def test_same_projected_second_can_have_different_speed_estimates(self):
+        first, a = case(self.root, name='first')
+        other, b = case(self.root, name='other')
+        section = anchor(10, 10, b'*GameMode_HF_Ranked*')
+        other.with_name('other.1.vgr').write_bytes(section)
+        b['replay_scope'] = frame_scope([(0, other.read_bytes()), (1, section)])
+        b['screen_sha256'] = a['screen_sha256']
+        a['review']['assumed_speed'] = b['review']['assumed_speed'] = 5
+        for p, obs, expected in ((first, a, 50), (other, b, 10)):
+            g, = self.audit(obs, paths=[p])['games']
+            self.assertEqual(g['display']['seconds'], 10)
+            self.assertEqual(g['conditional']['seconds'], expected)
+        self.assertEqual(self.audit(a, b)['counts']['excluded'], 2)
+
+    def test_only_a_disputed_final_image_excludes_its_linked_group(self):
+        first, a = case(self.root, name='first')
+        second, b = case(self.root, name='second', team=1)
+        # Equal player writes on distinct screens keep the existing deduplication.
+        self.assertEqual(self.audit(a, b)['counts']['duplicate'], 1)
+        third, c = case(self.root, name='third', reason=2)
+        c['screen_sha256'] = b['screen_sha256']
+        spare, d = case(self.root, size=5, name='spare')
+        paths = [first, second, third, spare]
+        data = self.audit(a, b, c, d, paths=paths)
+        self.assertEqual([r['reason'] for r in data['inputs']], ['conflicting_observations'] * 3 + [None])
+        self.assertEqual([g['id'] for g in data['games']], ['M004'])
+        comparison, _, _ = collect(paths, self.path, self.screens)
+        self.assertEqual(comparison['counts']['included'], 2)
+        self.assertEqual(comparison['counts']['duplicate'], 2)
 
     def test_no_raw_high_team_or_conflicting_cross_stage_annotation(self):
         _, obs = case(self.root, team=0x102)

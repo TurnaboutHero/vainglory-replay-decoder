@@ -235,7 +235,18 @@ def audit_screens(paths, observations, screens, *, pages=None):
 
             previews[game['id']] = detail_page(doc, obs)
 
-    inputs, scopes, chosen = _scan(starts, manifest, images, inspect=inspect)
+    def terminal_key(game):
+        # Compare inputs to the checks, regardless of which one matches the screen.
+        # Different record offsets can still yield the same display second.
+        if game['stage'] != 'final':
+            return None
+        review = inspected[game['id']]
+        request, screen = review['request'], review['screen']
+        return (request['team'], request['reason_code'], review['display']['seconds'],
+                screen['display_seconds'] is not None, screen['playback'] == 'seek',
+                screen['assumed_speed'], (review['conditional'] or {}).get('seconds'))
+
+    inputs, scopes, chosen = _scan(starts, manifest, images, inspect=inspect, screen_key=terminal_key)
     games = [inspected[c.game['id']] for c in chosen]
     status = Counter(r['status'] for r in inputs)
     counts = dict(total=len(inputs), included=len(games), partial=status['partial'],
