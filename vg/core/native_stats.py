@@ -108,7 +108,9 @@ def read_native_stats(
     states: dict[int, list[int]] = {}
     problems: dict[int, str] = {}
     persistent_layers: dict[int, str] = {}
-    spawned: set[int] = set()
+    # Only a provable first spawn can seed state. An unsupported lifetime
+    # boundary also closes that opportunity, even before any values exist.
+    baseline_closed: set[int] = set()
     wanted = set(ids)
     for section, record in query.records():
         payload = record.payload
@@ -120,6 +122,8 @@ def read_native_stats(
             continue
         location = f'frame {section} offset {record.offset} opcode {record.opcode:04x}'
         if len(payload) < ref_offset + 4:
+            if record.opcode in (0x03f2, 0x03f3, 0x040b):
+                baseline_closed.update(ids)
             for entity in ids:
                 problems[entity] = f'{location}: cannot identify actor in short payload'
             continue
@@ -133,20 +137,21 @@ def read_native_stats(
                 persistent_layers[entity] = f'{location}: actor destruction requested; native cleanup boundary unobserved'
                 continue
             if record.opcode == 0x03f2:
+                baseline_closed.add(entity)
                 if len(payload) not in (122, 126):
                     raise ValueError(f'unsupported spawn length {len(payload)}')
-                spawned.add(entity)
                 continue
             if record.opcode == 0x03f3:
                 if len(payload) not in (746, 750):
+                    baseline_closed.add(entity)
                     raise ValueError(f'unsupported snapshot length {len(payload)}')
-                if entity in spawned:
+                if entity in baseline_closed:
                     if (on_counter_observation is not None and entity in states
                             and struct.unpack_from('>I', payload, 326)[0] == 0):
                         seen = struct.unpack_from('>ff', payload, 298)
                         confirmed = tuple(i for i, v in enumerate(seen) if v == states[entity][i])
                     continue
-                spawned.add(entity)
+                baseline_closed.add(entity)
                 if struct.unpack_from('>I', payload, 326)[0] != 0:
                     continue
                 # Native receiver sets valid-mask bits 41/42 and copies all

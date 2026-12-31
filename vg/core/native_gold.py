@@ -101,7 +101,9 @@ def read_native_gold(
     wanted = set(ids)
     states: dict[int, tuple[float, float]] = {}
     problems: dict[int, str] = {}
-    spawned: set[int] = set()
+    # Only a provable first spawn can seed state. An unsupported lifetime
+    # boundary also closes that opportunity, even before any values exist.
+    baseline_closed: set[int] = set()
     destroyed: set[int] = set()
     for section, record in query.records():
         if record.opcode not in (0x03f2, 0x03f3, 0x041d, 0x040b):
@@ -110,6 +112,8 @@ def read_native_gold(
         ref_offset = 8 if record.opcode in (0x03f2, 0x03f3) else 0
         location = f'frame {section} offset {record.offset} opcode {record.opcode:04x}'
         if len(payload) < ref_offset + 4:
+            if record.opcode in (0x03f2, 0x03f3, 0x040b):
+                baseline_closed.update(ids)
             for entity in ids:
                 problems[entity] = f'{location}: cannot identify actor in short payload'
             continue
@@ -126,20 +130,21 @@ def read_native_gold(
             if entity in destroyed:
                 continue
             if record.opcode == 0x03f2:
+                baseline_closed.add(entity)
                 if len(payload) not in (122, 126):
                     raise ValueError(f'unsupported spawn length {len(payload)}')
-                spawned.add(entity)
                 continue
             if record.opcode == 0x03f3:
                 if len(payload) not in (746, 750):
+                    baseline_closed.add(entity)
                     raise ValueError(f'unsupported snapshot length {len(payload)}')
-                if entity in spawned:
+                if entity in baseline_closed:
                     if (on_worth_checkpoint is not None and previous is not None
                             and entity not in problems and struct.unpack_from('>I', payload, 326)[0] == 0):
                         seen = struct.unpack_from('>f', payload, 290)[0]
                         checkpoint = (previous[1], seen if math.isfinite(seen) and seen >= 0 else None)
                     continue
-                spawned.add(entity)
+                baseline_closed.add(entity)
                 if struct.unpack_from('>I', payload, 326)[0] != 0:
                     continue
                 balance, worth = struct.unpack_from('>ff', payload, 286)
