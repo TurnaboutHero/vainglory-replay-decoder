@@ -175,18 +175,22 @@ class _Handler(BaseHTTPRequestHandler):
         if not self.server.job.acquire(blocking=False):
             return self._json(429, {'error': 'busy'})
         try:
-            body = self.rfile.read(int(size))
-            if len(body) != int(size):
-                return self.send_error(400)
-            try:
-                result = decode(body)
-            except Refusal as exc:
-                reason = str(exc)
-                status = {'input': 400, 'limit': 413, 'timeout': 504, 'worker': 500}.get(reason, 422)
-                return self._json(status, {'error': reason})
+            status, result = self._read_scoreboard(int(size))
         finally:
             self.server.job.release()
-        self._json(200, result)
+        # A client can retry as soon as it receives any response, including an error.
+        self._json(status, result)
+
+    def _read_scoreboard(self, size):
+        body = self.rfile.read(size)
+        if len(body) != size:
+            return 400, {'error': 'input'}
+        try:
+            return 200, decode(body)
+        except Refusal as exc:
+            reason = str(exc)
+            status = {'input': 400, 'limit': 413, 'timeout': 504, 'worker': 500}.get(reason, 422)
+            return status, {'error': reason}
 
 
 def _open(url):

@@ -153,6 +153,39 @@ class WebTests(unittest.TestCase):
         self.assertEqual(json.loads(data)['ending'], 'missing')
         self.assertEqual(self.call('POST', '/api/scoreboard', b'wrong file')[0], 400)
 
+    def test_retry_after_error_response_does_not_see_a_finished_job_as_busy(self):
+        # Keep the first handler on the stack after the client receives the
+        # complete error. Only reading and decoding should own the job slot.
+        send = server._Handler._send
+        for body, sent, next_body, retry, expected in (
+            (b'full body', b'', b'full body', b'a', 400),
+            (b'wrong file', None, self.body, None, 200),
+        ):
+            with self.subTest(expected=expected):
+                replied = threading.Event()
+                resume = threading.Event()
+                resumed = threading.Event()
+
+                def pause_after_reply(handler, *args):
+                    send(handler, *args)
+                    if handler.server is self.app:
+                        replied.set()
+                        if resume.wait(25):
+                            resumed.set()
+
+                try:
+                    with patch.object(server._Handler, '_send', pause_after_reply):
+                        first = self.call('POST', '/api/scoreboard', body, sent=sent)
+                        self.assertEqual(first[0], 400)
+                        self.assertTrue(replied.wait(5))
+                    second = self.call('POST', '/api/scoreboard', next_body, sent=retry)
+                finally:
+                    resume.set()
+                self.assertTrue(resumed.wait(5))
+                self.assertTrue(self.app.job.acquire(timeout=5))
+                self.app.job.release()
+                self.assertEqual(second[0], expected)
+
     def test_one_header_and_body_budget_does_not_restart_on_progress(self):
         sender, receiver = socket.socketpair()
         with sender, receiver, patch.object(server, 'monotonic', side_effect=[0, 1, 29, 31]):
