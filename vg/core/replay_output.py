@@ -140,13 +140,18 @@ def validate_report_outputs(inputs: ReportInputs, outputs: Collection[Path]) -> 
         previous.append(output)
 
 
-def stage_payload(output: Path, payload: str | bytes, encoding: str = 'utf-8') -> Path:
+def stage_payload(output: Path, payload: str | bytes, encoding: str = 'utf-8', *, standalone: bool = False) -> Path:
     data = payload.encode(encoding) if isinstance(payload, str) else payload
+    # Report-set recovery validates the full target prefix. Single outputs can
+    # use a short, distinct prefix even when the destination is at NAME_MAX.
+    prefix = f".{output.name}."
+    if standalone:
+        prefix = ".out-" if output.name.casefold().startswith(".vgr-") else ".vgr-"
     temporary: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
             mode='wb', dir=output.parent,
-            prefix=f".{output.name}.", suffix=".tmp", delete=False,
+            prefix=prefix, suffix=".tmp", delete=False,
         ) as stream:
             temporary = Path(stream.name)
             stream.write(data)
@@ -165,7 +170,7 @@ def write_report_output(inputs: ReportInputs, output: Path, payload: str | bytes
     temporary: Path | None = None
     try:
         validate_report_outputs(inputs, (output,))
-        temporary = stage_payload(output, payload, encoding)
+        temporary = stage_payload(output, payload, encoding, standalone=True)
         validate_report_outputs(inputs, (output,))
         os.replace(temporary, output)
     except (OSError, UnicodeError) as error:

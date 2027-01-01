@@ -115,7 +115,7 @@ def _publish(db, args):
         payload = writer.finish(history, heroes=report)
     else:
         payload = export(db, args.format, private_names=args.private_names)
-    temporary = stage_payload(output, payload)
+    temporary = stage_payload(output, payload, standalone=True)
     try:
         validate_report_outputs(guard, (output,))
         os.link(temporary, output)
